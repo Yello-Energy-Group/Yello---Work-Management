@@ -56,7 +56,22 @@ Deep Plum `#291D38`, Petrol `#102F36`, Teal `#087B83`, light neutral content sur
 
 ## Scope
 
-This is a dependency-free HTML/CSS/JavaScript review application with a local Node API, not the final production framework or live Sales CRM integration. The shared backend, review-role policy, controlled sample approval versions and file evidence are implemented for review. Production identity, external applications, live inventory, Purchase Order generation, bookings and payment processing remain unconnected. `public/sales.js` is the superseded early layout; the active Management register uses `public/management.js` and the shared API.
+This dependency-free HTML/CSS/JavaScript review application uses a local Node API. The active Sales Management and Completed Sales views share `public/management.js` and the API. Confirming an installation date for an approved crossover creates a local payment record. Payment Management supports invoice drafts, verified receipt recording, follow-ups and the net-meter handoff. Production identity, live Sales CRM ingestion, inventory, team allocation, payment processing and external notification delivery remain pending.
+
+### Local data and access
+
+Node 22 or later is required. Run `node scripts/serve.mjs` and open `http://127.0.0.1:3114`. The server binds to loopback and starts with sample client records. The review role defaults to Management. Set `WORK_CRM_REVIEW_ROLE=rep` and `WORK_CRM_REVIEW_REP` to test assigned-rep access. To test receipt verification or senior escalation, set `WORK_CRM_PAYMENT_REVIEW_AUTHORITY` to `accountant` or `senior-management` for the Management instance.
+
+The optional environment variables below point to authorised local JSON exports. Keep real exports, customer documents and local review state outside Git.
+
+| Variable | Preview data |
+| --- | --- |
+| `WORK_CRM_COMPLETED_PROJECTS_SNAPSHOT` | Completed Projects records and source field values |
+| `WORK_CRM_GRID_APPROVALS_SNAPSHOT` | Grid & Net Approvals records, including verified NMIs |
+| `WORK_CRM_PAYMENT_EXAMPLES_PATH` | Read-only payment examples |
+| `WORK_CRM_REVIEW_DATA_DIR` | Local working records and attachments, defaulting to `output/client-review/` |
+
+Client, crossover and payment histories record local workflow actions. The central Activity Logs page currently shows local Grid & Meter activity. See [AGENTS.md](AGENTS.md) for current workflow rules and production gaps.
 
 ## Checks
 

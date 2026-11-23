@@ -9,12 +9,19 @@ import {submitted} from '../public/crossover-policy.js';
 import {pdfPreview} from './pdf-preview.mjs';
 import {setTimeout as pause} from 'node:timers/promises';
 import {canRespond,repDocuments} from './review-corrections.mjs';
+import {readCompletedProjects,readProjectEdits,saveProjectEdit,mapProjectRecord,projectDocumentsPath} from './completed-projects.mjs';
+import {readGridApprovals} from './grid-approvals.mjs';
+import {bookInstall,ensurePayment,paymentView,updatePayment,PAYMENT_FILES} from './payment-model.mjs';
+import {readPaymentExamples} from './payment-examples.mjs';
 const directory=process.env.WORK_CRM_REVIEW_DATA_DIR||fileURLToPath(new URL('../output/client-review/',import.meta.url));
 const statePath=path.join(directory,'clients.json');
 // Local review identity is configured by the server, never by a browser field.
 // Replace this adapter with authenticated Sales CRM identity before production.
 const role=process.env.WORK_CRM_REVIEW_ROLE||'management';
 const context={role,actor:process.env.WORK_CRM_REVIEW_ACTOR||(role==='rep'?'Local Rep Reviewer':'Local Management Reviewer'),rep:process.env.WORK_CRM_REVIEW_REP||'Jack'};
+const paymentRole=process.env.WORK_CRM_PAYMENT_REVIEW_AUTHORITY;
+const paymentContext={...context,paymentAuthority:role==='management'&&['accountant','senior-management'].includes(paymentRole)?paymentRole:''};
+const paymentExamples=role==='management'?await readPaymentExamples(process.env.WORK_CRM_PAYMENT_EXAMPLES_PATH):[];
 let records;
 let queue=Promise.resolve();
 await mkdir(directory,{recursive:true});
@@ -37,7 +44,7 @@ if(records.some(r=>!r.gridReview)){
   await persist(records);
 }
 let reopened=false;
-for(const record of records){if(record.contracts.length&&!record.reviewRequired){record.reviewRequired=true;reopened=true;}const revision=record.revision;reconcileRelease(record,context,event);if(revision!==record.revision)reopened=true;}
+for(const record of records){if(record.contracts.length&&!record.reviewRequired){record.reviewRequired=true;reopened=true;}const revision=record.revision;reconcileRelease(record,context,event);if(ensurePayment(record)||revision!==record.revision)reopened=true;}
 if(reopened)await persist(records);
 const reminderContext={role:'management',actor:'System 24-Hour Reminder'};
 export async function runCrossoverTimers(now=Date.now()){
@@ -54,13 +61,161 @@ const reminderTimer=setInterval(()=>{runCrossoverTimers().catch(error=>console.e
 reminderTimer.unref();
 function json(response,status,value){response.writeHead(status,{'Content-Type':'application/json; charset=utf-8','Cache-Control':'no-store','X-Content-Type-Options':'nosniff'});response.end(JSON.stringify(value));}
 async function readBody(request){let result='',length=0;for await(const chunk of request){length+=chunk.length;if(length>12*1024*1024)throw Error('Request too large. Limit files to 8 MB.');result+=chunk;}return JSON.parse(result||'{}');}
+function readAttachment(body,labels=DOCUMENT_LABELS){
+  if(!labels.includes(body.label))throw Error('Choose an approved document label.');
+  if(typeof body.content!=='string'||!/^[A-Za-z0-9+/]*={0,2}$/.test(body.content))throw Error('Invalid file content.');
+  const bytes=Buffer.from(body.content,'base64');
+  if(!bytes.length||bytes.length>8*1024*1024)throw Error('Choose a non-empty file up to 8 MB.');
+  const types={'.pdf':'application/pdf','.png':'image/png','.jpg':'image/jpeg','.jpeg':'image/jpeg','.txt':'text/plain'};
+  const name=String(body.name||'').slice(0,180),type=types[path.extname(name).toLowerCase()];
+  if(!type)throw Error('Use PDF, PNG, JPG or TXT for this review.');
+  return {bytes,document:{id:randomUUID(),label:body.label,name,type,bytes:bytes.length,at:new Date().toISOString()}};
+}
+
+async function sendAttachment(response,store,document){
+  const bytes=await readFile(path.join(store,document.id));
+  response.writeHead(200,{'Content-Type':document.type,'Content-Disposition':`inline; filename="${document.name.replace(/[^a-zA-Z0-9 ._-]/g,'_')}"`,'Content-Security-Policy':"sandbox; default-src 'none'",'Cache-Control':'no-store','X-Content-Type-Options':'nosniff'});
+  response.end(bytes);
+}
+
+async function sendInvoiceDraft(response,record){
+  const invoice=record.payment.invoice;
+  const encode=value=>Buffer.from(value).toString('base64').match(/.{1,76}/g)?.join('\r\n')||'';
+  const boundary=`work-crm-${randomUUID()}`;
+  const subject=Buffer.from(`Invoice and documents for ${record.fields['Sale ID']}`).toString('base64');
+  const message=encode(`Hello ${record.fields['Preferred Name']||''},\r\n\r\nPlease find your invoice, CCEW and Owner Manual attached.\r\n\r\nThank you,\r\nYello Energy Group`);
+  const attachments=await Promise.all(invoice.files.map(async file=>{
+    const name=`${file.label} - ${file.name}`.replace(/[^a-zA-Z0-9 ._-]/g,'_');
+    return [`--${boundary}`,`Content-Type: ${file.type}`,`Content-Disposition: attachment; filename="${name}"`,'Content-Transfer-Encoding: base64','',encode(await readFile(path.join(directory,file.id)))];
+  }));
+  const email=['X-Unsent: 1',`To: ${invoice.recipient}`,`Subject: =?UTF-8?B?${subject}?=`,'MIME-Version: 1.0',`Content-Type: multipart/mixed; boundary="${boundary}"`,'',`--${boundary}`,'Content-Type: text/plain; charset=UTF-8','Content-Transfer-Encoding: base64','',message,...attachments.flat(),`--${boundary}--`,''].join('\r\n');
+  response.writeHead(200,{'Content-Type':'message/rfc822','Content-Disposition':'attachment; filename="client-invoice.eml"','Cache-Control':'no-store','X-Content-Type-Options':'nosniff'});
+  response.end(email);
+}
 export async function handleClients(request,response,url){
   if(!url.pathname.startsWith('/api/'))return false;
   try{
     if(!['management','rep'].includes(context.role)){json(response,403,{error:'No authorised review role configured.'});return true;}
     if(request.headers.origin&&request.headers.origin!==`http://${request.headers.host}`){json(response,403,{error:'Cross-origin requests are not allowed.'});return true;}
+    const payRoute=url.pathname.match(/^\/api\/payments(?:\/([\w-]+)(\/documents(?:\/([0-9a-f-]{36}))?|\/invoice-email)?)?$/);
+    if(payRoute){
+      if(context.role!=='management'){json(response,403,{error:'Management permission is required.'});return true;}
+      const [,id,childRoute,docId]=payRoute;
+      const documents=childRoute?.startsWith('/documents');
+      if(request.method==='GET'){
+        if(!id){json(response,200,{records:records.filter(r=>r.installBooking||r.projectCompletion||r.payment?.sent||r.payment?.receipts?.length).map(paymentView).filter(Boolean),examples:paymentExamples,authority:paymentContext.paymentAuthority,missingRecords:records.filter(r=>!r.payment&&r.installBooking&&submitted(r)).length});return true;}
+        const example=paymentExamples.find(r=>r.id===id);
+        if(example&&!childRoute){json(response,200,{record:example});return true;}
+        const record=records.find(r=>r.id===id&&r.payment&&(r.installBooking||r.projectCompletion||r.payment.sent||r.payment.receipts.length));
+        if(!record){json(response,404,{error:'Payment record not found.'});return true;}
+        if(childRoute==='/invoice-email'){
+          if(!record.payment.invoice||!submitted(record)||paymentView(record).missing.length){json(response,409,{error:'A current prepared package and handover are required.'});return true;}
+          await sendInvoiceDraft(response,record);
+        }else if(documents){
+          const file=record.payment.documents.find(d=>d.id===docId);
+          if(file)await sendAttachment(response,directory,file);
+          else json(response,404,{error:'Payment attachment not found.'});
+        }else json(response,200,{record:paymentView(record),authority:paymentContext.paymentAuthority});
+        return true;
+      }
+      if(request.method!=='POST'||!id||docId||childRoute==='/invoice-email'){json(response,405,{error:'Method not allowed.'});return true;}
+      if(!request.headers['content-type']?.startsWith('application/json')){json(response,415,{error:'JSON is required.'});return true;}
+      const body=await readBody(request);
+      const job=queue.then(async()=>{
+        const current=records.find(r=>r.id===id);
+        if(!current?.payment||!(current.installBooking||current.projectCompletion||current.payment.sent||current.payment.receipts.length))throw Error('Payment record not found.');
+        let next;
+        if(documents){
+          if(body.revision!==current.revision)throw Error('The record changed. Refresh before attaching a file.');
+          if(current.payment.invoice)throw Error('Withdraw the unsent invoice package before replacing files.');
+          const {bytes,document}=readAttachment(body,PAYMENT_FILES);
+          await writeFile(path.join(directory,document.id),bytes,{mode:0o600});
+          next=structuredClone(current);next.payment.documents.push(document);
+          next.payment.history.push({at:document.at,actor:context.actor,action:`${document.label} attached`});
+          event(next,context,'Payment Management',`${document.label} attached.`,document.at);
+        }else if(body.action==='full-completion'){
+          if(current.revision!==body.revision||!submitted(current)||current.projectCompletion)throw Error('Only a current released job can be marked complete. Refresh before trying again.');
+          const evidence=typeof body.evidence==='string'?body.evidence.trim().slice(0,1000):'';
+          if(!evidence)throw Error('Completion evidence or reference is required.');
+          next=structuredClone(current);
+          const at=new Date().toISOString();
+          next.projectCompletion={at,by:context.actor,evidence};
+          next.payment.history.push({at,actor:context.actor,action:'Full project completion recorded'});
+          event(next,context,'Project Completion','Full project completion recorded.',at);
+        }else next=updatePayment(current,body,paymentContext,event);
+        await persist(records.map(record=>record.id===id?next:record));
+        return paymentView(next);
+      });
+      queue=job.catch(()=>{});json(response,200,{record:await job,authority:paymentContext.paymentAuthority});return true;
+    }
+    if(url.pathname==='/api/grid-approvals'){
+      if(context.role!=='management'){json(response,403,{error:'Management permission is required.'});return true;}
+      if(request.method!=='GET'){json(response,405,{error:'The Monday grid snapshot is read-only.'});return true;}
+      const snapshot=await readGridApprovals();
+      if(!snapshot){json(response,404,{error:'The Grid & Net Approvals snapshot is unavailable.'});return true;}
+      json(response,200,snapshot);return true;
+    }
+    const projectRoute=url.pathname.match(/^\/api\/completed-projects(?:\/(\d+)(\/(?:documents)(?:\/([0-9a-f-]{36}))?)?)?$/);
+    if(projectRoute){
+      if(context.role!=='management'){json(response,403,{error:'Management permission is required.'});return true;}
+      const [,id,documents,docId]=projectRoute;
+      const [snapshot,edits]=await Promise.all([readCompletedProjects(),readProjectEdits()]);
+      if(!id&&request.method==='GET'){
+        json(response,200,{records:snapshot?.items.map(item=>mapProjectRecord(snapshot,item,edits[item.id]))??[],available:!!snapshot});return true;
+      }
+      const item=snapshot?.items.find(row=>row.id===id);
+      if(!item){json(response,404,{error:'Project record not found.'});return true;}
+      if(request.method==='GET'){
+        const record=mapProjectRecord(snapshot,item,edits[id],{detail:true});
+        if(documents){
+          const document=record.documents.find(file=>file.id===docId);
+          if(document)await sendAttachment(response,projectDocumentsPath,document);
+          else json(response,404,{error:'File not found.'});
+        }else json(response,200,{record});
+        return true;
+      }
+      if(request.method!=='POST'||docId){json(response,405,{error:'Method not allowed.'});return true;}
+      if(!request.headers['content-type']?.startsWith('application/json')){json(response,415,{error:'JSON is required.'});return true;}
+      const body=await readBody(request);
+      const job=queue.then(async()=>{
+        const latest=await readProjectEdits();
+        const base=mapProjectRecord(snapshot,item);
+        const current=mapProjectRecord(snapshot,item,latest[id]);
+        let updated;
+        if(documents){
+          if(body.revision!==current.revision)throw Error('This record changed. Refresh before uploading.');
+          const {bytes,document}=readAttachment(body);
+          await mkdir(projectDocumentsPath,{recursive:true});
+          await writeFile(path.join(projectDocumentsPath,document.id),bytes,{mode:0o600});
+          updated=structuredClone(current);updated.documents.push(document);
+          event(updated,context,'Document',`${document.label} attached: ${document.name}.`);
+        }else{
+          if(!['save-profile','add-note'].includes(body.action))throw Error('This action requires a verified Sales CRM order.');
+          updated=updateClient(current,body,context);
+        }
+        await saveProjectEdit(latest,base,updated);
+        updated.archive=mapProjectRecord(snapshot,item,undefined,{detail:true}).archive;
+        return updated;
+      });
+      queue=job.catch(()=>{});json(response,200,{record:await job});return true;
+    }
     await runCrossoverTimers();
     if(url.pathname==='/api/session'){json(response,200,{...context,mode:'Local sample review — production identity and Sales CRM connection pending'});return true;}
+    const bookingRoute=url.pathname.match(/^\/api\/job-management\/([\w-]+)\/booking$/);
+    if(bookingRoute){
+      if(context.role!=='management'){json(response,403,{error:'Management permission is required.'});return true;}
+      if(request.method!=='POST'){json(response,405,{error:'Method not allowed.'});return true;}
+      if(!request.headers['content-type']?.startsWith('application/json')){json(response,415,{error:'JSON is required.'});return true;}
+      const id=bookingRoute[1],body=await readBody(request);
+      const job=queue.then(async()=>{
+        const current=records.find(r=>r.id===id);
+        if(!current)throw Error('Job not found.');
+        const next=bookInstall(current,body,context,event);
+        await persist(records.map(r=>r.id===id?next:r));
+        return project(next,context);
+      });
+      queue=job.catch(()=>{});json(response,200,{record:await job});return true;
+    }
     if(url.pathname==='/api/job-management'){
       if(context.role!=='management'){json(response,403,{error:'Management permission is required.'});return true;}
       if(request.method!=='GET'){json(response,405,{error:'Read-only job inbox.'});return true;}
@@ -84,7 +239,7 @@ export async function handleClients(request,response,url){
         catch{throw Error('PDF preview unavailable. Check that the file is readable and not password-protected, or use Open File.');}
         if(mode==='info')json(response,200,preview);else{response.writeHead(200,{'Content-Type':'image/png','Cache-Control':'no-store','X-Content-Type-Options':'nosniff'});response.end(preview);}return true;
       }
-      if(docId){const document=record.documents.find(d=>d.id===docId);if(!document){json(response,404,{error:'File not found.'});return true;}const bytes=await readFile(path.join(directory,document.id));response.writeHead(200,{'Content-Type':document.type,'Content-Disposition':`inline; filename="${document.name.replace(/[^a-zA-Z0-9 ._-]/g,'_')}"`,'Content-Security-Policy':"sandbox; default-src 'none'",'Cache-Control':'no-store','X-Content-Type-Options':'nosniff'});response.end(bytes);return true;}
+      if(docId){const document=record.documents.find(d=>d.id===docId);if(!document){json(response,404,{error:'File not found.'});return true;}await sendAttachment(response,directory,document);return true;}
       json(response,200,{record:project(record,view)});return true;
     }
     if(request.method!=='POST'||kind==='rep-clients'){json(response,405,{error:'This endpoint is read-only.'});return true;}
@@ -96,20 +251,17 @@ export async function handleClients(request,response,url){
         const repUpload=context.role==='rep';
         if(repUpload&&(!canRespond(current,current.reviewCorrections?.find(c=>c.id===body.correctionId),context)||body.label!=='Other'||body.gridFileId))throw Error('Rep uploads are limited to evidence for their assigned open revision response.');
         if(body.revision!==current.revision)throw Error('This record changed. Refresh before uploading.');
-        if(!DOCUMENT_LABELS.includes(body.label))throw Error('Choose an approved document label.');
-        if(typeof body.content!=='string'||!/^[A-Za-z0-9+/]*={0,2}$/.test(body.content))throw Error('Invalid file content.');
-        const bytes=Buffer.from(body.content,'base64');if(!bytes.length||bytes.length>8*1024*1024)throw Error('Choose a non-empty file up to 8 MB.');
-        const types={'.pdf':'application/pdf','.png':'image/png','.jpg':'image/jpeg','.jpeg':'image/jpeg','.txt':'text/plain'};
-        const name=String(body.name||'').slice(0,180),type=types[path.extname(name).toLowerCase()];if(!type)throw Error('Use PDF, PNG, JPG or TXT for this review.');
+        const {bytes,document}=readAttachment(body);
         const gridSource=body.gridFileId?current.gridReview?.files.find(f=>f.id===body.gridFileId&&!f.sample):null;
         if(body.gridFileId&&(!gridSource||(body.label==='Grid + Meter File'&&gridSource.group!=='grid')))throw Error('Choose a genuine Grid source attachment.');
-        const fileId=randomUUID();await writeFile(path.join(directory,fileId),bytes);
-        updated=structuredClone(current);updated.documents.push({id:fileId,label:body.label,name,type,bytes:bytes.length,at:new Date().toISOString()});
+        await writeFile(path.join(directory,document.id),bytes);
+        updated=structuredClone(current);updated.documents.push(document);
         if(repUpload)updated.documents.at(-1).responseForCorrectionId=body.correctionId;
         if(gridSource)updated.documents.at(-1).gridSourceFileId=gridSource.id;
-        event(updated,context,'Document',`${body.label} attached: ${name}.`);
+        event(updated,context,'Document',`${document.label} attached: ${document.name}.`);
       }else updated=updateClient(current,body,context);
       reconcileRelease(updated,context,event);
+      ensurePayment(updated);
       await persist(records.map(r=>r.id===id?updated:r));return updated;
     });
     queue=job.catch(()=>{});const updated=await job;json(response,200,{record:project(updated,view)});

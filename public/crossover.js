@@ -100,7 +100,24 @@ function products(r){return productLines(r).map(p=>`<article class="cx-product">
 function packing(r){const slip=r.crossover?.packingSlip;if(!slip)return '';const stale=slip.stamp!==stampFor(r,'inventory');return `<section class="cx-packing ${stale?'stale':''}" aria-label="Packing slip"><h2>Packing Slip — SAMPLE</h2><p>${esc(r.fields['Preferred Name'])} · ${esc(r.fields['Sale ID'])} · Order V${slip.version}</p><p>${esc(r.fields.Location)} · ${esc(r.fields.Suburb)}</p><p>${esc(slip.id)} · ${date(slip.at)} · ${esc(slip.by)}</p>${stale?'<strong>SUPERSEDED — PREPARE A CURRENT SLIP</strong>':''}<table><thead><tr><th>Product</th><th>Specifications</th><th>Packed</th></tr></thead><tbody>${slip.lines.map(p=>`<tr><td>${esc(p.group)}</td><td>${Object.entries(p.fields).map(([k,v])=>`${esc(k)}: ${esc(v)}`).join('<br>')}</td><td>${p.packed}</td></tr>`).join('')}</tbody></table><p>Sample review only. Confirm physical stock and packing in the Inventory source system.</p></section>`;}
 
 function messageDrafts(r){const name=r.fields['Preferred Name'],sale=r.fields['Sale ID'];return `<article class="cx-change"><h3>Email</h3><strong>Your order is ready for booking</strong><p>Hi ${esc(name)}, your order ${esc(sale)} has passed our checks and is ready for booking. Our team will contact you to arrange your installation. Thank you, Yello Energy Group.</p></article><article class="cx-change"><h3>SMS</h3><p>Hi ${esc(name)}, your order ${esc(sale)} is ready for booking. Our team will contact you to arrange installation. Yello Energy Group.</p></article><p class="grid-muted">Interim wording for review. Email and SMS are queued only after Yes-confirmed Submission; delivery is not connected.</p>`;}
-export async function mountJobInbox(panel){
-  const route=location.hash;const box=document.createElement('section');box.className='cx-job-inbox';panel.prepend(box);
-  try{const data=await api('/api/job-management');if(location.hash!==route||!box.isConnected)return;box.innerHTML=`<h2>Submitted Jobs</h2><p>Only jobs with seven approved checks and a confirmed Submission appear here.</p>${data.records.length?data.records.map(r=>`<a href="#job-crossover-check/${r.id}/submission">${esc(r.fields['Preferred Name'])} · ${esc(r.fields['Sale ID'])}<small>Submitted ${date(r.crossover.submission.at)} · ${esc(r.crossover.submission.by)}</small></a>`).join(''):'<p>No jobs submitted yet.</p>'}`; }catch(e){box.textContent=e.message;}
+export async function mountJobInbox(panel,allowBooking){
+  const route=location.hash;const box=document.createElement('section');box.className='cx-job-inbox';
+  if(allowBooking)panel.replaceChildren(box);else panel.prepend(box);
+  try{
+    const data=await api('/api/job-management');
+    if(location.hash!==route||!box.isConnected)return;
+    box.innerHTML=`<h2>Submitted Jobs</h2><p>${allowBooking?'After confirming the installation with the client, save the booking date to add the job to Payment Management.':'Only crossover-approved jobs appear here.'}</p>${data.records.map(r=>`<article class="pm-booking"><a href="#job-crossover-check/${encodeURIComponent(r.id)}/submission">${esc(r.fields['Preferred Name'])} · ${esc(r.fields['Sale ID'])}<small>Submitted ${date(r.crossover.submission.at)} · ${esc(r.crossover.submission.by)}</small></a>${r.projectCompletion?'<p>Project Complete</p>':allowBooking?`<form data-booking="${esc(r.id)}" data-revision="${r.revision}"><label>Confirmed installation date<input type="date" name="date" value="${esc(r.installBooking?.date||'')}" required></label><button class="sales-button" type="submit">${r.installBooking?'Update booking':'Confirm booking'}</button><p role="status">${r.installBooking?'Booking saved. The job is in Payment Management.':''}</p></form>`:''}</article>`).join('')||'<p>No jobs submitted yet.</p>'}`;
+    box.querySelectorAll('[data-booking]').forEach(form=>form.addEventListener('submit',async e=>{
+      e.preventDefault();
+      const submit=form.querySelector('button'),notice=form.querySelector('[role="status"]');
+      submit.disabled=true;
+      try{
+        const {record}=await api(`/api/job-management/${encodeURIComponent(form.dataset.booking)}/booking`,{revision:Number(form.dataset.revision),date:new FormData(form).get('date')});
+        form.dataset.revision=record.revision;
+        submit.textContent='Update booking';
+        notice.textContent='Booking saved. The job is in Payment Management.';
+      }catch(error){notice.textContent=error.message;}
+      finally{submit.disabled=false;}
+    }));
+  }catch(e){box.textContent=e.message;}
 }

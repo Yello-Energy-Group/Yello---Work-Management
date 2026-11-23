@@ -3,7 +3,9 @@ import {updateCrossover,reconcileRelease} from './crossover-model.mjs';
 import {updateOrderReview} from './order-review-model.mjs';
 import {updateCorrection,correctionProjection,repDocuments} from './review-corrections.mjs';
 import {reviewSignature} from '../public/order-review-policy.js';
+import {submitted} from '../public/crossover-policy.js';
 import { sampleOrders } from '../public/sample-orders.js';
+import {connectionTypes,newOrderStatus,orderStatus,orderStatuses} from '../public/sales-management-policy.js';
 export const PAGES=['Client Details','Project Details','Grid Details','Documents','Products','Price','Outcome','Activity Log'];
 export const DOCUMENT_LABELS=['Electricity Bill','Meter Pic','Site Legend','PV Design','Battery Location','Build Plan','Interval Data','Signed Contract','Grid + Meter File','Single Line Diagram (SLD)','Voltage Rise Calculation (VRC)','Identification','Strata Approval','Landlord Approval','Other'];
 export const FIELDS={
@@ -13,9 +15,9 @@ export const FIELDS={
   'Documents':['Site Instructions / Rep Advice'],
 };
 export function providerFor(nmi){return nmi.startsWith('431')?'Endeavour':nmi.startsWith('410')?'Ausgrid':/^(400|420)/.test(nmi)?'Essential':null;}
-export function validateFields(fields){
+export function validateFields(fields,{allowMissingSiteType=false}={}){
   if(!fields['Preferred Name']?.trim())throw Error('Preferred Name is required.');
-  if(!['Residential','Commercial'].includes(fields['Site Type']))throw Error('Select a valid Site Type.');
+  if(!['Residential','Commercial'].includes(fields['Site Type'])&&!(allowMissingSiteType&&!fields['Site Type']))throw Error('Select a valid Site Type.');
   const nmi=fields.NMI||'';
   if(nmi&&(!/^\d{9,}$/.test(nmi)||/^(\d)\1+$/.test(nmi)))throw Error('NMI must have at least 9 digits and cannot contain only repeated digits.');
   for(const key of ['Bill Amount'])if(fields[key]!==''&&fields[key]!=null&&(!Number.isFinite(Number(fields[key]))||Number(fields[key])<0))throw Error(`${key} must be zero or greater.`);
@@ -47,6 +49,9 @@ export function createClients(){
 export function project(record,context){
   if(!canAccess(record,context))return null;
   const result=structuredClone(record);delete result.draftContract;
+  delete result.payment;
+  if(context.role==='management'&&record.payment?.netMeterReadyAt&&record.payment.invoice?.orderVersion===record.contracts.at(-1)?.version&&submitted(record))result.paymentHandoff={at:record.payment.netMeterReadyAt};
+  if(context.role!=='management'){delete result.projectCompletion;delete result.installBooking;}
   if(context.role!=='management')result.changes=result.changes.filter(c=>c.status==='Approved');
   if(context.role!=='management'){delete result.crossover;delete result.gridReview;}
   if(context.role!=='management'){
@@ -74,9 +79,20 @@ export function updateClient(record,body,context){
     for(const key of Object.keys(changes))if(!allowed.includes(key))throw Error(`Direct editing of ${key} is not allowed.`);
     if(draft.contracts.length&&Object.hasOwn(changes,'System Type')&&changes['System Type']!==draft.fields['System Type'])throw Error('Signed System Type cannot be edited directly. Use an approved contract change.');
     if(draft.contracts.length&&Object.hasOwn(changes,'Legal Name')&&changes['Legal Name']!==draft.fields['Legal Name'])throw Error('Signed Legal Name cannot be edited directly. Use a controlled contract correction.');
+    if(Object.hasOwn(changes,'Connection Type')&&changes['Connection Type']!==draft.fields['Connection Type']&&!connectionTypes.includes(changes['Connection Type']))throw Error('Choose New Connect, Additional Connect or Remove Connect.');
     for(const value of Object.values(changes))if(!(typeof value==='string'&&value.length<=4000)&&!(Array.isArray(value)&&value.length<=20&&value.every(v=>typeof v==='string'&&v.length<=200)))throw Error('Invalid field value.');
-    Object.assign(draft.fields,changes);validateFields(draft.fields);
+    if(Object.hasOwn(changes,'Legal Name')&&changes['Legal Name']!==draft.fields['Legal Name']&&!Object.hasOwn(changes,'Legal Name Verified'))draft.fields['Legal Name Verified']='No';
+    Object.assign(draft.fields,changes);validateFields(draft.fields,{allowMissingSiteType:!!record.archive});
     event(draft,context,'Management',`${body.page} updated. ${Object.keys(changes).join(', ')}.`);
+  }else if(action==='save-order-status'){
+    if(!orderStatuses.includes(body.status))throw Error('Choose a valid order status.');
+    const previous=orderStatus(record);
+    if(body.status===previous)return record;
+    const at=new Date().toISOString();
+    draft.orderStatus=body.status;
+    if(body.status==='Order Completed')draft.completedAt=at;
+    else delete draft.completedAt;
+    event(draft,context,'Management',`Order status changed from ${previous} to ${body.status}.`,at);
   }else if(action==='add-note'){
     if(!body.note?.trim())throw Error('Enter a note.');
     event(draft,context,'Management',body.note.trim().slice(0,4000));
@@ -84,9 +100,11 @@ export function updateClient(record,body,context){
     if(context.role!=='management')throw Error('Management permission is required.');
     if(draft.contracts.length)throw Error('A signed snapshot already exists. Use a controlled change.');
     if(!draft.documents.some(d=>d.label==='Signed Contract'))throw Error('Attach Signed Contract first.');
-    if(draft.fields['Legal Name Verified']!=='Yes'||!draft.fields['Legal Name'])throw Error('Verify Legal Name first.');
+    if((draft.fields['Legal Name Verified']!=='Yes'&&body.legalNameConfirmed!==true)||!draft.fields['Legal Name']?.trim())throw Error('Verify Legal Name first.');
     if(draft.fields['System Type']!==draft.draftContract.systemType&&draft.draftContract.systemType)throw Error('System Type differs from the source proposal. Record the matching signed source snapshot first.');
+    draft.fields['Legal Name Verified']='Yes';
     const snapshot=structuredClone(draft.draftContract);snapshot.client={'Legal Name':draft.fields['Legal Name'],'Preferred Name':draft.fields['Preferred Name']};draft.contracts.push(snapshot);draft.fields['Signed Contract Status']='Signed';
+    draft.orderStatus??=newOrderStatus;
     draft.reviewRequired=true;
     event(draft,context,'Sales Submission','Sample signed contract recorded; original product and price snapshot locked.');
   }else if(action==='request-change'){

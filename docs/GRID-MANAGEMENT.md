@@ -13,3 +13,8 @@ Two views: application register, then a linked order with Grid Approval first, N
 First-build timing assumptions supplied for review: 10 Sydney calendar days from Sales Date to Approval Date; 48 elapsed hours from confirmed payment proof to meter application; unresolved meter applications escalate at 72 hours. Install Date to meter submission is a separate elapsed measure. Completed applications retain their actual lateness; missing dates do not become zero. No payment proof means no invented payment deadline. Meter Not Required suppresses its SLA alerts.
 
 Notifications are visible in-app on open and while reviewing. External delivery, scheduling, recipients, production authentication and live source synchronisation remain unconnected. The register and detail changes are saved to a browser-local sample store. Attachment blobs use IndexedDB; sample documents download as explicitly fictional text. Production files/audit will need shared backend storage and permissions.
+## Imported Monday register — 20 November 2026
+
+Grid Management opens the local snapshot of [Duplicate of Grid & Net Approvals](https://yelloenergy.monday.com/boards/18440106270). The register and detail view use the original 15 Monday column titles and source row IDs. All 1,064 records are retained in their four source groups, with 851 verified NMIs and 213 blank NMIs. Keep NMI as text to preserve leading zeros. Attachments and linked sales records retain their Monday links.
+
+The snapshot is for local Management review. The local workflow remains accessible from the register. The import does not assign historical approvals to CRM sale records or trigger deadlines, crossover release or provider submissions. `WORK_CRM_GRID_APPROVALS_SNAPSHOT` can point to a replacement snapshot.

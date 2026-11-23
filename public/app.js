@@ -1,6 +1,9 @@
 import {mountCrossover as mountJobCrossover,mountJobInbox} from './crossover.js';
 import { mountGrid,mountGridActivity } from './grid.js';
 import { mountManagement } from './management.js';
+import {mountFullCompletion,mountPayments} from './payments.js';
+
+const completedSales={id:'completed-sales',title:'Completed Sales',icon:'completion',description:'Search historical installations and completed orders.'};
 
 export const sections = [
   { id: 'sales-management', title: 'Sales Management', short: 'Sales', icon: 'sales', description: 'Your starting point for sales approved by the Sales Manager and AI.', label: 'APPROVED SALES', headline: 'Ready for the Next Step.', detail: 'Sales arrive here after approval. Your team can then move them through the work management journey.', area: 'Approved Sales', empty: 'No Approved Sales Yet', emptyDetail: 'Approved sales will appear here when the Sales CRM handover is connected.', noteTitle: 'Sales Already Approved', note: 'Sales checking and approval stay with the Sales Manager and AI. There is no second sales approval in this workspace.' },
@@ -17,7 +20,7 @@ export const sections = [
     { id: 'partial-completion', title: 'Partial Completion', label: 'PARTIAL COMPLETION', headline: 'Keep the Remaining Work Clear.', detail: 'A dedicated workspace for jobs that are partially complete.', area: 'Partially Completed Projects', empty: 'No Partially Completed Projects', emptyDetail: 'Partial completion details will appear here once the completion process is defined.', noteTitle: 'Partial Completion Workspace', note: 'The evidence and remaining-work requirements for partial completion are still to be agreed.' },
     { id: 'full-completion', title: 'Full Completion', label: 'FULL COMPLETION', headline: 'Record the Finished Installation.', detail: 'Bring the job’s full completion information together.', area: 'Fully Completed Projects', empty: 'No Fully Completed Projects', emptyDetail: 'Full completion records will appear here when connected to the job workflow.', noteTitle: 'Full Completion Workspace', note: 'The completion documents, evidence and required checks will be agreed before jobs can be marked fully complete.' }
   ] },
-  { id: 'payment-management', title: 'Payment Management', short: 'Payments', icon: 'payment', description: 'Keep STC Payment and OFP Payments in their own workspaces.', tabs: [
+  { id: 'payment-management', title: 'Payment Management', short: 'Payments', icon: 'payment', description: 'Track payments and follow up from the day an installation is booked.', tabs: [
     { id: 'stc-payment', title: 'STC Payment', label: 'STC PAYMENT', headline: 'Keep STC Payments in View.', detail: 'A dedicated place for the job’s STC payment information.', area: 'STC Payments', empty: 'No STC Payment Records', emptyDetail: 'Payment records will appear once the payment source and tracking requirements are agreed.', noteTitle: 'STC Payment Workspace', note: 'Payment fields, reconciliation and status rules are pending. No payments are processed by this shell.' },
     { id: 'ofp-payments', title: 'OFP Payments', label: 'OFP PAYMENTS', headline: 'Keep OFP Payments Together.', detail: 'A separate workspace for the job’s OFP payment information.', area: 'OFP Payments', empty: 'No OFP Payment Records', emptyDetail: 'OFP payment records will appear here once the required process is defined.', noteTitle: 'OFP Payment Workspace', note: 'The OFP fields, payment source and tracking requirements will be agreed before this section is connected.' }
   ] },
@@ -34,7 +37,7 @@ const paths = {
   dashboard: '<rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="11" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="18" width="7" height="3" rx="1"/>',
   reports: '<path d="M5 3h10l4 4v14H5zM14 3v5h5M8 17v-4M12 17v-6M16 17v-3"/>',
   activity: '<path d="M4 5h16M4 12h16M4 19h16"/><circle cx="8" cy="5" r="2" fill="currentColor"/><circle cx="15" cy="12" r="2" fill="currentColor"/><circle cx="10" cy="19" r="2" fill="currentColor"/>',
-  sales: '<path d="M4 20V9l8-5 8 5v11H4Z"/><path d="M9 20v-7h6v7M8 9h.01M16 9h.01"/>',
+  sales: '<path d="M3.5 4.5h7.9a2 2 0 0 1 1.4.6l7.1 7.1a2 2 0 0 1 0 2.8l-5.4 5.4a2 2 0 0 1-2.8 0l-7.6-7.6a2 2 0 0 1-.6-1.4z"/><circle cx="8" cy="9" r="1.25"/>',
   grid: '<path d="m12 3-5 7h3l-3 11M12 3l5 7h-3l3 11M5 14h14M8 7h8"/>',
   document: '<path d="M14 3H5v18h14V8l-5-5Z"/><path d="M14 3v5h5M8 12h8M8 16h6"/>',
   inventory: '<path d="m12 3 9 5v9l-9 5-9-5V8l9-5Z"/><path d="m3 8 9 5 9-5M12 13v9M7 5.8l9 5"/>',
@@ -48,8 +51,8 @@ function icon(name, className = '') { return `<svg class="icon ${className}" vie
 function routeFromHash() {
   let [sectionId, tabId] = location.hash.slice(1).split('/');
   if (['stc-management','inventory-management','offload-job'].includes(sectionId)) { location.replace('#job-crossover-check'); sectionId='job-crossover-check'; }
-  const section = [...centralSections, ...sections].find(item => item.id === sectionId) || sections[0];
-  const tab = section.tabs?.find(item => item.id === tabId) || section.tabs?.[0];
+  const section = [...centralSections, ...sections, completedSales].find(item => item.id === sectionId) || sections[0];
+  const tab = section.tabs?.find(item => item.id === tabId) || section.tabs?.[section.id==='payment-management'?1:0];
   return { section, tab };
 }
 function render() {
@@ -66,14 +69,14 @@ function render() {
   const content = tab || section;
   document.title = `${section.title} | Work Management`;
   const navItem = (item, number) => `<a href="#${item.id}" class="nav-item${item === section ? ' active' : ''}"${item === section ? ' aria-current="page"' : ''}>${icon(item.icon)}<span>${item.title}</span>${number ? `<small>${number}</small>` : ''}</a>`;
-  document.querySelector('#workspace-navigation').innerHTML = `<span class="nav-group-label">CENTRAL</span>${centralSections.map(item => navItem(item, '')).join('')}<span class="nav-group-label">JOB WORKFLOW</span>${sections.map((item, i) => navItem(item, String(i + 1).padStart(2, '0'))).join('')}`;
-  document.querySelector('#page-eyebrow').textContent = isCentral ? 'CENTRAL / WORK MANAGEMENT' : `${number} / WORK MANAGEMENT`;
+  document.querySelector('#workspace-navigation').innerHTML = `<span class="nav-group-label">CENTRAL</span>${centralSections.map(item => navItem(item, '')).join('')}<span class="nav-group-label">JOB WORKFLOW</span>${sections.map((item, i) => navItem(item, String(i + 1).padStart(2, '0'))+(i===0?navItem(completedSales,''):'')).join('')}`;
+  document.querySelector('#page-eyebrow').textContent = section===completedSales?'WORK MANAGEMENT':isCentral?'CENTRAL / WORK MANAGEMENT':`${number} / WORK MANAGEMENT`;
   document.querySelector('#page-title').textContent = section.title;
   document.querySelector('#page-description').textContent = section.description;
   document.querySelector('#breadcrumb-current').textContent = section.title;
   document.querySelector('#section-number').textContent = number;
   document.querySelector('#journey-position').textContent = `Stage ${index + 1} of ${sections.length}`;
-  document.querySelector('.journey').hidden = isCentral;
+  document.querySelector('.journey').hidden = isCentral || section.id==='payment-management';
   document.querySelector('#journey-steps').innerHTML = sections.map((item, i) => `<a href="#${item.id}" class="journey-step${item === section ? ' current' : ''}"${item === section ? ' aria-current="step"' : ''} aria-label="${i + 1}. ${item.title}"><span>${String(i + 1).padStart(2, '0')}</span><strong>${item.short}</strong></a>`).join('');
   const tabList = document.querySelector('#module-tabs');
   tabList.hidden = !section.tabs;
@@ -91,9 +94,10 @@ function render() {
   delete panel.dataset.gridMount;
   delete panel.dataset.crossoverMount;
   if(section.id==='job-crossover-check') mountJobCrossover(panel,location.hash.slice(1));
-  if(section.id==='job-management') panel.insertAdjacentHTML('afterbegin','<p class="crossover-lock" role="status">Crossover approval required · Only released jobs are eligible for allocation. Team assignment and booking are not connected yet.</p>');
-  if(section.id==='job-management') mountJobInbox(panel);
-  if(section.id==='sales-management') mountManagement(panel,location.hash.slice(1));
+  if(section.id==='job-management') mountJobInbox(panel,tab.id==='book-jobs-with-client');
+  if(section.id==='project-completion'&&tab.id==='full-completion') mountFullCompletion(panel);
+  if(section.id==='payment-management') mountPayments(panel,tab.id,location.hash.split('/')[2]);
+  if(section.id==='sales-management'||section===completedSales) mountManagement(panel,location.hash.slice(1));
   if(section.id==='grid-management') mountGrid(panel,location.hash.slice(1));
   if(section.id==='activity-logs') mountGridActivity(panel);
 }

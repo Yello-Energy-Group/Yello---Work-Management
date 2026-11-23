@@ -1,5 +1,5 @@
 export const PROVIDERS = ['Endeavour', 'Ausgrid', 'Essential', 'Other'];
-export const STATUSES = ['New Clients', 'Grid Applied', 'Grid Approved', 'Grid - Client Connect', 'Client Paid', 'Meter Applied', 'Meter - Client Connect'];
+export const STATUSES = ['New Clients', 'Grid Applied', 'Grid Approved', 'Grid - Client Connect', 'Client Paid', 'Ready to Apply Net Meter', 'Meter Applied', 'Meter - Client Connect'];
 export const HOUR = 3600000;
 export const DAY = 24 * HOUR;
 const parts = value => Object.fromEntries(new Intl.DateTimeFormat('en-GB',{timeZone:'Australia/Sydney',year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',second:'2-digit',hourCycle:'h23'}).formatToParts(new Date(value)).filter(p=>p.type!=='literal').map(p=>[p.type,p.value]));
@@ -19,6 +19,7 @@ export function statusFor(record){
   const f=record.fields;
   if(f['Meter Applied']==='Meter - Client Connect')return 'Meter - Client Connect';
   if(['Applied','Completed'].includes(f['Meter Applied']))return 'Meter Applied';
+  if(record.paymentHandoff&&f['Meter Applied']!=='Not Required')return 'Ready to Apply Net Meter';
   if(f['Payment Done']==='Done')return 'Client Paid';
   if(f['Grid Status']==='Grid - Client Connect')return 'Grid - Client Connect';
   if(f['Grid Status']==='Grid Approved')return 'Grid Approved';
@@ -30,9 +31,9 @@ export function timing(record,now=Date.now()){
   const sale=f['Sales Date']?fromSydney(f['Sales Date']):null;
   const gridEnd=f['Approval Date']||null;
   const gridDue=sale?addCalendarDays(sale,10):null;
-  const hasProof=f['Payment Done']==='Done'&&record.files.some(file=>file.group==='payment')&&f['Payment Proof Received'];
-  const meterDue=hasProof?new Date(Date.parse(f['Payment Proof Received'])+48*HOUR).toISOString():null;
-  const escalates=hasProof?new Date(Date.parse(f['Payment Proof Received'])+72*HOUR).toISOString():null;
+  const proofAt=record.paymentHandoff?.at||(f['Payment Done']==='Done'&&record.files.some(file=>file.group==='payment')&&f['Payment Proof Received']);
+  const meterDue=proofAt?new Date(Date.parse(proofAt)+48*HOUR).toISOString():null;
+  const escalates=proofAt?new Date(Date.parse(proofAt)+72*HOUR).toISOString():null;
   const meterEnd=['Applied','Completed'].includes(f['Meter Applied'])?f['Meter Date + Time']:null;
   const meterExempt=f['Meter Applied']==='Not Required';
   return {

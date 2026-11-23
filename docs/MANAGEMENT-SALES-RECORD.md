@@ -1,5 +1,9 @@
 # Management Sales Record — owner build instructions
 
+## Current direction — 20 November 2026
+
+The local preview uses separate In Progress and Completed Orders registers with the same fields. Completed Orders groups by Sales Date year and shows its own Completion Date. The detail pages follow the requested connection choices, NSW retailer search and standalone Activity Log. [Sales Management field mapping](SALES-FIELD-MAPPING.md) covers both Monday sources and the remaining live handover and migration work. The instructions below describe the original review build.
+
 Requested after Grid Management on 9 November 2026. This supersedes the earlier Sales register-only layout where it conflicts.
 
 Build a compact management client register using Preferred Name, Lead ID and Client ID, contact shortcuts (Call, SMS, Email, WhatsApp, Address), System Type, Status, Creation Date, Last Notes, Last Activity and View Client Details. Search client name/phone/address/suburb. Status filters: All, Active Leads, Active Deals, Won, Nurture, Lost. Won sales have a year filter. Twenty records per page, scrolling, single-line notes with full hover text. No separate client creation: clients originate only from leads.

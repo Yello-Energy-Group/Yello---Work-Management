@@ -98,7 +98,7 @@ function showRegister(panel,{board,items}){
         const c=columns.get(id);
         if(id==='name')return `<td><div class="grid-register-name"><a href="${href}">${esc(item.name)}</a>${contactIcons(item,board.columns)}</div></td>`;
         let value=item.workflow?.[id]??valueFor(item,c);
-        if(c.type==='file')return `<td><a href="${href}">${links(value).length} files</a></td>`;
+        if(c.type==='file')return `<td><a class="grid-register-chip" href="${href}">${links(value).length} files</a></td>`;
         if(c.type==='subtasks')value=value.length;
         if(id==='installDate'&&value)value=formatCrmDate(value,value);
         return `<td><span class="grid-register-chip">${esc(plain(value)||'Not given')}</span></td>`;

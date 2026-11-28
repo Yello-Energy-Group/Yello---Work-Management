@@ -84,7 +84,7 @@ export function reconcileRelease(record,context,event,now=Date.now()){
   c.interactions||=[];
   if(c.confirmation&&(!ready(record)||c.confirmation.stamp!==releaseStamp(record)))delete c.confirmation;
   if(c.release&&!submitted(record)){
-    for(const i of c.interactions)if(i.stamp===c.release.stamp&&i.status.startsWith('Queued'))i.status='Cancelled — readiness changed';
+    for(const i of c.interactions)if(i.stamp===c.release.stamp&&(i.status.startsWith('Queued')||i.kind==='installation-booked'&&i.status.startsWith('Draft')))i.status='Cancelled — readiness changed';
     delete c.release;
     if(c.submission){c.submission.invalidatedAt=new Date().toISOString();const saved=c.submissions?.find(s=>s.id===c.submission.id);if(saved)saved.invalidatedAt=c.submission.invalidatedAt;delete c.submission;}
     c.status='Working On it';

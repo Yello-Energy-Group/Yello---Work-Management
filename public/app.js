@@ -39,16 +39,16 @@ const workflowSection = id => workflowSections.find(item => item.id === id);
 
 export const centralSections = [
   { id: 'dashboards', title: 'Dashboards', icon: 'dashboard', description: 'Open the workspaces for each part of the business.', tabs: [
-    { id: 'admin', title: 'Admin', links: ['grid-management', 'job-crossover-check'] },
-    { id: 'projects', title: 'Projects', links: ['install-management', 'rectification-workmode'] },
-    { id: 'finance', title: 'Finance', links: ['inventory-management', 'payment-management'] },
-    { id: 'company-view', title: 'Company View', links: ['sales-management', 'job-management', 'admin-management', 'project-management', 'finance-management'] }
+    { id: 'admin', title: 'Admin Dashboard', links: ['grid-management', 'job-crossover-check'] },
+    { id: 'projects', title: 'Projects Dashboard', links: ['install-management', 'rectification-workmode'] },
+    { id: 'finance', title: 'Finance Dashboard', links: ['inventory-management', 'payment-management'] },
+    { id: 'company-view', title: 'Company View Dashboard', links: ['sales-management', 'job-management', 'admin-management', 'project-management', 'finance-management'] }
   ] },
   { id: 'reports', title: 'Reports', icon: 'reports', description: 'Find the registers that hold the records for each reporting area.', tabs: [
-    { id: 'projects', title: 'Projects', links: ['install-management', 'rectification-workmode', 'job-management'] },
-    { id: 'admin', title: 'Admin', links: ['grid-management', 'job-crossover-check', 'activity-logs'] },
-    { id: 'finance', title: 'Finance', links: ['payment-management', 'inventory-management'] },
-    { id: 'company-reports', title: 'Company Reports', links: ['sales-management', 'completed-sales', 'job-management', 'payment-management'] }
+    { id: 'projects', title: 'Projects Report', links: ['install-management', 'rectification-workmode', 'job-management'] },
+    { id: 'admin', title: 'Admin Report', links: ['grid-management', 'job-crossover-check', 'activity-logs'] },
+    { id: 'finance', title: 'Finance Report', links: ['payment-management', 'inventory-management'] },
+    { id: 'company-reports', title: 'Company Report', links: ['sales-management', 'completed-sales', 'job-management', 'payment-management'] }
   ] },
   { id: 'activity-logs', title: 'Activity Logs', icon: 'activity', description: 'Review system events and communication history.', tabs: activityLogViews }
 ];

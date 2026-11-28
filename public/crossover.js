@@ -102,20 +102,39 @@ function packing(r){const slip=r.crossover?.packingSlip;if(!slip)return '';const
 function messageDrafts(r){const name=r.fields['Preferred Name'],sale=r.fields['Sale ID'];return `<article class="cx-change"><h3>Email</h3><strong>Your order is ready for booking</strong><p>Hi ${esc(name)}, your order ${esc(sale)} has passed our checks and is ready for booking. Our team will contact you to arrange your installation. Thank you, Yello Energy Group.</p></article><article class="cx-change"><h3>SMS</h3><p>Hi ${esc(name)}, your order ${esc(sale)} is ready for booking. Our team will contact you to arrange installation. Yello Energy Group.</p></article><p class="grid-muted">Interim wording for review. Email and SMS are queued only after Yes-confirmed Submission; delivery is not connected.</p>`;}
 export async function mountJobInbox(panel,allowBooking){
   const route=location.hash;const box=document.createElement('section');box.className='cx-job-inbox';
-  if(allowBooking)panel.replaceChildren(box);else panel.prepend(box);
+  panel.replaceChildren(box);
   try{
     const data=await api('/api/job-management');
     if(location.hash!==route||!box.isConnected)return;
-    box.innerHTML=`<h2>Submitted Jobs</h2><p>${allowBooking?'After confirming the installation with the client, save the booking date to add the job to Payment Management.':'Only crossover-approved jobs appear here.'}</p>${data.records.map(r=>`<article class="pm-booking"><a href="#job-crossover-check/${encodeURIComponent(r.id)}/submission">${esc(r.fields['Preferred Name'])} · ${esc(r.fields['Sale ID'])}<small>Submitted ${date(r.crossover.submission.at)} · ${esc(r.crossover.submission.by)}</small></a>${r.projectCompletion?'<p>Project Complete</p>':allowBooking?`<form data-booking="${esc(r.id)}" data-revision="${r.revision}"><label>Confirmed installation date<input type="date" name="date" value="${esc(r.installBooking?.date||'')}" required></label><button class="sales-button" type="submit">${r.installBooking?'Update booking':'Confirm booking'}</button><p role="status">${r.installBooking?'Booking saved. The job is in Payment Management.':''}</p></form>`:''}</article>`).join('')||'<p>No jobs submitted yet.</p>'}`;
-    box.querySelectorAll('[data-booking]').forEach(form=>form.addEventListener('submit',async e=>{
+    box.innerHTML=`<h2>${allowBooking?'Job Booking':'Job Scheduling'}</h2><p>${allowBooking?'Confirm the date with the client before saving the booking.':'Assign a crew and propose an installation date for released jobs.'}</p>${data.records.map(r=>{
+      const id=encodeURIComponent(r.id),schedule=r.jobSchedule?.submissionId===r.crossover.submission.id?r.jobSchedule:null;
+      const canBook=Boolean(schedule||r.installBooking&&!r.jobSchedule);
+      const label=allowBooking?'Confirmed installation date':'Proposed installation date';
+      const value=allowBooking?r.installBooking?.date||schedule?.date:schedule?.date;
+      return `<article class="pm-booking"><a href="#job-management/${id}">${esc(r.fields['Preferred Name'])} · ${esc(r.fields['Sale ID'])}<small>Submitted ${date(r.crossover.submission.at)} · ${esc(r.crossover.submission.by)}</small></a>
+        ${r.projectCompletion?'<p>Project Complete</p>':allowBooking&&!canBook?'<a href="#install-management/job-scheduling">Schedule this job first →</a>':
+        `<form data-install-job="${id}" data-revision="${r.revision}">
+          ${allowBooking?schedule?`<p>${esc(schedule.crew)} · Proposed ${date(schedule.date)}</p>`:'':`<label>Installer or crew<input name="crew" value="${esc(schedule?.crew||'')}" required maxlength="200"></label>`}
+          <label>${label}<input type="date" name="date" value="${esc(value||'')}" required></label>
+          <button class="sales-button" type="submit">${allowBooking?(r.installBooking?'Update booking':'Confirm booking'):'Save schedule'}</button><p role="status"></p>
+        </form>`}</article>`;
+    }).join('')||'<p>No jobs submitted yet.</p>'}`;
+    box.querySelectorAll('[data-install-job]').forEach(form=>form.addEventListener('submit',async e=>{
       e.preventDefault();
       const submit=form.querySelector('button'),notice=form.querySelector('[role="status"]');
       submit.disabled=true;
       try{
-        const {record}=await api(`/api/job-management/${encodeURIComponent(form.dataset.booking)}/booking`,{revision:Number(form.dataset.revision),date:new FormData(form).get('date')});
-        form.dataset.revision=record.revision;
-        submit.textContent='Update booking';
-        notice.textContent='Booking saved. The job is in Payment Management.';
+        const body={revision:Number(form.dataset.revision),...Object.fromEntries(new FormData(form))};
+        if(allowBooking){
+          const {record}=await api(`/api/job-management/${form.dataset.installJob}/booking`,body);
+          form.dataset.revision=record.revision;
+          submit.textContent='Update booking';
+          notice.textContent='Booking saved. Confirmation drafts are in Communication Logs.';
+        }else{
+          const {job}=await api(`/api/job-workspace/${form.dataset.installJob}`,{...body,action:'schedule'});
+          form.dataset.revision=job.revision;
+          notice.textContent='Schedule saved. Ready for Job Booking.';
+        }
       }catch(error){notice.textContent=error.message;}
       finally{submit.disabled=false;}
     }));

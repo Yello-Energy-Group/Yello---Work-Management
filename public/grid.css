@@ -51,8 +51,8 @@
 .grid-kpis{margin:16px 0;padding:14px;border:1px solid #d6cede;border-radius:10px}
 .grid-kpis h2{font-size:1rem;margin:0 0 10px}
 .grid-kpis>div{display:grid;grid-template-columns:repeat(auto-fit,minmax(120px,1fr));gap:8px}
-.grid-kpis button{background:#534164;color:white;border:2px solid transparent;border-radius:7px;display:grid;align-content:start;text-align:left;padding:10px;gap:5px;font:inherit;cursor:pointer}
-.grid-kpis button[aria-pressed=true]{background:#32243e;border-color:#aa91bd}
+.grid-kpis button{background:#28629a;color:white;border:2px solid transparent;border-radius:7px;display:grid;align-content:start;text-align:left;padding:10px;gap:5px;font:inherit;cursor:pointer}
+.grid-kpis button[aria-pressed=true]{background:#174675;border-color:#89c9ff}
 .grid-kpis strong{font-size:1.3rem}
 .grid-register.current-grid-table :is(th,td):not(:first-child){width:170px;text-align:center}
 .current-grid-table .grid-register-chip{display:inline-flex;box-sizing:border-box;width:140px;height:32px;align-items:center;justify-content:center;text-align:center;padding:3px 6px;white-space:normal;line-height:1.1;background:#f0eaf5;color:#44304f;border:1px solid #dcd0e5;border-radius:5px}

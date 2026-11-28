@@ -54,10 +54,10 @@
 .grid-kpis button{background:#28629a;color:white;border:2px solid transparent;border-radius:7px;display:grid;align-content:start;text-align:left;padding:10px;gap:5px;font:inherit;cursor:pointer}
 .grid-kpis button[aria-pressed=true]{background:#174675;border-color:#89c9ff}
 .grid-kpis strong{font-size:1.3rem}
-.grid-register.current-grid-table :is(th,td):not(:first-child){width:170px;text-align:center}
+.grid-register.current-grid-table :is(th,td):not(:nth-child(2)){width:170px;text-align:center}
 .current-grid-table .grid-register-chip{display:inline-flex;box-sizing:border-box;width:140px;height:32px;align-items:center;justify-content:center;text-align:center;padding:3px 6px;white-space:normal;line-height:1.1;background:#e9eff5;color:#174675;border:1px solid #c6d8e9;border-radius:5px}
 .grid-register-name,.grid-register-icons{display:flex;align-items:center;gap:6px}
-.current-grid-table th:first-child{width:clamp(255px,22vw,340px)}
+.grid-register.current-grid-table :is(th,td):nth-child(2){width:clamp(255px,22vw,340px);text-align:left}
 .grid-register-name{justify-content:space-between;min-width:0;column-gap:22px}
 .grid-register-name>a{min-width:0;white-space:normal;overflow-wrap:anywhere}
 .grid-register-icons{flex:none}

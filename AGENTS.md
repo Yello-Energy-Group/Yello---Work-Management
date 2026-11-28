@@ -16,6 +16,10 @@
 
 ## Central activity and contract revisions
 
+- Admin Management owns Grid Management and Job Crossover Check. Project Management owns Install Management and Project Completion. Install Management schedules a crew and proposed date in Job Scheduling, then confirms the client appointment in Job Booking. Preserve the seven checks and Yes-confirmed crossover release before scheduling or booking. An approved installation booking continues to open Payment Management.
+- Job Management is the shared job workspace. Use the same Sale ID for progress, rep involvement, internal conversation, current instructions and timeline. Read operational milestones from their owning workflows. Preserve prior instructions in history. Management and assigned reps can post internal messages on their accessible jobs. Management sets current instructions.
+- Central Activity Logs has System Logs and Communication Logs. Job Management shows a job-scoped timeline from those same records. Client communications keep the recorded recipient, channel, time and delivery state. Booking confirmation prepares Email and SMS drafts. Queueing or drafting does not establish delivery. Withdraw superseded unsent communications when the booking or crossover release changes.
+
 - Sales Management and Completed Sales client records have seven pages ending at Outcome. Show activity in the central Activity Logs workspace and keep existing entries read-only. Redirect old client Activity Log links to the central view scoped to that client.
 - Make signed contract amendments through Job Crossover document review. Sales Management Products and Price display the signed versions and link to Job Crossover. Keep the replacement signed contract, verified acceptance, version history and renewed readiness checks. Withdraw legacy pending Product or Price proposals from Job Crossover before raising them again through the checklist.
 

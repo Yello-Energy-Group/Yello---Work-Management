@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import {createClients,updateClient,project,finalBalance,validateFields} from './client-model.mjs';
-import {orderStatus,repSalesForPeriod,salesMonth,salesPeriod,salesYear,signedSaleMeasures} from '../public/sales-management-policy.js';
+import {orderStatus,salesDashboardTotals,salesMonth,salesPeriod,salesYear,signedSaleMeasures} from '../public/sales-management-policy.js';
 const manager={role:'management',actor:'Test Manager',rep:'Jack'},rep={role:'rep',actor:'Test Rep',rep:'Jack'};
 const all=createClients(),unsigned=all[0],signed=all.find(r=>r.contracts.length&&r.fields['Rep Name']==='Jack');
 assert.equal(unsigned.leadGenerated,true);assert.equal(project(all.find(r=>r.fields['Rep Name']!=='Jack'),rep),null);
@@ -50,6 +50,7 @@ assert.equal(salesYear({fields:{'Sales Date':'2025-02-30'}}),'');
 assert.equal(salesMonth({fields:{'Sales Date':'2026-10-31T13:00:00Z'}}),'2026-11');
 const approvedNovember=structuredClone(signed);
 approvedNovember.fields['Sales Date']='2026-11-02';
+approvedNovember.fields['Site Type']='Residential';
 approvedNovember.contracts.at(-1).systemType='PV + Battery';
 approvedNovember.contracts.at(-1).products=[
   {group:'Panels',fields:{'System Size':'6.6 kW','No Of Panels':15}},
@@ -57,15 +58,39 @@ approvedNovember.contracts.at(-1).products=[
 ];
 approvedNovember.contracts.at(-1).price['Total Price']=150.42;
 approvedNovember.contracts.at(-1).price['OFP Balance']=99.23;
-approvedNovember.contracts.at(-1).price['STC Value']=12.30;
+approvedNovember.contracts.at(-1).price['OFP Pay Mode']='Bank';
+approvedNovember.contracts.at(-1).extras=[
+  {name:'Battery Back Up · Partial Home - 3 Circuits',quantity:1},
+  {id:'battery-full-backup',name:'Full-home backup',quantity:2}
+];
 const draftNovember=structuredClone(unsigned);
 draftNovember.fields['Sales Date']='2026-11-02';
 const pastOctober=structuredClone(approvedNovember);
 pastOctober.fields['Sales Date']='2026-10-28';
+pastOctober.fields['Site Type']='Commercial';
+pastOctober.contracts.at(-1).price['OFP Pay Mode']='Finance';
+pastOctober.contracts.at(-1).extras=[];
 const defaultNovember=salesPeriod({},new Date('2026-10-31T13:00:00Z'));
-assert.deepEqual(repSalesForPeriod([approvedNovember,draftNovember,pastOctober],defaultNovember).totals,{pv:6600,battery:16000,value:15042,ofp:9923,stc:1230,missing:[]});
-const range=salesPeriod({from:'2026-10-28',to:'2026-11-02',year:'2025',month:'01'});
-assert.deepEqual(repSalesForPeriod([approvedNovember,pastOctober],range).totals,{pv:13200,battery:32000,value:30084,ofp:19846,stc:2460,missing:[]});
+const november=salesDashboardTotals([approvedNovember,draftNovember,pastOctober,{...approvedNovember,archive:{}}],defaultNovember);
+assert.deepEqual(november.totals,{orders:1,pv:6600,battery:16000,ofp:9923,batteryOnly:0,pvBattery:1,commercial:0,residential:1,backup:1,missing:[],mixed:0,unknownMode:0});
+assert.deepEqual(november.payments.bank,{value:15042,orders:1,missing:[]});
+const range=salesPeriod({from:'2026-10-28',to:'2026-11-02',year:['2025'],month:['01']});
+const ranged=salesDashboardTotals([approvedNovember,pastOctober],range);
+assert.equal(ranged.totals.orders,2);
+assert.equal(ranged.totals.battery,32000);
+assert.equal(ranged.totals.commercial,1);
+assert.deepEqual(ranged.payments.finance,{value:15042,orders:1,missing:[]});
+const split=structuredClone(pastOctober);
+split.contracts.at(-1).price['OFP Pay Mode']='Bank + Cash';
+const cash=structuredClone(approvedNovember);
+cash.contracts.at(-1).price['OFP Pay Mode']='Cash';
+delete cash.contracts.at(-1).extras;
+const multiple=salesDashboardTotals([approvedNovember,pastOctober,split,cash],salesPeriod({year:['2025','2026'],month:['10','11']}));
+assert.equal(multiple.totals.orders,4);
+assert.equal(multiple.totals.mixed,1);
+assert.deepEqual(multiple.totals.missing,['backup']);
+assert.deepEqual(multiple.payments.cash,{value:15042,orders:1,missing:[]});
+assert.equal(salesDashboardTotals([approvedNovember,pastOctober],salesPeriod({month:['11','12']})).totals.orders,1);
 const wrongUnit=structuredClone(approvedNovember);
 wrongUnit.contracts.at(-1).products[1].fields['Battery Size']='16 kW';
 assert.deepEqual(signedSaleMeasures(wrongUnit).missing,['battery']);

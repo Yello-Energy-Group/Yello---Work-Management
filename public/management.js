@@ -12,7 +12,7 @@ const retailerNames=[
   'Real Utilities','Red Energy','Savant Energy','Shell Energy','Sumo','Tango Energy','WINconnect','Other / Not Listed',
 ];
 const registerFilters={year:'',month:'',from:'',to:'',rep:'',system:'',name:'',phone:'',suburb:'',page:1};
-const progressRegister={title:'In Progress Orders',...registerFilters};
+const salesRegister={title:'Sales Orders',...registerFilters};
 const completedRegister={title:'Completed Sales',...registerFilters};
 const registerHref='#sales-management';
 const archiveHref='#completed-sales';
@@ -51,9 +51,9 @@ export async function mountManagement(panel,route){
     return;
   }
   const completed=section==='completed-sales'||key==='completed';
-  const historical=section==='completed-sales'&&key==='project';
-  const id=section==='completed-sales'?(['project','record'].includes(key)?value:''):key==='completed'?'':key;
-  const page=section==='completed-sales'?tab:value;
+  const historical=key==='project';
+  const id=historical?value:section==='completed-sales'?(key==='record'?value:''):key==='completed'?'':key;
+  const page=historical||section==='completed-sales'?tab:value;
   if(id&&page==='activity'){
     location.replace(`#activity-logs/${encodeURIComponent(decodeURIComponent(id))}`);
     return;
@@ -69,11 +69,11 @@ export async function mountManagement(panel,route){
     }
     const [{records},archive]=await Promise.all([
       api('/api/clients'),
-      completed&&session.role==='management'?api('/api/completed-projects'):{records:[],available:false},
+      session.role==='management'?api('/api/completed-projects'):{records:[]},
     ]);
     if(panel.dataset.managementMount!==token)return;
     const year=section==='completed-sales'?key:value;
-    const state=completed?completedRegister:progressRegister;
+    const state=completed?completedRegister:salesRegister;
     if(/^[1-9]\d{3}$/.test(year)||year==='unrecorded')Object.assign(state,{year,page:1});
     register(panel,[...records,...archive.records],completed,state);
   }catch(error){
@@ -84,7 +84,7 @@ export async function mountManagement(panel,route){
 }
 
 const orderYear=record=>record.archive?.year||salesYear(record);
-const recordHref=(record,completed,page='client')=>`${completed?`${archiveHref}/${record.archive?'project':'record'}`:registerHref}/${encodeURIComponent(record.id)}/${page}`;
+const recordHref=(record,completed,page='client')=>`${completed?archiveHref:registerHref}${record.archive?'/project':completed?'/record':''}/${encodeURIComponent(record.id)}/${page}`;
 const stateLabel=record=>record.archive?record.orderStatus||'—':orderStatusLabel(orderStatus(record));
 const searchText=value=>String(value??'').normalize('NFD').replace(/\p{M}/gu,'').toLowerCase().trim();
 const phoneDigits=value=>String(value??'').replace(/\D/g,'').replace(/^(?:0061|61)(?=\d{9}$)/,'0');
@@ -119,7 +119,7 @@ function renderSalesDashboard(dashboard,records,filters){
 function register(panel,records,completed,state){
   const headings=['Client Name','Status','Sales Date','Completion Date','Rep Name','System Type','Site Type','PV Sold','Battery Sold','OFP Price'];
   document.querySelector('#page-description').textContent='Find orders and open the client record.';
-  panel.innerHTML=`<nav class="mg-status-filters" aria-label="Sales registers"><a class="sales-button" href="${registerHref}" ${completed?'':'aria-current="page"'}>In Progress</a><a class="sales-button" href="${archiveHref}" ${completed?'aria-current="page"':''}>Completed Sales</a></nav>
+  panel.innerHTML=`<nav class="mg-status-filters" aria-label="Sales registers"><a class="sales-button" href="${registerHref}" ${completed?'':'aria-current="page"'}>Sales Orders</a><a class="sales-button" href="${archiveHref}" ${completed?'aria-current="page"':''}>Completed Sales</a></nav>
     ${completed?'':'<section class="mg-sales-dashboard" aria-labelledby="mg-sales-month-heading"></section>'}
     <div class="mg-register-heading"><div><h2>${state.title}</h2></div><div id="mg-total"></div></div>
     <form class="mg-register-tools mg-sales-filters" aria-label="Sales filters"><label>Year<select name="year"></select></label>
@@ -145,7 +145,7 @@ function register(panel,records,completed,state){
   const errorMessage=panel.querySelector('#mg-register-error');
   const pending=new Set();
   const registerBody=panel.querySelector('.mg-sales-register tbody');
-  const viewRecords=()=>records.filter(r=>r.archive?completed:(orderStatus(r)==='Order Completed')===completed);
+  const viewRecords=()=>completed?records.filter(r=>r.archive||orderStatus(r)==='Order Completed'):records;
   const setYears=()=>{
     const years=crmYears([...viewRecords().map(orderYear),state.year]);
     yearField.innerHTML=`<option value="">All Years</option>${years.map(y=>`<option>${y}</option>`).join('')}<option value="unrecorded">Year Not Recorded</option>`;
@@ -207,8 +207,8 @@ function register(panel,records,completed,state){
         const destination=document.createElement('a');
         const completedYear=orderYear(result.record);
         destination.href=completed?registerHref:`${archiveHref}/${completedYear||'unrecorded'}`;
-        destination.textContent=completed?'the active sales register':completedYear?`${completedYear} Completed Sales`:'Completed Sales with no sales year';
-        message.append(`${result.record.fields['Preferred Name']} moved to `,destination,'.');
+        destination.textContent=completed?'Sales Orders':completedYear?`${completedYear} Completed Sales`:'Completed Sales with no sales year';
+        message.append(`${result.record.fields['Preferred Name']} status updated to ${orderStatusLabel(status)}. View in `,destination,'.');
       }
     }catch(error){if(errorMessage.isConnected)errorMessage.textContent=error.message;}
     finally{pending.delete(record.id);if(message.isConnected)rows();}
@@ -232,7 +232,7 @@ function register(panel,records,completed,state){
 function recordPage(panel,r,page,completed,notice=''){
   const openedRoute=location.hash;
   const f=r.fields,active=r.contracts.at(-1),i=slugs.indexOf(page);
-  const returnHref=completed?archiveHref:orderStatus(r)==='Order Completed'?`${archiveHref}/${salesYear(r)||'unrecorded'}`:registerHref;
+  const returnHref=completed?archiveHref:registerHref;
   const endpoint=`${r.archive?'/api/completed-projects':'/api/clients'}/${encodeURIComponent(r.id)}`;
   const ids=[f['Lead ID'],f['Client ID'],active&&f['Sale ID']].filter(Boolean).join(' · ');
   document.querySelector('#page-description').textContent='Management View · The client record and its controlled sales history.';

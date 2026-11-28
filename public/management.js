@@ -1,5 +1,5 @@
-import {CRM_TIME_ZONE,formatCrmDate,crmYears,watchCrmYear} from './crm-standards.js';
-import {connectionTypes,orderStatus,orderStatusLabel,orderStatuses,salesDashboardTotals,salesDay,salesMonth,salesPeriod,salesYear,signedSaleMeasures} from './sales-management-policy.js';
+import {CRM_TIME_ZONE,formatCrmDate,crmYear,crmYears,watchCrmYear} from './crm-standards.js';
+import {connectionTypes,orderStatus,orderStatusLabel,orderStatuses,salesDashboardTotals,salesDay,salesMonth,salesPeriod,salesSystemTypes,salesYear,signedSaleMeasures} from './sales-management-policy.js';
 const pages=['Client Details','Project Details','Grid Details','Documents','Products','Price','Outcome'];
 const slugs=['client','project','grid','documents','products','price','outcome'];
 const labels=['Electricity Bill','Meter Pic','Site Legend','PV Design','Battery Location','Build Plan','Interval Data','Signed Contract','Single Line Diagram (SLD)','Voltage Rise Calculation (VRC)','Identification','Strata Approval','Landlord Approval','Other'];
@@ -74,7 +74,7 @@ export async function mountManagement(panel,route){
     if(panel.dataset.managementMount!==token)return;
     const year=section==='completed-sales'?key:value;
     const state=completed?completedRegister:salesRegister;
-    if(/^[1-9]\d{3}$/.test(year)||year==='unrecorded')Object.assign(state,{year:[year],page:1});
+    if(completed&&(/^[1-9]\d{3}$/.test(year)||year==='unrecorded'))Object.assign(state,{year:[year],page:1});
     register(panel,[...records,...archive.records],completed,state);
   }catch(error){
     if(panel.dataset.managementMount!==token)return;
@@ -107,32 +107,27 @@ function salesMetricText(source,key,format=countText){
   return format(value);
 }
 
-function renderSalesDashboard(dashboard,records,filters){
-  const selection=salesPeriod(filters);
-  const selectedRecords=records.filter(record=>matchesSalesChoices(record,filters));
-  const {totals,payments}=salesDashboardTotals(selectedRecords,selection);
-  const {period,from,to,years=[],months:selectedMonths=[]}=selection;
-  const selectedPeriod=[
-    months.filter(([value])=>selectedMonths.includes(value)).map(([,name])=>name).join(', '),
-    years.map(year=>year==='unrecorded'?'Year Not Recorded':year).join(', ')
-  ].filter(Boolean).join(' · ');
-  const label=from&&to?`${date(from)} to ${date(to)}`:from?`From ${date(from)}`:to?`Through ${date(to)}`:
-    period?salesMonthLabel.format(new Date(`${period}-01T00:00:00Z`)):selectedPeriod;
+function renderSalesDashboard(dashboard,records,filters,year,activeMetric){
+  const selection=salesPeriod(filters.month.length?{year:[year],month:filters.month}:{});
+  const {totals,payments,ordersByMetric}=salesDashboardTotals(records.filter(salesSearchFilter(filters)),selection);
+  const {period}=selection;
+  const label=period?salesMonthLabel.format(new Date(`${period}-01T00:00:00Z`)):
+    `${months.filter(([value])=>filters.month.includes(value)).map(([,name])=>name).join(', ')} · ${year}`;
   const paymentCards=[['bank','Total Bank Sales'],['cash','Total Cash Sales'],['finance','Total Finance Sales Value']].map(([mode,title])=>{
     const payment=payments[mode];
-    return [title,salesMetricText(payment,'value',currencyText),`${countText(payment.orders)} ${payment.orders===1?'order':'orders'}`];
+    return [mode,title,salesMetricText(payment,'value',currencyText),`${countText(payment.orders)} ${payment.orders===1?'order':'orders'}`];
   });
   const cards=[
-    ['No. of Sales Orders',countText(totals.orders)],
+    ['orders','No. of Sales Orders',countText(totals.orders)],
     ...paymentCards,
-    ['Total OFP Price',salesMetricText(totals,'ofp',currencyText)],
-    ['Total PV Sold',salesMetricText(totals,'pv',value=>capacityText(value,'kW'))],
-    ['Total Battery Sold',salesMetricText(totals,'battery',value=>capacityText(value,'kWh'))],
-    ['Total Battery Only Jobs',salesMetricText(totals,'batteryOnly')],
-    ['Total Commercial Jobs',salesMetricText(totals,'commercial')],
-    ['Total Residential Jobs',salesMetricText(totals,'residential')],
-    ['Total PV + Battery Jobs',salesMetricText(totals,'pvBattery')],
-    ['Total Backup Protection Jobs',salesMetricText(totals,'backup')]
+    ['ofp','Total OFP Price',salesMetricText(totals,'ofp',currencyText)],
+    ['batteryOnly','Total Battery Only Jobs',salesMetricText(totals,'batteryOnly')],
+    ['pv','Total PV Sold',salesMetricText(totals,'pv',value=>capacityText(value,'kW'))],
+    ['battery','Total Battery Sold',salesMetricText(totals,'battery',value=>capacityText(value,'kWh'))],
+    ['backup','Total Backup Protection Jobs',salesMetricText(totals,'backup')],
+    ['pvBattery','Total PV + Battery Jobs',salesMetricText(totals,'pvBattery')],
+    ['commercial','Total Commercial Jobs',salesMetricText(totals,'commercial')],
+    ['residential','Total Residential Jobs',salesMetricText(totals,'residential')]
   ];
   const notes=['Approved sales by Sales Date. Payment method totals use signed Total Price.'];
   if(totals.mixed)notes.push(`Bank + Cash orders kept separate: ${countText(totals.mixed)}.`);
@@ -141,25 +136,38 @@ function renderSalesDashboard(dashboard,records,filters){
     notes.push('* Partial total. A dash indicates missing values.');
   }
   dashboard.innerHTML=`<header><h2 id="mg-sales-month-heading">${period?'Sales this month':'Sales for selected period'}</h2><span>${esc(label)}</span></header>
-    <ul class="mg-sales-cards" role="list">${cards.map(([title,value,detail],index)=>`<li class="mg-sales-card${index===0?' mg-sales-card-total':''}">
-      <h3>${title}</h3><strong>${value}</strong>${detail?`<small>${detail}</small>`:''}
+    <ul class="mg-sales-cards" role="list">${cards.map(([key,title,value,detail],index)=>`<li>
+      <button type="button" class="mg-sales-card${index<6?' mg-sales-card-primary':''}" data-sales-metric="${key}" aria-pressed="${key===activeMetric}" aria-controls="mg-sales-results">
+        <span>${title}</span><strong>${value}</strong>${detail?`<small>${detail}</small>`:''}
+      </button>
     </li>`).join('')}</ul>
     <p>${notes.join(' ')}</p>`;
+  return ordersByMetric;
 }
 
-function matchesSalesChoices(record,filters){
-  return (!filters.rep.length||filters.rep.some(rep=>searchText(repName(record))===searchText(rep)))&&
-    (!filters.system.length||filters.system.includes(systemType(record)));
+function salesSearchFilter(filters){
+  const name=searchText(filters.name),phone=phoneDigits(filters.phone),suburb=searchText(filters.suburb);
+  const reps=new Set(filters.rep.map(searchText));
+  return record=>{
+    const f=record.fields;
+    return (!reps.size||reps.has(searchText(repName(record))))&&
+      (!filters.system.length||filters.system.includes(systemType(record)))&&
+      ['Preferred Name','Legal Name','Lead ID','Client ID','Sale ID','Location'].some(key=>searchText(f[key]).includes(name))&&
+      ['Contact 1','Contact 2'].some(key=>phoneDigits(f[key]).includes(phone))&&
+      searchText(f.Suburb).includes(suburb);
+  };
 }
 
 function register(panel,records,completed,state){
   const headings=['Client Name','Status','Sales Date','Completion Date','Rep Name','System Type','Site Type','PV Sold','Battery Sold','OFP Price'];
+  const availableDropdowns=completed?filterDropdowns:filterDropdowns.filter(([name])=>name!=='year');
+  let currentYear=String(crmYear());
   document.querySelector('#page-description').textContent='Find orders and open the client record.';
   panel.innerHTML=`<nav class="mg-status-filters" aria-label="Sales registers"><a class="sales-button" href="${registerHref}" ${completed?'':'aria-current="page"'}>Sales Orders</a><a class="sales-button" href="${archiveHref}" ${completed?'aria-current="page"':''}>Completed Sales</a></nav>
     ${completed?'':'<section class="mg-sales-dashboard" aria-labelledby="mg-sales-month-heading"></section>'}
-    <div class="mg-register-heading"><div><h2>${state.title}</h2></div><div id="mg-total"></div></div>
-    <form class="mg-register-tools mg-sales-filters" aria-label="Sales filters">
-      ${filterDropdowns.map(([name,label,placeholder])=>`<div class="mg-filter-field"><span id="mg-filter-${name}">${label}</span>
+    <div class="mg-register-heading"><div><h2>${state.title}</h2>${completed?'':'<span id="mg-sales-year"></span>'}</div><div id="mg-total"></div></div>
+    <form class="mg-register-tools mg-sales-filters${completed?'':' mg-current-sales-filters'}" aria-label="Sales filters">
+      ${availableDropdowns.map(([name,label,placeholder])=>`<div class="mg-filter-field"><span id="mg-filter-${name}">${label}</span>
         <details data-filter="${name}" data-placeholder="${placeholder}">
           <summary aria-labelledby="mg-filter-${name} mg-filter-${name}-value"><span id="mg-filter-${name}-value">${placeholder}</span></summary>
           <fieldset><legend class="mg-visually-hidden">${label}</legend><div class="mg-filter-options"></div></fieldset>
@@ -167,22 +175,31 @@ function register(panel,records,completed,state){
       <label>Client Name<input name="name" type="search" value="${esc(state.name)}"></label>
       <label>Phone<input name="phone" type="search" inputmode="tel" value="${esc(state.phone)}"></label>
       <label>Suburb<input name="suburb" type="search" value="${esc(state.suburb)}"></label>
-      <label>From date<input name="from" type="date" value="${esc(state.from)}"></label>
-      <label>To date<input name="to" type="date" value="${esc(state.to)}"></label>
+      ${completed?`<label>From date<input name="from" type="date" value="${esc(state.from)}"></label>
+      <label>To date<input name="to" type="date" value="${esc(state.to)}"></label>`:''}
       <div class="mg-filter-actions"><button type="submit" class="sales-button primary">Submit</button><button type="button" class="sales-button" id="mg-clear">Clear</button></div></form>
     <div class="mg-message" role="status" id="mg-register-message"></div><div class="mg-error" role="alert" id="mg-register-error"></div>
-    <div class="mg-register-count" id="mg-result" aria-live="polite"></div>
-    <div class="mg-table-scroll" tabindex="0" role="region" aria-label="${state.title}"><table class="mg-table mg-sales-register"><thead><tr>${headings.map(h=>`<th scope="col">${h}</th>`).join('')}</tr></thead><tbody></tbody></table></div>
+    <div class="mg-sales-drilldown" hidden><span></span><button type="button" class="sales-button">Clear card filter</button></div>
+    <div class="mg-register-count" id="mg-result" tabindex="-1" aria-live="polite"></div>
+    <div id="mg-sales-results" class="mg-table-scroll" tabindex="0" role="region" aria-label="${state.title}"><table class="mg-table mg-sales-register"><thead><tr>${headings.map(h=>`<th scope="col">${h}</th>`).join('')}</tr></thead><tbody></tbody></table></div>
     <div class="mg-pagination"><span>20 records per page</span><div><button class="sales-button" id="mg-prev">← Previous</button><span id="mg-page"></span><button class="sales-button" id="mg-next">Next →</button></div></div>`;
   const tools=panel.querySelector('.mg-register-tools');
   const dashboard=panel.querySelector('.mg-sales-dashboard');
-  const updateDashboard=()=>{if(dashboard)renderSalesDashboard(dashboard,records,state);};
-  updateDashboard();
   const message=panel.querySelector('#mg-register-message');
   const errorMessage=panel.querySelector('#mg-register-error');
   const pending=new Set();
   const registerBody=panel.querySelector('.mg-sales-register tbody');
-  const viewRecords=()=>completed?records.filter(r=>r.archive||orderStatus(r)==='Order Completed'):records;
+  const result=panel.querySelector('#mg-result');
+  const drilldown=panel.querySelector('.mg-sales-drilldown');
+  let activeMetric='',ordersByMetric;
+  const viewRecords=()=>completed?records.filter(r=>r.archive||orderStatus(r)==='Order Completed'):
+    records.filter(record=>orderYear(record)===currentYear);
+  const updateDashboard=()=>{
+    if(!dashboard)return;
+    panel.querySelector('#mg-sales-year').textContent=currentYear;
+    ordersByMetric=renderSalesDashboard(dashboard,viewRecords(),state,currentYear,activeMetric);
+  };
+  updateDashboard();
   const dropdowns=[...tools.querySelectorAll('details[data-filter]')];
   const updateSummary=dropdown=>{
     const checked=[...dropdown.querySelectorAll(':checked')];
@@ -201,11 +218,10 @@ function register(panel,records,completed,state){
     const years=crmYears([...viewRecords().map(orderYear),...selected]);
     setOptions('year',[...asOptions(years),['unrecorded','Year Not Recorded']],selected);
   };
-  setYears();
+  if(completed)setYears();
   setOptions('month',months,state.month);
   setOptions('rep',asOptions(currentReps),state.rep);
-  const systems=[...new Set([...viewRecords().map(systemType),...state.system].filter(Boolean))].sort((a,b)=>a.localeCompare(b));
-  setOptions('system',asOptions(systems),state.system);
+  setOptions('system',asOptions(salesSystemTypes),state.system);
   const closeDropdowns=event=>dropdowns.forEach(dropdown=>{
     if(!event||!dropdown.contains(event.target))dropdown.open=false;
   });
@@ -221,23 +237,25 @@ function register(panel,records,completed,state){
       dropdown.querySelector('summary').focus();
     }
   });
-  const stopWatchingYear=watchCrmYear(setYears);
+  const stopWatchingYear=watchCrmYear(()=>{
+    if(completed)setYears();
+    else{
+      currentYear=String(crmYear());
+      updateDashboard();
+      rows();
+    }
+  });
   panel._salesCleanup=()=>{stopWatchingYear();document.removeEventListener('click',closeDropdowns);};
   function rows(){
     const registerRecords=viewRecords();
-    const name=searchText(state.name),phone=phoneDigits(state.phone),suburb=searchText(state.suburb);
-    const filtered=registerRecords.filter(r=>{
-      const f=r.fields;
+    const searchMatches=salesSearchFilter(state);
+    const filtered=activeMetric?ordersByMetric[activeMetric]:registerRecords.filter(r=>{
       const day=salesDay(r);
       const dateMatches=state.from||state.to
         ?day&&(!state.from||day>=state.from)&&(!state.to||day<=state.to)
         :(!state.year.length||state.year.includes(orderYear(r)||'unrecorded'))&&
           (!state.month.length||state.month.includes(salesMonth(r).slice(5)));
-      return dateMatches
-        &&matchesSalesChoices(r,state)
-        &&['Preferred Name','Legal Name','Lead ID','Client ID','Sale ID','Location'].some(key=>searchText(f[key]).includes(name))
-        &&['Contact 1','Contact 2'].some(key=>phoneDigits(f[key]).includes(phone))
-        &&searchText(f.Suburb).includes(suburb);
+      return dateMatches&&searchMatches(r);
     });
     const pages=Math.max(1,Math.ceil(filtered.length/20));state.page=Math.min(state.page,pages);
     const visible=filtered.slice((state.page-1)*20,state.page*20);
@@ -248,12 +266,30 @@ function register(panel,records,completed,state){
         :`<span class="grid-badge">${esc(status)}</span>`;
       return `<tr><td><div class="mg-client-cell"><a href="${clientHref}" title="${esc(f['Preferred Name'])}">${esc(f['Preferred Name'])}</a>${contacts(r,{showClientId:true})}</div>${f['Lead ID']?`<small>${esc(f['Lead ID'])}</small>`:''}</td><td>${statusCell}</td><td>${date(f['Sales Date'],'—')}</td><td>${date(r.completedAt,'—')}</td><td>${esc(repName(r)||'—')}</td><td>${esc(systemType(r)||'—')}</td><td>${esc(f['Site Type']||'—')}</td><td>${sold.missing.includes('pv')?'—':capacityText(sold.pv,'kW')}</td><td>${sold.missing.includes('battery')?'—':capacityText(sold.battery,'kWh')}</td><td>${sold.missing.includes('ofp')?'—':money(sold.ofp/100)}</td></tr>`;
     }).join('')||`<tr><td colspan="${headings.length}">No orders match these filters.</td></tr>`;
-    panel.querySelector('#mg-total').textContent=registerRecords.length;
-    panel.querySelector('#mg-result').textContent=`${filtered.length} ${filtered.length===1?'order':'orders'} · Showing ${filtered.length?(state.page-1)*20+1:0}–${Math.min(state.page*20,filtered.length)}`;
+    panel.querySelector('#mg-total').textContent=activeMetric?filtered.length:registerRecords.length;
+    result.textContent=`${filtered.length} ${filtered.length===1?'order':'orders'} · Showing ${filtered.length?(state.page-1)*20+1:0}–${Math.min(state.page*20,filtered.length)}`;
     panel.querySelector('#mg-page').textContent=`${state.page} / ${pages}`;panel.querySelector('#mg-prev').disabled=state.page===1;panel.querySelector('#mg-next').disabled=state.page===pages;
     bindContacts(panel,visible);
   }
   rows();
+  function selectMetric(key){
+    activeMetric=activeMetric===key?'':key;
+    state.page=1;
+    drilldown.hidden=!activeMetric;
+    for(const button of dashboard.querySelectorAll('[data-sales-metric]')){
+      const pressed=button.dataset.salesMetric===activeMetric;
+      button.setAttribute('aria-pressed',String(pressed));
+      if(pressed)drilldown.querySelector('span').textContent=button.querySelector('span').textContent;
+    }
+    rows();
+    result.focus({preventScroll:true});
+    result.scrollIntoView({block:'center'});
+  }
+  dashboard?.addEventListener('click',event=>{
+    const card=event.target.closest('[data-sales-metric]');
+    if(card)selectMetric(card.dataset.salesMetric);
+  });
+  drilldown.querySelector('button').addEventListener('click',()=>selectMetric(''));
   registerBody.addEventListener('change',async event=>{
     const control=event.target.closest('[data-order-id]');
     if(!control)return;
@@ -274,7 +310,7 @@ function register(panel,records,completed,state){
         message.append(`${result.record.fields['Preferred Name']} status updated to ${orderStatusLabel(status)}. View in `,destination,'.');
       }
     }catch(error){if(errorMessage.isConnected)errorMessage.textContent=error.message;}
-    finally{pending.delete(record.id);if(message.isConnected)rows();}
+    finally{pending.delete(record.id);if(message.isConnected){updateDashboard();rows();}}
   });
   tools.addEventListener('submit',event=>{
     event.preventDefault();
@@ -291,6 +327,8 @@ function register(panel,records,completed,state){
   panel.querySelector('#mg-prev').addEventListener('click',()=>{state.page--;rows();});panel.querySelector('#mg-next').addEventListener('click',()=>{state.page++;rows();});
   panel.querySelector('#mg-clear').addEventListener('click',()=>{
     Object.assign(state,registerFilters);
+    activeMetric='';
+    drilldown.hidden=true;
     tools.querySelectorAll('input:not([type="checkbox"])').forEach(control=>{control.value='';});
     tools.querySelectorAll('input[type="checkbox"]').forEach(control=>{control.checked=false;});
     dropdowns.forEach(updateSummary);
@@ -314,7 +352,7 @@ function recordPage(panel,r,page,completed,notice=''){
     const site=body.querySelector('[name="Site Type"]'),commercial=body.querySelector('.mg-commercial');const toggle=()=>commercial.hidden=site.value!=='Commercial';toggle();site.addEventListener('change',toggle);
   }else if(page==='project'){
     const options=f['Site Type']!=='Commercial'?['Torrens Title','Townhouse','Duplex - Strata','Villa Strata']:[...new Set([...(f['Building Type']||[]),'Warehouse','Office Suite','Other'])];
-    saveForm(`${select('System Type',f['System Type'],['PV Only','Battery Only','Cabinet Only','EV Only','PV + Battery','PV + EV','Battery + EV','Cabinet + PV','Cabinet + EV','PV + Battery + EV','Cabinet + PV + EV'])}${connectionField(f['Connection Type'])}<fieldset class="mg-building"><legend>Building Type</legend>${options.map(o=>`<label><input type="checkbox" name="Building Type" value="${esc(o)}" ${(f['Building Type']||[]).includes(o)?'checked':''}> ${esc(o)}</label>`).join('')}</fieldset>${select('Strata Managed',f['Strata Managed'],['Not applicable','No','Yes'])}${select('Phase Type',f['Phase Type'],['One - Phase','Two - Phase','Three - Phase','Unsure'])}${select('Roof Type',f['Roof Type'],['Tile','Tile - Terracotta','Tile - Spanish','Metal','Metal - Klip Lock','Metal Flat','Metal - Tilt','Metal Unsure','Concrete'])}${select('Height',f.Height,['Single','Double','Tripple','Other'])}${select('Site Visit',f['Site Visit'],['Visit Done','Visit Post Contract','Visit Pre Contract','Scheduled Visit','Request Inspection','Visit not Required'])}<fieldset class="mg-building"><legend>Remote Site Visit</legend>${['Pictures Given','Video Given','Video Call','Google View','Request Inspection'].map(o=>`<label><input type="checkbox" name="Remote Site Visit" value="${o}" ${(f['Remote Site Visit']||[]).includes(o)?'checked':''}> ${o}</label>`).join('')}</fieldset>`);
+    saveForm(`${select('System Type',f['System Type'],salesSystemTypes)}${connectionField(f['Connection Type'])}<fieldset class="mg-building"><legend>Building Type</legend>${options.map(o=>`<label><input type="checkbox" name="Building Type" value="${esc(o)}" ${(f['Building Type']||[]).includes(o)?'checked':''}> ${esc(o)}</label>`).join('')}</fieldset>${select('Strata Managed',f['Strata Managed'],['Not applicable','No','Yes'])}${select('Phase Type',f['Phase Type'],['One - Phase','Two - Phase','Three - Phase','Unsure'])}${select('Roof Type',f['Roof Type'],['Tile','Tile - Terracotta','Tile - Spanish','Metal','Metal - Klip Lock','Metal Flat','Metal - Tilt','Metal Unsure','Concrete'])}${select('Height',f.Height,['Single','Double','Tripple','Other'])}${select('Site Visit',f['Site Visit'],['Visit Done','Visit Post Contract','Visit Pre Contract','Scheduled Visit','Request Inspection','Visit not Required'])}<fieldset class="mg-building"><legend>Remote Site Visit</legend>${['Pictures Given','Video Given','Video Call','Google View','Request Inspection'].map(o=>`<label><input type="checkbox" name="Remote Site Visit" value="${o}" ${(f['Remote Site Visit']||[]).includes(o)?'checked':''}> ${o}</label>`).join('')}</fieldset>`);
     body.querySelector('.mg-form-grid').insertAdjacentHTML('beforeend',area('Site Visit Notes',f['Site Visit Notes'])+area('Remote Visit Notes',f['Remote Visit Notes']));
     if(active){body.querySelector('[name="System Type"]').disabled=true;body.querySelector('[name="System Type"]').title='Locked to the signed contract.';}
     const updateStrata=()=>{const torrens=[...body.querySelectorAll('[name="Building Type"]:checked')].some(el=>el.value==='Torrens Title'),strata=body.querySelector('[name="Strata Managed"]');strata.disabled=torrens;if(torrens)strata.value='Not applicable';};updateStrata();body.querySelectorAll('[name="Building Type"]').forEach(el=>el.addEventListener('change',updateStrata));

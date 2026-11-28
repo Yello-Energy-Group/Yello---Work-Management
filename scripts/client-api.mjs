@@ -1,3 +1,4 @@
+import {gridStages} from '../public/grid-stages.js';
 import { mkdir,readFile,writeFile,rename } from 'node:fs/promises';
 import {randomUUID} from 'node:crypto';
 import {createClients,project,updateClient,canAccess,event,DOCUMENT_LABELS} from './client-model.mjs';
@@ -193,21 +194,22 @@ export async function handleClients(request,response,url){
       const id=gridPath[1];
       if(!snapshot.items.some(item=>item.id===id)){json(response,404,{error:'Unknown grid job.'});return true;}
       if(!request.headers['content-type']?.startsWith('application/json')){json(response,415,{error:'JSON required.'});return true;}
-      const {approvalType,installDate,previous}=await readBody(request);
-      if(!['','Standard','Complex'].includes(approvalType)||typeof installDate!=='string'||(installDate&&
+      const {approvalType,installDate,stage,previous}=await readBody(request);
+      if((stage!==undefined&&stage!==''&&!gridStages.includes(stage))||!['','Standard','Complex'].includes(approvalType)||typeof installDate!=='string'||(installDate&&
         (!/^\d{4}-\d{2}-\d{2}$/.test(installDate)||!Number.isFinite(Date.parse(installDate))||new Date(installDate).toISOString().slice(0,10)!==installDate))){
         json(response,400,{error:'Choose a valid approval type and install date.'});return true;
       }
       const job=queue.then(async()=>{
         const entries=await load(),current=entries[id]??{};
-        if(current.installDate!==previous?.installDate||current.approvalType!==previous?.approvalType)return false;
-        entries[id]={approvalType,installDate};
+        if(current.installDate!==previous?.installDate||current.approvalType!==previous?.approvalType||current.stage!==previous?.stage)return false;
+        entries[id]={approvalType,installDate,stage:stage??current.stage};
         await writeFile(file+'.tmp',JSON.stringify(entries),{mode:0o600});
         await rename(file+'.tmp',file);
-        return true;
+        return entries[id];
       });
       queue=job.catch(()=>{});
-      if(await job)json(response,200,{approvalType,installDate});
+      const saved=await job;
+      if(saved)json(response,200,saved);
       else json(response,409,{error:'This record changed. Reload before saving.'});
       return true;
     }

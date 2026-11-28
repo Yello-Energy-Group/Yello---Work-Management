@@ -1,3 +1,4 @@
+import {gridStage,gridStages} from './grid-stages.js';
 import {formatCrmDate} from './crm-standards.js';
 
 const route='#grid-management';
@@ -15,6 +16,7 @@ function plain(value){
 
 function valueFor(item,column){
   if(column.id==='name')return item.name;
+  if(column.id==='status')return gridStage(item);
   if(column.type==='subtasks')return item.subitems??[];
   return item.column_values[column.id];
 }
@@ -68,9 +70,9 @@ function showRegister(panel,{board,items}){
   columns.set('approvalType',{title:'Approval Type'});
   columns.set('installDate',{title:'Install Date'});
   const ids=[...first,...board.columns.map(c=>c.id).filter(id=>!excluded.has(id))];
-  const status=item=>plain(item.column_values.status)||'Not given';
+
   document.querySelector('#page-description').textContent='Grid and net meter applications';
-  panel.innerHTML=`${navigation()}<section class="grid-kpis"><h2>Grid status · ${year}</h2><div></div></section>
+  panel.innerHTML=`${navigation()}<section class="grid-kpis"><h2>Grid status · ${year}</h2><div class="grid-kpi-layout"><aside><strong>Admin Work</strong><span>Complete Grid Applications</span></aside><div class="grid-stage-cards"></div></div></section>
     <div class="mg-register-tools monday-grid-filters"><label>Search<input type="search" name="query" placeholder="Client, provider, NMI or approval number" value="${esc(filters.query)}"></label>
       <label>Group<select name="group"><option value="">All Groups</option>${board.groups.map(g=>`<option value="${esc(g.id)}">${esc(g.title)}</option>`).join('')}</select></label>
       <button class="sales-button" type="button" id="monday-grid-clear">Clear</button></div>
@@ -85,10 +87,10 @@ function showRegister(panel,{board,items}){
     const matches=current.filter(item=>(!filters.group||item.group?.id===filters.group)&&
       [item.name,...['dropdown_mkzdf6rq','text_mm99a7ws','text_mkm18srn','email4'].map(id=>plain(item.column_values[id]))].some(v=>String(v).toLowerCase().includes(query)));
     const counts=new Map();
-    for(const item of matches)counts.set(status(item),(counts.get(status(item))||0)+1);
-    const cards=[['',matches.length],...counts];
-    panel.querySelector('.grid-kpis div').innerHTML=cards.map(([key,count])=>`<button type="button" data-grid-status="${esc(key)}" aria-pressed="${key===filters.status}"><span>${esc(key||'All statuses')}</span><strong>${count}</strong></button>`).join('');
-    const rows=matches.filter(item=>!filters.status||status(item)===filters.status);
+    for(const item of matches)counts.set(gridStage(item),(counts.get(gridStage(item))||0)+1);
+    const cards=gridStages.map(stage=>[stage,counts.get(stage)||0]);
+    panel.querySelector('.grid-stage-cards').innerHTML=cards.map(([key,count])=>`<button type="button" data-grid-status="${esc(key)}" aria-pressed="${key===filters.status}"><span>${esc(key)}</span><strong>${count}</strong></button>`).join('');
+    const rows=matches.filter(item=>!filters.status||gridStage(item)===filters.status);
     const pages=Math.max(1,Math.ceil(rows.length/pageSize));
     filters.page=Math.min(filters.page,pages);
     const start=(filters.page-1)*pageSize;
@@ -105,11 +107,13 @@ function showRegister(panel,{board,items}){
       }).join('')}</tr>`;
     }).join('')||`<tr><td colspan="${ids.length}">No matching jobs.</td></tr>`;
     panel.querySelector('#monday-grid-result').textContent=`${rows.length} jobs`;
+    const legacy=matches.filter(item=>!gridStages.includes(gridStage(item))).length;
+    if(legacy&&!filters.status)panel.querySelector('#monday-grid-result').textContent+=` · ${legacy} with a legacy status outside the eight stages`;
     panel.querySelector('#monday-grid-page').textContent=`${filters.page} / ${pages}`;
     panel.querySelector('#monday-grid-prev').disabled=filters.page===1;
     panel.querySelector('#monday-grid-next').disabled=filters.page===pages;
   }
-  panel.querySelector('.grid-kpis').onclick=e=>{const b=e.target.closest('[data-grid-status]');if(b){filters.status=b.dataset.gridStatus;filters.page=1;renderRows();}};
+  panel.querySelector('.grid-kpis').onclick=e=>{const b=e.target.closest('[data-grid-status]');if(b){filters.status=filters.status===b.dataset.gridStatus?'':b.dataset.gridStatus;filters.page=1;renderRows();}};
   toolbar.oninput=e=>{if(e.target.name){filters[e.target.name]=e.target.value;filters.page=1;renderRows();}};
   toolbar.querySelector('button').onclick=()=>{Object.assign(filters,{query:'',group:'',status:'',page:1});toolbar.querySelectorAll('input,select').forEach(c=>c.value='');renderRows();};
   panel.querySelector('#monday-grid-prev').onclick=()=>{filters.page--;renderRows();};
@@ -161,7 +165,7 @@ function showRecord(panel,board,item){
     <div class="monday-grid-detail-layout">
       ${section('Grid approval',approval)}
       <section class="monday-grid-card"><h3>Installation and approval</h3>
-        <form class="grid-extra-form"><label>Approval Type<select name="approvalType"><option value="">Not given</option>${['Standard','Complex'].map(type=>`<option ${type===item.workflow?.approvalType?'selected':''}>${type}</option>`).join('')}</select></label>
+        <form class="grid-extra-form"><label>Grid Status<select name="stage"><option value="">Use source status (${esc(gridStage({...item,workflow:{}}))})</option>${gridStages.map(stage=>`<option ${stage===item.workflow?.stage?'selected':''}>${stage}</option>`).join('')}</select></label><label>Approval Type<select name="approvalType"><option value="">Not given</option>${['Standard','Complex'].map(type=>`<option ${type===item.workflow?.approvalType?'selected':''}>${type}</option>`).join('')}</select></label>
         <small>Complex approvals require additional information.</small>
         <label>Install Date<input type="date" name="installDate" value="${esc(item.workflow?.installDate)}"></label>
         <button class="sales-button" type="submit">Save</button><span role="status"></span></form></section>

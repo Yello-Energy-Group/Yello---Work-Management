@@ -14,13 +14,20 @@
 
 - Coordinate CRM work with Patrick on `patrick-handoff/work-management` in `Yello-Energy-Group/Yello---Work-Management`. Check the remote head before publishing and preserve incoming changes. Keep real customer data and local review state outside Git.
 
-## Central activity and contract revisions
+## Approved sidebar — locked 28 November 2026
+
+- The owner approved the Work Management sidebar. Changes to its group order, entries, labels, nesting, icons, spacing, active styling or expand/collapse behaviour require explicit owner approval. This lock applies to the sidebar across all CRM pages and screen sizes.
+- Preserve compact rows, equal spacing between the three groups, and chevrons on expandable rows. Keep Sales Management free of a numeric suffix. Approvals is a placeholder under Job Management.
+- Use the hierarchy below as the developer handoff. The shared sidebar is rendered in `public/app.js`, styled in `public/styles.css` and checked by `node scripts/check-shell.mjs`.
 
 - The sidebar has three groups in order. Central View contains Dashboards, Reports and Activity Logs. Start Mode contains Sales Management and Job Management. Job Management contains the Job Register and Approvals entry. Job Workflow contains Admin Management, Project Management and Finance Management.
 - Dashboards has Admin Dashboard, Projects Dashboard, Finance Dashboard and Company View Dashboard. Reports has Projects Report, Admin Report, Finance Report and Company Report. These views link to the existing CRM workspaces and source registers.
 - Admin Management owns Grid Management and Job Crossover Check. Project Management owns Install Management and Rectification WorkMode. Install Management shows Job Scheduling, Job Booking and Installation in that order. Installation records completion evidence for booked jobs. Preserve the seven checks and Yes-confirmed crossover release before scheduling or booking. An approved installation booking continues to open Payment Management.
 - Rectification WorkMode links to the existing Issue Rectification board in Monday.com for post-sale complaints and fix-up work. The tab uses the existing board as the working register.
 - Finance Management groups Inventory Management and Payment Management in the sidebar. Inventory Management links to the Inventory tab in each order's Job Crossover Check for readiness evidence and packing slips. Existing Payment Management links open the same payment workspace under Finance Management.
+
+## Central activity and contract revisions
+
 - Job Management is the shared job workspace. Use the same Sale ID for progress, rep involvement, internal conversation, current instructions and timeline. Read operational milestones from their owning workflows. Preserve prior instructions in history. Management and assigned reps can post internal messages on their accessible jobs. Management sets current instructions.
 - Group Current Sales Orders and Completed Sales Orders under Sales Management in the sidebar. Preserve the approved front register and the existing route links.
 - Close Job is the final step in the Job Management progress bar. Require full completion in Installation, current crossover readiness, final assessment confirmation and final project notes for feedback, training or praise. Either Vick or Nidhi can sign off independently. Enforce this on the server using the configured reviewer identity, never a browser-supplied name or role. Record the reviewer, timestamp, order version and completion reference once, show the job as Closed, and log the sign-off in System Logs. Local reviewer IDs `vick` and `nidhi` use `WORK_CRM_REVIEW_USER_ID` with Management. Replace the preview adapter with authenticated production account identities before rollout.
@@ -261,7 +268,7 @@ Reviewed `AGENTS.md` (Product and UX rules), `app/app/formatting-standard/page.t
 - Controls and primary buttons: 48 px high; control corners 10 px; card corners 16 px.
 - Spacing scale: 4, 8, 12, 16, 24, 32, 48, 64 px. Inside controls 8–16 px, inside cards 16–24 px, between major sections 32–64 px.
 - Responsive standard: desktop 12 columns, maximum content width 1440 px, 24 px gaps; tablet 6 columns; mobile single column, 16 px edges and full-width controls.
-- Navigation pattern: left sidebar, grouped collapsible sections, clear active state, pinned role views; consistent content areas with headings, cards, forms and tables. Work Management navigation contents are pending.
+- The approved Work Management navigation and its change rules are recorded under “Approved sidebar — locked 28 November 2026”.
 - Sales foundations: deep midnight/carbon and navy blue; gold for primary decisions and next actions; restrained semantic colours for outcomes and blockers.
 - Sales exact semantic tokens: Blood Red #AA1624, Navy Green #10786A, Burnt Orange #E86C20, Yello Gold #FFD05A. These are reference values, not the new Work Management palette.
 - Keep one foundation family and one primary decision colour; use status colours only for their assigned meaning.

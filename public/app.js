@@ -114,7 +114,7 @@ function render() {
     return navItem(group,'',group===section,expanded)+submenu(group,expanded,children);
   };
   const salesExpanded=[sections[0],completedSales].includes(section);
-  const salesNav=navItem(sections[0],'01',false,salesExpanded)+submenu(sections[0],salesExpanded,
+  const salesNav=navItem(sections[0],'',false,salesExpanded)+submenu(sections[0],salesExpanded,
     navItem(salesOrdersNav,'',section===sections[0])+navItem(completedOrdersNav,'',section===completedSales));
   const jobExpanded=section===jobWorkspace;
   const jobNav=navItem(jobWorkspace,'',false,jobExpanded)+submenu(jobWorkspace,jobExpanded,

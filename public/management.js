@@ -1,5 +1,5 @@
 import {CRM_TIME_ZONE,formatCrmDate,crmYear,crmYears,watchCrmYear} from './crm-standards.js';
-import {connectionTypes,orderStatus,orderStatusLabel,orderStatuses,salesDashboardTotals,salesDay,salesMonth,salesPeriod,salesSystemTypes,salesYear,signedSaleMeasures} from './sales-management-policy.js';
+import {connectionTypes,newOrderStatus,orderStatus,orderStatusLabel,orderStatuses,salesDashboardTotals,salesDay,salesMonth,salesPeriod,salesSystemTypes,salesYear,signedSaleMeasures} from './sales-management-policy.js';
 const pages=['Client Details','Project Details','Grid Details','Documents','Products','Price','Outcome'];
 const slugs=['client','project','grid','documents','products','price','outcome'];
 const labels=['Electricity Bill','Meter Pic','Site Legend','PV Design','Battery Location','Build Plan','Interval Data','Signed Contract','Single Line Diagram (SLD)','Voltage Rise Calculation (VRC)','Identification','Strata Approval','Landlord Approval','Other'];
@@ -184,6 +184,10 @@ function requestCompletionDate(panel,clientName){
 function register(panel,records,completed,state){
   const headings=['Client Name','Status','Sales Date','Completion Date','Rep Name','System Type','Site Type','PV Sold','Battery Sold','OFP Price'];
   const statuses=completed?orderStatuses:orderStatuses.filter(status=>status!=='In Progress');
+  const registerStatus=record=>{
+    const status=orderStatus(record);
+    return completed||status==='Order Completed'?status:newOrderStatus;
+  };
   const availableDropdowns=completed?filterDropdowns:filterDropdowns
     .filter(([name])=>name!=='year')
     .map(([name,label,placeholder])=>[name,label,name==='month'?'Current Month':placeholder]);
@@ -191,11 +195,11 @@ function register(panel,records,completed,state){
   let currentYear=String(crmYear());
   document.querySelector('#page-description').textContent='Find orders and open the client record.';
   panel.innerHTML=`<nav class="mg-status-filters mg-sales-register-nav" aria-label="Sales registers">
-      ${completed?'':'<button type="button" class="sales-button mg-sales-count" data-sales-metric="orders" aria-controls="mg-sales-results" aria-describedby="mg-sales-period"><span>Total No. of Sales</span><strong>0</strong></button>'}
       <div class="mg-sales-register-links">
         <a class="sales-button" href="${registerHref}" ${completed?'':'aria-current="page"'}>Sales Orders</a>
         <a class="sales-button" href="${archiveHref}" ${completed?'aria-current="page"':''}>Completed Sales</a>
       </div>
+      ${completed?'':'<button type="button" class="sales-button mg-sales-count" data-sales-metric="orders" aria-controls="mg-sales-results" aria-describedby="mg-sales-period"><span>Total No. of Sales</span><strong>0</strong></button>'}
     </nav>
     ${completed?'':'<section class="mg-sales-dashboard" aria-labelledby="mg-sales-month-heading"></section>'}
     ${completed?`<div class="mg-register-heading"><div><h2>${state.title}</h2></div><div id="mg-total"></div></div>`:''}
@@ -319,10 +323,10 @@ function register(panel,records,completed,state){
     const pages=Math.max(1,Math.ceil(filtered.length/20));state.page=Math.min(state.page,pages);
     const visible=filtered.slice((state.page-1)*20,state.page*20);
     registerBody.innerHTML=visible.map(r=>{
-      const f=r.fields,storedStatus=orderStatus(r),status=stateLabel(r),clientHref=recordHref(r,completed),sold=signedSaleMeasures(r);
+      const f=r.fields,status=registerStatus(r),clientHref=recordHref(r,completed),sold=signedSaleMeasures(r);
       const statusCell=context.role==='management'&&!r.archive
-        ?`<select class="mg-order-status" data-order-id="${esc(r.id)}" aria-label="Order status for ${esc(f['Preferred Name'])}" ${pending.has(r.id)?'disabled':''}>${statuses.includes(storedStatus)?'':'<option value="" selected disabled>—</option>'}${statuses.map(option=>`<option value="${option}" ${option===storedStatus?'selected':''}>${orderStatusLabel(option)}</option>`).join('')}</select>`
-        :`<span class="grid-badge">${esc(!completed&&status==='In Progress'?'—':status)}</span>`;
+        ?`<select class="mg-order-status" data-order-id="${esc(r.id)}" aria-label="Order status for ${esc(f['Preferred Name'])}" ${pending.has(r.id)?'disabled':''}>${statuses.includes(status)?'':'<option value="" selected disabled>—</option>'}${statuses.map(option=>`<option value="${option}" ${option===status?'selected':''}>${orderStatusLabel(option)}</option>`).join('')}</select>`
+        :`<span class="grid-badge">${esc(completed?stateLabel(r):orderStatusLabel(status))}</span>`;
       const values=[
         date(f['Sales Date'],'—'),date(r.completedAt,'—'),repName(r),systemType(r),f['Site Type'],
         sold.missing.includes('pv')?'—':capacityText(sold.pv,'kW'),
@@ -367,7 +371,7 @@ function register(panel,records,completed,state){
     if(pending.has(record.id)||status===orderStatus(record))return;
     let completionDate;
     if(status==='Order Completed'){
-      const previous=orderStatus(record);
+      const previous=registerStatus(record);
       control.value=statuses.includes(previous)?previous:'';
       completionDate=await requestCompletionDate(panel,record.fields['Preferred Name']);
       if(!completionDate||!control.isConnected)return;

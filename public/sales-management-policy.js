@@ -84,9 +84,9 @@ const backupExtraNames=new Set(['battery back up','partial-home backup','full-ho
 const normalized=value=>String(value??'').trim().toLowerCase();
 
 export function salesDashboardTotals(records,selection) {
-  const totals={orders:0,pv:0,battery:0,ofp:0,batteryOnly:0,pvBattery:0,commercial:0,residential:0,backup:0,missing:[],mixed:0,unknownMode:0};
+  const totals={orders:0,totalValue:0,pv:0,battery:0,ofp:0,batteryOnly:0,pvBattery:0,commercial:0,residential:0,backup:0,missing:[],mixed:0,unknownMode:0};
   const payments=Object.fromEntries(['bank','cash','finance'].map(mode=>[mode,{value:0,orders:0,missing:[]}]));
-  const ordersByMetric=Object.fromEntries(['orders','pv','battery','ofp','batteryOnly','pvBattery','commercial','residential','backup',...Object.keys(payments)].map(key=>[key,[]]));
+  const ordersByMetric=Object.fromEntries(['orders','totalValue','pv','battery','ofp','batteryOnly','pvBattery','commercial','residential','backup',...Object.keys(payments)].map(key=>[key,[]]));
   for(const record of records){
     if(record.archive||!approvedSale(record))continue;
     const day=salesDay(record);
@@ -104,6 +104,9 @@ export function salesDashboardTotals(records,selection) {
       if(values[key]!==0)ordersByMetric[key].push(record);
       if(values.missing.includes(key))sumMeasure(totals,key,null);
     }
+    sumMeasure(totals,'totalValue',values.stc+values.ofp);
+    if(values.stc!==0||values.ofp!==0)ordersByMetric.totalValue.push(record);
+    if(values.missing.includes('stc')||values.missing.includes('ofp'))sumMeasure(totals,'totalValue',null);
 
     const mode=normalized(order?.price?.['OFP Pay Mode']);
     if(Object.hasOwn(payments,mode)){

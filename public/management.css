@@ -37,6 +37,19 @@
 #mg-sales-results{isolation:isolate}
 .mg-sales-scroll-top{height:19px;margin-bottom:4px;overflow-x:scroll;overflow-y:hidden}
 .mg-sales-scroll-top>div{height:1px}
+.mg-recent-changes{margin:0 0 20px;padding:12px 16px;border:1px solid #c5dddd;border-radius:10px;background:#f4f9f9;color:var(--ink)}
+.mg-recent-changes header{display:flex;align-items:baseline;justify-content:space-between;flex-wrap:wrap;gap:6px 16px;margin-bottom:8px}
+.mg-recent-changes h3{font-size:15px;color:var(--petrol)}
+.mg-recent-changes a,.mg-readonly small a{color:var(--teal-dark);font-weight:650;text-decoration:underline}
+.mg-recent-changes ul{display:grid;gap:8px;list-style:none;padding:0;margin:0}
+.mg-recent-changes li{border-top:1px solid #d8e7e7;padding-top:7px;overflow-wrap:anywhere}
+.mg-recent-changes p{margin:0;font-size:13px}
+.mg-recent-changes small,.mg-readonly small{font-size:11px;color:var(--muted);overflow-wrap:anywhere}
+.mg-recent-changes details{margin-top:10px}
+.mg-recent-changes summary{cursor:pointer;font-weight:650}
+.mg-readonly .mg-change-tag{display:inline-block;padding:1px 5px;border-radius:4px;background:#eaf5f5;color:var(--teal-dark)}
+.mg-readonly .mg-change-pending{color:var(--ink)}
+#mg-page-body>.sales-button{margin-top:12px}
 .mg-visually-hidden{position:absolute;width:1px;height:1px;padding:0;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
 .mg-sales-dashboard{border:1px solid var(--line);border-radius:10px;margin-bottom:20px;overflow:hidden}
 .mg-sales-dashboard header{display:flex;justify-content:space-between;align-items:center;gap:10px;padding:12px 16px;background:#eef6f6;color:var(--petrol)}

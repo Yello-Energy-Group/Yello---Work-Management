@@ -56,7 +56,7 @@
 .grid-kpis strong{font-size:1.3rem}
 .current-grid-table .grid-register-chip{display:block;min-width:92px;text-align:center;padding:4px 7px;background:#f0eaf5;color:#44304f;border:1px solid #dcd0e5;border-radius:5px}
 .grid-register-name,.grid-register-icons{display:flex;align-items:center;gap:6px}
-.grid-register-name{justify-content:space-between;min-width:225px}
+.grid-register-name{justify-content:space-between;min-width:241px;column-gap:22px}
 .grid-register-icons>*{display:inline-grid;place-items:center;width:23px;height:23px;background:#efe9f4;border-radius:4px;color:#473155}
 .grid-register-icons>span{color:#887d91}
 .grid-extra-form,.grid-extra-form label{display:grid;gap:5px}

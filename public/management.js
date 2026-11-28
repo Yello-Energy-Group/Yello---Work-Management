@@ -447,10 +447,18 @@ function submissionContent(record,page,snapshot,endpoint) {
     return `${list.length?`<div class="mg-document-list">${list.join('')}</div>`:''}
       ${submissionGrid(submissionRows({'Site Instructions / Rep Advice':snapshot.siteInstructions}))}`;
   }
-  if(page==='products')return snapshot.products.map(({group,fields})=>{
-    const rows=submissionRows(fields);
-    return rows?`<section class="mg-product"><h3>${esc(group)}</h3>${submissionGrid(rows)}</section>`:'';
-  }).join('');
+  if(page==='products'){
+    const groups=['panels','inverter','racking','battery'];
+    const rank=product=>{
+      const index=groups.findIndex(group=>product.group.toLowerCase().startsWith(group));
+      return index<0?groups.length:index;
+    };
+    const cards=[...snapshot.products].sort((a,b)=>rank(a)-rank(b)).map(({group,fields})=>{
+      const rows=submissionRows(fields);
+      return rows?`<section class="mg-product"><h3>${esc(group)}</h3>${submissionGrid(rows)}</section>`:'';
+    }).join('');
+    return cards?`<div class="mg-product-columns">${cards}</div>`:'';
+  }
   if(page==='price'){
     const rows=submissionRows(snapshot.price,submissionFields.price,currency);
     const extras=snapshot.extras.map(extra=>submissionGrid(submissionRows(extra,undefined,currency))).filter(Boolean);

@@ -5,6 +5,8 @@ import {mountFullCompletion,mountPayments} from './payments.js';
 import {mountActivityLogs,mountJobWorkspace} from './job-workspace.js';
 
 const completedSales={id:'completed-sales',title:'Completed Sales',icon:'completion',description:'Search historical installations and completed orders.'};
+const salesOrdersNav={id:'sales-management',title:'Current Sales Orders',icon:'sales'};
+const completedOrdersNav={id:'completed-sales',title:'Completed Sales Orders',icon:'completion'};
 const jobWorkspace={id:'job-management',title:'Job Management',icon:'activity',description:'Follow work progress, team conversations, instructions and client communications.'};
 export const workflowGroups=[
   {id:'admin-management',title:'Admin Management',icon:'approvals',description:'Prepare and release jobs for Project Management.',children:['grid-management','job-crossover-check']},
@@ -29,8 +31,7 @@ export const sections = [
   { id: 'payment-management', title: 'Payment Management', short: 'Payments', icon: 'payment', description: 'Track payments and follow up from the day an installation is booked.', tabs: [
     { id: 'stc-payment', title: 'STC Payment', label: 'STC PAYMENT', headline: 'Keep STC Payments in View.', detail: 'A dedicated place for the job’s STC payment information.', area: 'STC Payments', empty: 'No STC Payment Records', emptyDetail: 'Payment records will appear once the payment source and tracking requirements are agreed.', noteTitle: 'STC Payment Workspace', note: 'Payment fields, reconciliation and status rules are pending. No payments are processed by this shell.' },
     { id: 'ofp-payments', title: 'OFP Payments', label: 'OFP PAYMENTS', headline: 'Keep OFP Payments Together.', detail: 'A separate workspace for the job’s OFP payment information.', area: 'OFP Payments', empty: 'No OFP Payment Records', emptyDetail: 'OFP payment records will appear here once the required process is defined.', noteTitle: 'OFP Payment Workspace', note: 'The OFP fields, payment source and tracking requirements will be agreed before this section is connected.' }
-  ] },
-  { id: 'close-job', title: 'Close Job', short: 'Close Job', icon: 'close', description: 'Bring the final handover and documents together to close the job.', label: 'FINAL HANDOVER', headline: 'Finish with Everything in Place.', detail: 'One place for the final handover and the documents needed to close the job.', area: 'Jobs Ready to Close', empty: 'No Jobs Ready to Close', emptyDetail: 'Jobs will appear here for final handover and document completion.', noteTitle: 'Final Handover & Documents', note: 'The required handover documents and close-job conditions will be agreed before the closing process is enabled.' }
+  ] }
 ];
 
 export const centralSections = [
@@ -57,6 +58,7 @@ const paths = {
 function icon(name, className = '') { return `<svg class="icon ${className}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${paths[name]}</svg>`; }
 function routeFromHash() {
   let [sectionId, tabId] = location.hash.slice(1).split('/');
+  if(sectionId==='close-job')sectionId='job-management';
   if (['stc-management','inventory-management','offload-job'].includes(sectionId)) { location.replace('#job-crossover-check'); sectionId='job-crossover-check'; }
   const legacyInstall={'book-jobs-with-client':'job-booking','book-job-with-teams':'job-scheduling'};
   if(sectionId==='job-management'&&Object.hasOwn(legacyInstall,tabId)){sectionId='install-management';tabId=legacyInstall[tabId];}
@@ -77,7 +79,7 @@ function render() {
   const number = isCentral ? '↗' : String(index + 1).padStart(2, '0');
   const content = tab || section;
   document.title = `${section.title} | Work Management`;
-  const navItem = (item, number) => `<a href="#${item.id}" class="nav-item${item === section ? ' active' : ''}"${item === section ? ' aria-current="page"' : ''}>${icon(item.icon)}<span>${item.title}</span>${number ? `<small>${number}</small>` : ''}</a>`;
+  const navItem = (item, number, active=item===section) => `<a href="#${item.id}" class="nav-item${active ? ' active' : ''}"${active ? ' aria-current="page"' : ''}>${icon(item.icon)}<span>${item.title}</span>${number ? `<small>${number}</small>` : ''}</a>`;
   const approvalsItem = `<span class="nav-item" role="link" aria-disabled="true">${icon('approvals')}<span>Approvals</span></span>`;
   const groupNav=group=>{
     const childItems=group.children.map(id=>sections.find(item=>item.id===id));
@@ -86,7 +88,9 @@ function render() {
       navItem(item,'')+(item.id==='install-management'?`<div class="job-sidebar-children">${item.tabs.map(entry=>
       `<a class="nav-item${item===section&&entry===tab?' active':''}" href="#${item.id}/${entry.id}">${icon('calendar')}<span>${entry.title}</span></a>`).join('')}</div>`:'')).join('')}</div>`:'');
   };
-  document.querySelector('#workspace-navigation').innerHTML = `<span class="nav-group-label">CENTRAL</span>${centralSections.map(item => navItem(item, '')).join('')}${approvalsItem}<span class="nav-group-label">JOB WORKFLOW</span>${navItem(sections[0],'01')}${navItem(completedSales,'')}${workflowGroups.map(groupNav).join('')}${navItem(jobWorkspace,'')}${sections.slice(-2).map((item,i)=>navItem(item,String(i+6).padStart(2,'0'))).join('')}`;
+  const salesNav=navItem(sections[0],'01',false)+([sections[0],completedSales].includes(section)?
+    `<div class="job-sidebar-children">${navItem(salesOrdersNav,'',section===sections[0])}${navItem(completedOrdersNav,'',section===completedSales)}</div>`:'');
+  document.querySelector('#workspace-navigation').innerHTML = `<span class="nav-group-label">CENTRAL</span>${centralSections.map(item => navItem(item, '')).join('')}${approvalsItem}<span class="nav-group-label">JOB WORKFLOW</span>${salesNav}${workflowGroups.map(groupNav).join('')}${navItem(jobWorkspace,'')}${navItem(sections.at(-1),'06')}`;
   document.querySelector('#page-eyebrow').textContent = section===completedSales?'WORK MANAGEMENT':isCentral?'CENTRAL / WORK MANAGEMENT':`${number} / WORK MANAGEMENT`;
   document.querySelector('#page-title').textContent = section.title;
   document.querySelector('#page-description').textContent = section.description;

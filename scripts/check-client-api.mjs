@@ -5,6 +5,8 @@ import {mkdir,writeFile} from 'node:fs/promises';
 import {CHECKS,productLines} from '../public/crossover-policy.js';
 import {directMatchRequest} from '../public/direct-match.js';
 import {inputDate} from '../public/grid-model.js';
+import {event} from './client-model.mjs';
+import {updateJobWorkspace} from './job-workspace.mjs';
 const base='http://127.0.0.1:3115';
 const directory=path.resolve('output',`api-test-${Date.now()}`);
 const child=spawn(process.execPath,['scripts/serve.mjs'],{env:{...process.env,PORT:'3115',WORK_CRM_REVIEW_DATA_DIR:directory,WORK_CRM_PAYMENT_REVIEW_AUTHORITY:'senior-management'},stdio:'pipe',windowsHide:true});
@@ -102,6 +104,20 @@ try{
     assert.equal(out.status,200,out.value.error);payment=out.value.record;
   };
   await pay({action:'full-completion',evidence:'Sample completion reference'});assert.equal(payment.status,'Missing Data');
+  const completedJob=(await request('/api/clients/preview-18')).value.record;
+  const signOff={action:'sign-off',revision:completedJob.revision,confirmed:true,text:'Excellent handover. Use the photo checklist for training.'};
+  const denied=await request(workspacePath,{...signOff,userId:'vick'});
+  assert.equal(denied.status,400);assert.match(denied.value.error,/Only Vick or Nidhi/);
+  for(const [userId,name] of [['vick','Vick'],['nidhi','Nidhi']]){
+    const reviewer={role:'management',userId,actor:name};
+    assert.throws(()=>updateJobWorkspace({...completedJob,projectCompletion:null},signOff,reviewer,event),/full project completion/);
+    assert.throws(()=>updateJobWorkspace(completedJob,{...signOff,confirmed:false},reviewer,event),/final project assessment/);
+    const closed=updateJobWorkspace(completedJob,signOff,reviewer,event);
+    assert.equal(closed.jobSignOff.by,name);
+    assert.equal(closed.jobSignOff.text,signOff.text);
+    assert.match(closed.events.at(-1).action,/Job closed/);
+    assert.throws(()=>updateJobWorkspace(closed,{...signOff,revision:closed.revision},reviewer,event),/already been signed off/);
+  }
   await pay({action:'save-details',base:'1200.20',extra:'50.30',stc:'300',balanceType:'Split',dueDate:currentDay,extrasConfirmed:true,stcSignature:'Verified sample signature'});
   for(const label of ['CCEW','Owner Manual','Invoice'])await pay({label,name:'Sample.txt',content:Buffer.from('Sample payment package').toString('base64')},'/documents');
   assert.equal(payment.status,'Invoice to Send');assert.equal(payment.totalInvoice,125050);assert.equal(payment.total,155050);

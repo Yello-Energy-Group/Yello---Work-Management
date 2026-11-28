@@ -118,7 +118,7 @@ function renderSalesDashboard(dashboard,records,filters,year,activeMetric){
     return [mode,title,salesMetricText(payment,'value',currencyText),`${countText(payment.orders)} ${payment.orders===1?'order':'orders'}`];
   });
   const cards=[
-    ['orders','No. of Sales Orders',countText(totals.orders)],
+    ['totalValue','Total Value',salesMetricText(totals,'totalValue',currencyText),'STC + OFP'],
     ...paymentCards,
     ['ofp','Total OFP Price',salesMetricText(totals,'ofp',currencyText)],
     ['batteryOnly','Total Battery Only Jobs',salesMetricText(totals,'batteryOnly')],
@@ -135,7 +135,7 @@ function renderSalesDashboard(dashboard,records,filters,year,activeMetric){
   if(totals.missing.length||Object.values(payments).some(payment=>payment.missing.length)){
     notes.push('* Partial total. A dash indicates missing values.');
   }
-  dashboard.innerHTML=`<header><h2 id="mg-sales-month-heading">${period?'Sales this month':'Sales for selected period'}</h2><span>${esc(label)}</span></header>
+  dashboard.innerHTML=`<header><h2 id="mg-sales-month-heading">${period?'Sales this month':'Sales for selected period'}</h2><span id="mg-sales-period">${esc(label)}</span></header>
     <ul class="mg-sales-cards" role="list">${cards.map(([key,title,value,detail],index)=>`<li>
       <button type="button" class="mg-sales-card${index<6?' mg-sales-card-primary':''}" data-sales-metric="${key}" aria-pressed="${key===activeMetric}" aria-controls="mg-sales-results">
         <span>${title}</span><strong>${value}</strong>${detail?`<small>${detail}</small>`:''}
@@ -158,15 +158,44 @@ function salesSearchFilter(filters){
   };
 }
 
+function requestCompletionDate(panel,clientName){
+  const dialog=document.createElement('dialog');
+  dialog.className='grid-dialog mg-completion-dialog';
+  dialog.setAttribute('aria-labelledby','mg-completion-title');
+  dialog.innerHTML=`<form method="dialog">
+    <header><h2 id="mg-completion-title">Complete Order</h2></header>
+    <p>${esc(clientName)}</p>
+    <label>Completion Date<input type="date" name="completionDate" required autofocus></label>
+    <div class="mg-completion-actions"><button type="submit" value="complete" class="sales-button primary">Mark Completed</button>
+      <button type="submit" value="cancel" class="sales-button" formnovalidate>Cancel</button></div>
+  </form>`;
+  panel.append(dialog);
+  return new Promise(resolve=>{
+    dialog.addEventListener('close',()=>{
+      const entered=dialog.returnValue==='complete'?dialog.querySelector('[name="completionDate"]').value:'';
+      dialog.remove();
+      resolve(entered);
+    },{once:true});
+    dialog.showModal();
+  });
+}
+
 function register(panel,records,completed,state){
   const headings=['Client Name','Status','Sales Date','Completion Date','Rep Name','System Type','Site Type','PV Sold','Battery Sold','OFP Price'];
+  const statuses=completed?orderStatuses:orderStatuses.filter(status=>status!=='In Progress');
   const availableDropdowns=completed?filterDropdowns:filterDropdowns.filter(([name])=>name!=='year');
+  const filterActions='<div class="mg-filter-actions"><button type="submit" class="sales-button primary">Submit</button><button type="button" class="sales-button" id="mg-clear">Clear</button></div>';
   let currentYear=String(crmYear());
   document.querySelector('#page-description').textContent='Find orders and open the client record.';
-  panel.innerHTML=`<nav class="mg-status-filters" aria-label="Sales registers"><a class="sales-button" href="${registerHref}" ${completed?'':'aria-current="page"'}>Sales Orders</a><a class="sales-button" href="${archiveHref}" ${completed?'aria-current="page"':''}>Completed Sales</a></nav>
+  panel.innerHTML=`<nav class="mg-status-filters" aria-label="Sales registers">
+      <a class="sales-button" href="${registerHref}" ${completed?'':'aria-current="page"'}>Sales Orders</a>
+      <a class="sales-button" href="${archiveHref}" ${completed?'aria-current="page"':''}>Completed Sales</a>
+      ${completed?'':'<button type="button" class="sales-button mg-sales-count" data-sales-metric="orders" aria-controls="mg-sales-results" aria-describedby="mg-sales-period"><span>Total No. of Sales</span><strong>0</strong></button>'}
+    </nav>
     ${completed?'':'<section class="mg-sales-dashboard" aria-labelledby="mg-sales-month-heading"></section>'}
-    <div class="mg-register-heading"><div><h2>${state.title}</h2>${completed?'':'<span id="mg-sales-year"></span>'}</div><div id="mg-total"></div></div>
+    ${completed?`<div class="mg-register-heading"><div><h2>${state.title}</h2></div><div id="mg-total"></div></div>`:''}
     <form class="mg-register-tools mg-sales-filters${completed?'':' mg-current-sales-filters'}" aria-label="Sales filters">
+      ${completed?'':filterActions}
       ${availableDropdowns.map(([name,label,placeholder])=>`<div class="mg-filter-field"><span id="mg-filter-${name}">${label}</span>
         <details data-filter="${name}" data-placeholder="${placeholder}">
           <summary aria-labelledby="mg-filter-${name} mg-filter-${name}-value"><span id="mg-filter-${name}-value">${placeholder}</span></summary>
@@ -177,7 +206,7 @@ function register(panel,records,completed,state){
       <label>Suburb<input name="suburb" type="search" value="${esc(state.suburb)}"></label>
       ${completed?`<label>From date<input name="from" type="date" value="${esc(state.from)}"></label>
       <label>To date<input name="to" type="date" value="${esc(state.to)}"></label>`:''}
-      <div class="mg-filter-actions"><button type="submit" class="sales-button primary">Submit</button><button type="button" class="sales-button" id="mg-clear">Clear</button></div></form>
+      ${completed?filterActions:''}</form>
     <div class="mg-message" role="status" id="mg-register-message"></div><div class="mg-error" role="alert" id="mg-register-error"></div>
     <div class="mg-sales-drilldown" hidden><span></span><button type="button" class="sales-button">Clear card filter</button></div>
     <div class="mg-register-count" id="mg-result" tabindex="-1" aria-live="polite"></div>
@@ -185,6 +214,8 @@ function register(panel,records,completed,state){
     <div class="mg-pagination"><span>20 records per page</span><div><button class="sales-button" id="mg-prev">← Previous</button><span id="mg-page"></span><button class="sales-button" id="mg-next">Next →</button></div></div>`;
   const tools=panel.querySelector('.mg-register-tools');
   const dashboard=panel.querySelector('.mg-sales-dashboard');
+  const salesCount=panel.querySelector('.mg-sales-count');
+  const completedTotal=panel.querySelector('#mg-total');
   const message=panel.querySelector('#mg-register-message');
   const errorMessage=panel.querySelector('#mg-register-error');
   const pending=new Set();
@@ -196,8 +227,9 @@ function register(panel,records,completed,state){
     records.filter(record=>orderYear(record)===currentYear);
   const updateDashboard=()=>{
     if(!dashboard)return;
-    panel.querySelector('#mg-sales-year').textContent=currentYear;
     ordersByMetric=renderSalesDashboard(dashboard,viewRecords(),state,currentYear,activeMetric);
+    salesCount.querySelector('strong').textContent=countText(ordersByMetric.orders.length);
+    salesCount.setAttribute('aria-pressed',String(activeMetric==='orders'));
   };
   updateDashboard();
   const dropdowns=[...tools.querySelectorAll('details[data-filter]')];
@@ -260,13 +292,13 @@ function register(panel,records,completed,state){
     const pages=Math.max(1,Math.ceil(filtered.length/20));state.page=Math.min(state.page,pages);
     const visible=filtered.slice((state.page-1)*20,state.page*20);
     registerBody.innerHTML=visible.map(r=>{
-      const f=r.fields,status=stateLabel(r),clientHref=recordHref(r,completed),sold=signedSaleMeasures(r);
+      const f=r.fields,storedStatus=orderStatus(r),status=stateLabel(r),clientHref=recordHref(r,completed),sold=signedSaleMeasures(r);
       const statusCell=context.role==='management'&&!r.archive
-        ?`<select class="mg-order-status" data-order-id="${esc(r.id)}" aria-label="Order status for ${esc(f['Preferred Name'])}" ${pending.has(r.id)?'disabled':''}>${orderStatuses.map(option=>`<option value="${option}" ${option===orderStatus(r)?'selected':''}>${orderStatusLabel(option)}</option>`).join('')}</select>`
-        :`<span class="grid-badge">${esc(status)}</span>`;
+        ?`<select class="mg-order-status" data-order-id="${esc(r.id)}" aria-label="Order status for ${esc(f['Preferred Name'])}" ${pending.has(r.id)?'disabled':''}>${statuses.includes(storedStatus)?'':'<option value="" selected disabled>—</option>'}${statuses.map(option=>`<option value="${option}" ${option===storedStatus?'selected':''}>${orderStatusLabel(option)}</option>`).join('')}</select>`
+        :`<span class="grid-badge">${esc(!completed&&status==='In Progress'?'—':status)}</span>`;
       return `<tr><td><div class="mg-client-cell"><a href="${clientHref}" title="${esc(f['Preferred Name'])}">${esc(f['Preferred Name'])}</a>${contacts(r,{showClientId:true})}</div>${f['Lead ID']?`<small>${esc(f['Lead ID'])}</small>`:''}</td><td>${statusCell}</td><td>${date(f['Sales Date'],'—')}</td><td>${date(r.completedAt,'—')}</td><td>${esc(repName(r)||'—')}</td><td>${esc(systemType(r)||'—')}</td><td>${esc(f['Site Type']||'—')}</td><td>${sold.missing.includes('pv')?'—':capacityText(sold.pv,'kW')}</td><td>${sold.missing.includes('battery')?'—':capacityText(sold.battery,'kWh')}</td><td>${sold.missing.includes('ofp')?'—':money(sold.ofp/100)}</td></tr>`;
     }).join('')||`<tr><td colspan="${headings.length}">No orders match these filters.</td></tr>`;
-    panel.querySelector('#mg-total').textContent=activeMetric?filtered.length:registerRecords.length;
+    if(completedTotal)completedTotal.textContent=registerRecords.length;
     result.textContent=`${filtered.length} ${filtered.length===1?'order':'orders'} · Showing ${filtered.length?(state.page-1)*20+1:0}–${Math.min(state.page*20,filtered.length)}`;
     panel.querySelector('#mg-page').textContent=`${state.page} / ${pages}`;panel.querySelector('#mg-prev').disabled=state.page===1;panel.querySelector('#mg-next').disabled=state.page===pages;
     bindContacts(panel,visible);
@@ -276,7 +308,7 @@ function register(panel,records,completed,state){
     activeMetric=activeMetric===key?'':key;
     state.page=1;
     drilldown.hidden=!activeMetric;
-    for(const button of dashboard.querySelectorAll('[data-sales-metric]')){
+    for(const button of panel.querySelectorAll('[data-sales-metric]')){
       const pressed=button.dataset.salesMetric===activeMetric;
       button.setAttribute('aria-pressed',String(pressed));
       if(pressed)drilldown.querySelector('span').textContent=button.querySelector('span').textContent;
@@ -285,20 +317,30 @@ function register(panel,records,completed,state){
     result.focus({preventScroll:true});
     result.scrollIntoView({block:'center'});
   }
-  dashboard?.addEventListener('click',event=>{
-    const card=event.target.closest('[data-sales-metric]');
-    if(card)selectMetric(card.dataset.salesMetric);
-  });
-  drilldown.querySelector('button').addEventListener('click',()=>selectMetric(''));
+  if(dashboard){
+    dashboard.addEventListener('click',event=>{
+      const card=event.target.closest('[data-sales-metric]');
+      if(card)selectMetric(card.dataset.salesMetric);
+    });
+    salesCount.addEventListener('click',()=>selectMetric('orders'));
+    drilldown.querySelector('button').addEventListener('click',()=>selectMetric(''));
+  }
   registerBody.addEventListener('change',async event=>{
     const control=event.target.closest('[data-order-id]');
     if(!control)return;
     const index=records.findIndex(record=>!record.archive&&record.id===control.dataset.orderId);
     const record=records[index],status=control.value;
     if(pending.has(record.id)||status===orderStatus(record))return;
+    let completionDate;
+    if(status==='Order Completed'){
+      const previous=orderStatus(record);
+      control.value=statuses.includes(previous)?previous:'';
+      completionDate=await requestCompletionDate(panel,record.fields['Preferred Name']);
+      if(!completionDate||!control.isConnected)return;
+    }
     pending.add(record.id);control.disabled=true;message.replaceChildren();errorMessage.textContent='';
     try{
-      const result=await api(`/api/clients/${encodeURIComponent(record.id)}`,{action:'save-order-status',revision:record.revision,status});
+      const result=await api(`/api/clients/${encodeURIComponent(record.id)}`,{action:'save-order-status',revision:record.revision,status,completionDate});
       records[index]=result.record;
       if(message.isConnected&&status!=='Order Completed'&&!completed){
         message.textContent=`${result.record.fields['Preferred Name']} status updated to ${orderStatusLabel(status)}.`;

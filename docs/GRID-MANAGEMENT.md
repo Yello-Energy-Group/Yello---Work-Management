@@ -1,5 +1,7 @@
 # Grid & Meter first build
 
+Client Name is the first register column, followed by Grid Status, Grid Provider and NMI.
+
 Later crossover update: Grid field values, file metadata and Grid history now save through the shared local client API (`gridReview`) so Job Crossover Check reads the same approval evidence. File contents remain in browser IndexedDB. Browser-only storage descriptions below document the first build. External provider connections remain unimplemented.
 
 Reference: Google Drive Excel file `1nHqRp0jJarl93zh3h6Prrkk0YT5jbhzW`, read only on 9 November 2026. Its customer records and protected file links are not imported, committed or published.

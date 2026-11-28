@@ -64,7 +64,7 @@ function contactIcons(item,columns){
 function showRegister(panel,{board,items}){
   const year=new Intl.DateTimeFormat('en-AU',{timeZone:'Australia/Sydney',year:'numeric'}).format(new Date());
   const current=items.filter(item=>String(plain(item.column_values.status_1_mkmcbsks))===year);
-  const first=['status','name','dropdown_mkzdf6rq','text_mm99a7ws','approvalType','installDate'];
+  const first=['name','status','dropdown_mkzdf6rq','text_mm99a7ws','approvalType','installDate'];
   const excluded=new Set([...first,'email4','status_1_mkmcbsks','connect_boards_mkm196vf']);
   const columns=new Map(board.columns.map(c=>[c.id,c]));
   columns.set('approvalType',{title:'Approval Type'});

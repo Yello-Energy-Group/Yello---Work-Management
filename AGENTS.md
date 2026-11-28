@@ -1,5 +1,13 @@
 # Work Management CRM
 
+## Sales Management hard rules — 28 November 2026
+
+- Sales Management is the single source of truth for approved sales orders inside Work Management. Keep one order record per stable Sale ID and preserve the existing Client ID and Sales CRM source reference. Completed Sales is a view of the same CRM order, grouped by Sales Date year. Preserve source identity for legacy records awaiting a verified match.
+- Sales Management and its shared Completed Sales views are read-only. Display order details, status, evidence and linked changes. Create and approve changes in their owning workflows: Job Crossover Check, Project Completion, Payment Management or Job Management. Enforce this boundary on the server as well as in the UI when implementing the rule.
+- Pass orders forward by Sale ID reference. The owning workflow records its change against that same Sale ID, with the source record or event link, actor, timestamp and applicable order version. Reflect the result in Sales Management and link back to the originating change. Keep the audit history in central Activity Logs.
+- Preserve the original approved order and every signed version. Apply signed contract amendments through Job Crossover Check with the existing evidence, acceptance and version approval rules.
+- Keep only fields with a defined source and operational, handover or reporting purpose. Reuse canonical fields. Leave unverified historical values blank for review.
+
 ## Shared development branch
 
 - Coordinate CRM work with Patrick on `patrick-handoff/work-management` in `Yello-Energy-Group/Yello---Work-Management`. Check the remote head before publishing and preserve incoming changes. Keep real customer data and local review state outside Git.
@@ -24,7 +32,7 @@
 - The owner authorised implementing the updated Sales Management screens in the local preview. Use `docs/SALES-FIELD-MAPPING.md` for source columns, gaps and acceptance checks before a live import or creating a Monday previous-years board. Use the same field definitions for both CRM registers.
 - The front register shows operational `Status` (`New Order`, `In Progress`, `Order Completed`), `Sales Date` in place of Creation Date, `Completion Date` in place of Last Update, `Rep Name`, `System Type` and `Site Type`. Keep the upstream lead/deal status, creation time and last-update history in the underlying records. An order moves to the completed register for its Sales Date year when marked `Order Completed`, keeping the same record identity. Keep source `Year`, `Sales Date` and `Completion Date` separately. Put orders without a usable Sales Date under Year Not Recorded. Never guess a year or backfill an unknown completion date from another timestamp. Reopening a completed order clears the current Completion Date and keeps the earlier timestamp in its Activity Log.
 - Remove `Legal Name Verified` from Sales Management Client Details. Retain the legal name and its verification evidence for controlled signed-order review. Project Details offers `New Connect`, `Additional Connect` and `Remove Connect`. Preserve legacy labels and distinguish coupling and backup from connection type. Grid Details uses a searchable NSW electricity retailer list with the option to preserve an unlisted or historical retailer name.
-- Populate Sales Management from the rep's submitted Sales CRM order, keeping the original submission path, source IDs and signed version. Management can correct editable fields with an audit record. Signed changes use the existing controlled versioning process. A submission awaiting management approval retains its outstanding checks and cannot bypass the existing release gates.
+- Populate Sales Management from the approved Sales CRM submission, keeping the original submission path, source IDs and signed version. Reflect corrections from the owning workflow with an audit link. A submission awaiting management approval retains its outstanding checks and cannot bypass the existing release gates.
 - Keep activity entries append-only and accessible from central Activity Logs. Documents keeps file evidence and `Site Instructions / Rep Advice`.
 
 ## Owner-requested exception: remove per-item Details & Evidence — 14 November 2026

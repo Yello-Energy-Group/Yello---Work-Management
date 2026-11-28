@@ -46,3 +46,19 @@
   .monday-grid-card{padding:14px 15px}
   .monday-grid-card-wide dl{grid-template-columns:1fr}
 }
+.grid-year-nav,.monday-grid-filters{padding:10px 14px;background:#f3f0f7;border:1px solid #d6cede;border-radius:9px}
+.grid-year-nav .sales-button[aria-current]{background:#493559;color:#fff}
+.grid-kpis{margin:16px 0;padding:14px;border:1px solid #d6cede;border-radius:10px}
+.grid-kpis h2{font-size:1rem;margin:0 0 10px}
+.grid-kpis>div{display:grid;grid-template-columns:repeat(auto-fit,minmax(120px,1fr));gap:8px}
+.grid-kpis button{background:#534164;color:white;border:2px solid transparent;border-radius:7px;display:grid;align-content:start;text-align:left;padding:10px;gap:5px;font:inherit;cursor:pointer}
+.grid-kpis button[aria-pressed=true]{background:#32243e;border-color:#aa91bd}
+.grid-kpis strong{font-size:1.3rem}
+.current-grid-table .grid-register-chip{display:block;min-width:92px;text-align:center;padding:4px 7px;background:#f0eaf5;color:#44304f;border:1px solid #dcd0e5;border-radius:5px}
+.grid-register-name,.grid-register-icons{display:flex;align-items:center;gap:6px}
+.grid-register-name{justify-content:space-between;min-width:225px}
+.grid-register-icons>*{display:inline-grid;place-items:center;width:23px;height:23px;background:#efe9f4;border-radius:4px;color:#473155}
+.grid-register-icons>span{color:#887d91}
+.grid-extra-form,.grid-extra-form label{display:grid;gap:5px}
+.grid-extra-form{gap:10px}
+.grid-extra-form button{justify-self:start}

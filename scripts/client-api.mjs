@@ -174,12 +174,42 @@ export async function handleClients(request,response,url){
       });
       queue=job.catch(()=>{});json(response,200,{record:await job,authority:paymentContext.paymentAuthority});return true;
     }
-    if(url.pathname==='/api/grid-approvals'){
+    const gridPath=url.pathname.match(/^\/api\/grid-approvals(?:\/(\d+))?$/);
+    if(gridPath){
       if(context.role!=='management'){json(response,403,{error:'Management permission is required.'});return true;}
-      if(request.method!=='GET'){json(response,405,{error:'The Monday grid snapshot is read-only.'});return true;}
       const snapshot=await readGridApprovals();
-      if(!snapshot){json(response,404,{error:'The Grid & Net Approvals snapshot is unavailable.'});return true;}
-      json(response,200,snapshot);return true;
+      if(!snapshot){json(response,404,{error:'Grid snapshot unavailable.'});return true;}
+      const file=path.join(directory,'grid-register-fields.json');
+      const load=async()=>{
+        try{return JSON.parse(await readFile(file,'utf8'));}
+        catch(error){if(error.code==='ENOENT')return {};throw error;}
+      };
+      if(request.method==='GET'&&!gridPath[1]){
+        const entries=await load();
+        for(const item of snapshot.items)item.workflow=entries[item.id]??{};
+        json(response,200,snapshot);return true;
+      }
+      if(request.method!=='POST'||!gridPath[1]){json(response,405,{error:'Method not allowed.'});return true;}
+      const id=gridPath[1];
+      if(!snapshot.items.some(item=>item.id===id)){json(response,404,{error:'Unknown grid job.'});return true;}
+      if(!request.headers['content-type']?.startsWith('application/json')){json(response,415,{error:'JSON required.'});return true;}
+      const {approvalType,installDate,previous}=await readBody(request);
+      if(!['','Standard','Complex'].includes(approvalType)||typeof installDate!=='string'||(installDate&&
+        (!/^\d{4}-\d{2}-\d{2}$/.test(installDate)||!Number.isFinite(Date.parse(installDate))||new Date(installDate).toISOString().slice(0,10)!==installDate))){
+        json(response,400,{error:'Choose a valid approval type and install date.'});return true;
+      }
+      const job=queue.then(async()=>{
+        const entries=await load(),current=entries[id]??{};
+        if(current.installDate!==previous?.installDate||current.approvalType!==previous?.approvalType)return false;
+        entries[id]={approvalType,installDate};
+        await writeFile(file+'.tmp',JSON.stringify(entries),{mode:0o600});
+        await rename(file+'.tmp',file);
+        return true;
+      });
+      queue=job.catch(()=>{});
+      if(await job)json(response,200,{approvalType,installDate});
+      else json(response,409,{error:'This record changed. Reload before saving.'});
+      return true;
     }
     const projectRoute=url.pathname.match(/^\/api\/completed-projects(?:\/(\d+)(\/(?:documents)(?:\/([0-9a-f-]{36}))?)?)?$/);
     if(projectRoute){

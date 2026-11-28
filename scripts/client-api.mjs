@@ -13,6 +13,7 @@ import {readCompletedProjects,readProjectEdits,saveProjectEdit,mapProjectRecord,
 import {readGridApprovals} from './grid-approvals.mjs';
 import {bookInstall,ensurePayment,paymentView,updatePayment,PAYMENT_FILES} from './payment-model.mjs';
 import {readPaymentExamples} from './payment-examples.mjs';
+import {currentSchedule,jobHistory,jobSummary,jobVisible,queueBookingDrafts,updateJobWorkspace} from './job-workspace.mjs';
 const directory=process.env.WORK_CRM_REVIEW_DATA_DIR||fileURLToPath(new URL('../output/client-review/',import.meta.url));
 const statePath=path.join(directory,'clients.json');
 // Local review identity is configured by the server, never by a browser field.
@@ -109,14 +110,7 @@ export async function handleClients(request,response,url){
           if(id?item.id===id:edits[item.id]?.events?.length)selected.push(mapProjectRecord(snapshot,item,edits[item.id]));
         }
       }
-      const events=selected.flatMap(r=>{
-        const key=encodeURIComponent(r.id),client=r.fields['Preferred Name'],sale=r.fields['Sale ID'];
-        const href=r.archive?`#completed-sales/project/${key}/client`:`#sales-management/${key}/client`;
-        return [
-          ...r.events.map(e=>({...e,client,sale,href})),
-          ...(r.gridReview?.events??[]).map(e=>({...e,client,sale,source:'Grid & Meter',href:`#grid-management/${key}/grid`}))
-        ];
-      }).sort((a,b)=>Date.parse(b.at)-Date.parse(a.at));
+      const events=selected.flatMap(r=>jobHistory(r)).sort((a,b)=>Date.parse(b.at)-Date.parse(a.at));
       json(response,200,{events,client:id?selected[0]?.fields['Preferred Name']:undefined});return true;
     }
     const payRoute=url.pathname.match(/^\/api\/payments(?:\/([\w-]+)(\/documents(?:\/([0-9a-f-]{36}))?|\/invoice-email)?)?$/);
@@ -223,6 +217,32 @@ export async function handleClients(request,response,url){
     }
     await runCrossoverTimers();
     if(url.pathname==='/api/session'){json(response,200,{...context,mode:'Local sample review — production identity and Sales CRM connection pending'});return true;}
+    const workspaceRoute=url.pathname.match(/^\/api\/job-workspace(?:\/([\w-]+))?$/);
+    if(workspaceRoute){
+      const id=workspaceRoute[1];
+      const accessible=r=>jobVisible(r)&&canAccess(r,context);
+      if(!id){
+        if(request.method!=='GET'){json(response,405,{error:'Method not allowed.'});return true;}
+        json(response,200,{jobs:records.filter(accessible).map(jobSummary),role:context.role});return true;
+      }
+      const detail=r=>({...jobSummary(r),role:context.role,conversation:r.jobConversation??[],instructions:r.jobInstructions??[],timeline:jobHistory(r,context.role)});
+      if(request.method==='GET'){
+        const record=records.find(r=>r.id===id&&accessible(r));
+        if(!record){json(response,404,{error:'Job not found.'});return true;}
+        json(response,200,{job:detail(record)});return true;
+      }
+      if(request.method!=='POST'){json(response,405,{error:'Method not allowed.'});return true;}
+      if(!request.headers['content-type']?.startsWith('application/json')){json(response,415,{error:'JSON is required.'});return true;}
+      const body=await readBody(request);
+      const task=queue.then(async()=>{
+        const record=records.find(r=>r.id===id&&accessible(r));
+        if(!record)throw Error('Job not found.');
+        const next=updateJobWorkspace(record,body,context,event);
+        await persist(records.map(r=>r.id===id?next:r));
+        return detail(next);
+      });
+      queue=task.catch(()=>{});json(response,200,{job:await task});return true;
+    }
     const bookingRoute=url.pathname.match(/^\/api\/job-management\/([\w-]+)\/booking$/);
     if(bookingRoute){
       if(context.role!=='management'){json(response,403,{error:'Management permission is required.'});return true;}
@@ -232,7 +252,9 @@ export async function handleClients(request,response,url){
       const job=queue.then(async()=>{
         const current=records.find(r=>r.id===id);
         if(!current)throw Error('Job not found.');
+        if((!current.installBooking||current.jobSchedule)&&!currentSchedule(current))throw Error('Save a current schedule before confirming the client booking.');
         const next=bookInstall(current,body,context,event);
+        queueBookingDrafts(next);
         await persist(records.map(r=>r.id===id?next:r));
         return project(next,context);
       });

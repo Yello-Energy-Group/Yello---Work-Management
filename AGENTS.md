@@ -2,6 +2,8 @@
 
 ## Sales Management hard rules — 28 November 2026
 
+- Owner approved and locked the Sales Management front register on 28 November 2026. Preserve the approved toolbar, dashboard and drill-downs, search controls and defaults, table columns, badges, status display and scrolling. Any change affecting this front register requires the owner's explicit approval to reopen it, including changes made through shared components.
+
 - Sales Management is the single source of truth for approved sales orders inside Work Management. Keep one order record per stable Sale ID and preserve the existing Client ID and Sales CRM source reference. Sales Orders shows the current Sydney sales year, including completed orders from that year. Completed Sales shows completed orders across years. Preserve source identity for legacy records awaiting a verified match.
 - Sales Management and its shared Completed Sales views are read-only. Display order details, status, evidence and linked changes. Create and approve changes in their owning workflows: Job Crossover Check, Grid Management, Project Completion, Payment Management or Job Management. Enforce this boundary on the server as well as in the UI when implementing the rule.
 - Pass orders forward by Sale ID reference. The owning workflow records its change against that same Sale ID, with the source record or event link, actor, timestamp and applicable order version. Reflect the result in Sales Management and link back to the originating change. Keep the audit history in central Activity Logs.

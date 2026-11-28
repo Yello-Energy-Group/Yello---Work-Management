@@ -8,9 +8,12 @@ const completedSales={id:'completed-sales',title:'Completed Sales',icon:'complet
 const salesOrdersNav={id:'sales-management',title:'Current Sales Orders',icon:'sales'};
 const completedOrdersNav={id:'completed-sales',title:'Completed Sales Orders',icon:'completion'};
 const jobWorkspace={id:'job-management',title:'Job Management',icon:'activity',description:'Follow work progress, team conversations, instructions and client communications.'};
+const inventoryWorkspace={id:'inventory-management',title:'Inventory Management',icon:'inventory',description:'Find the inventory readiness check and packing slip for each order.'};
+const financeGroup={id:'finance-management',title:'Finance Management',icon:'payment',description:'Open the inventory and payment workspaces.',children:['inventory-management','payment-management']};
 export const workflowGroups=[
   {id:'admin-management',title:'Admin Management',icon:'approvals',description:'Prepare and release jobs for Project Management.',children:['grid-management','job-crossover-check']},
-  {id:'project-management',title:'Project Management',icon:'inventory',description:'Plan, book and complete installations.',children:['install-management','project-completion']}
+  {id:'project-management',title:'Project Management',icon:'inventory',description:'Plan, book and complete installations.',children:['install-management','project-completion']},
+  financeGroup
 ];
 
 export const sections = [
@@ -33,6 +36,9 @@ export const sections = [
     { id: 'ofp-payments', title: 'OFP Payments', label: 'OFP PAYMENTS', headline: 'Keep OFP Payments Together.', detail: 'A separate workspace for the job’s OFP payment information.', area: 'OFP Payments', empty: 'No OFP Payment Records', emptyDetail: 'OFP payment records will appear here once the required process is defined.', noteTitle: 'OFP Payment Workspace', note: 'The OFP fields, payment source and tracking requirements will be agreed before this section is connected.' }
   ] }
 ];
+
+const workflowSections = [...sections, inventoryWorkspace];
+const workflowSection = id => workflowSections.find(item => item.id === id);
 
 export const centralSections = [
   { id: 'dashboards', title: 'Dashboards', icon: 'dashboard', description: 'A central view across the Work Management CRM.', label: 'WORKSPACE OVERVIEW', headline: 'See the Work as a Whole.', detail: 'Bring the progress of jobs, bookings, completion and payments into one view.', area: 'Work Management Dashboards', empty: 'Your Dashboards Start Here', emptyDetail: 'Dashboard measures and views will be agreed as each module is defined. No live figures are connected yet.', noteTitle: 'Across the Whole CRM', note: 'This is the central dashboard workspace. The job stages remain separate from these shared views.' },
@@ -59,10 +65,10 @@ function icon(name, className = '') { return `<svg class="icon ${className}" vie
 function routeFromHash() {
   let [sectionId, tabId] = location.hash.slice(1).split('/');
   if(sectionId==='close-job')sectionId='job-management';
-  if (['stc-management','inventory-management','offload-job'].includes(sectionId)) { location.replace('#job-crossover-check'); sectionId='job-crossover-check'; }
+  if (['stc-management','offload-job'].includes(sectionId)) { location.replace('#job-crossover-check'); sectionId='job-crossover-check'; }
   const legacyInstall={'book-jobs-with-client':'job-booking','book-job-with-teams':'job-scheduling'};
   if(sectionId==='job-management'&&Object.hasOwn(legacyInstall,tabId)){sectionId='install-management';tabId=legacyInstall[tabId];}
-  const section = [...centralSections,...sections,...workflowGroups,completedSales,jobWorkspace].find(item => item.id === sectionId) || sections[0];
+  const section = [...centralSections,...workflowSections,...workflowGroups,completedSales,jobWorkspace].find(item => item.id === sectionId) || sections[0];
   const tab = section.tabs?.find(item => item.id === tabId) || section.tabs?.[section.id==='payment-management'?1:0];
   return { section, tab };
 }
@@ -83,7 +89,7 @@ function render() {
   const submenu=(item,expanded,links)=>`<div id="sidebar-${item.id}" class="job-sidebar-children"${expanded?'':' hidden'}>${links}</div>`;
   const approvalsItem = `<span class="nav-item" role="link" aria-disabled="true">${icon('approvals')}<span>Approvals</span></span>`;
   const groupNav=group=>{
-    const childItems=group.children.map(id=>sections.find(item=>item.id===id));
+    const childItems=group.children.map(workflowSection);
     const expanded=group===section||childItems.includes(section);
     const children=childItems.map(item=>{
       if(item.id!=='install-management')return navItem(item,'');
@@ -96,7 +102,7 @@ function render() {
   const salesExpanded=[sections[0],completedSales].includes(section);
   const salesNav=navItem(sections[0],'01',false,salesExpanded)+submenu(sections[0],salesExpanded,
     navItem(salesOrdersNav,'',section===sections[0])+navItem(completedOrdersNav,'',section===completedSales));
-  document.querySelector('#workspace-navigation').innerHTML = `<span class="nav-group-label">CENTRAL</span>${centralSections.map(item => navItem(item, '')).join('')}${approvalsItem}<span class="nav-group-label">JOB WORKFLOW</span>${salesNav}${workflowGroups.map(groupNav).join('')}${navItem(jobWorkspace,'')}${navItem(sections.at(-1),'06')}`;
+  document.querySelector('#workspace-navigation').innerHTML = `<span class="nav-group-label">CENTRAL</span>${centralSections.map(item => navItem(item, '')).join('')}${approvalsItem}<span class="nav-group-label">JOB WORKFLOW</span>${salesNav}${workflowGroups.filter(group=>group!==financeGroup).map(groupNav).join('')}${navItem(jobWorkspace,'')}${groupNav(financeGroup)}`;
   document.querySelector('#page-eyebrow').textContent = section===completedSales?'WORK MANAGEMENT':isCentral?'CENTRAL / WORK MANAGEMENT':`${number} / WORK MANAGEMENT`;
   document.querySelector('#page-title').textContent = section.title;
   document.querySelector('#page-description').textContent = section.description;
@@ -121,8 +127,9 @@ function render() {
   delete panel.dataset.gridMount;
   delete panel.dataset.crossoverMount;
   if(section.id==='job-crossover-check') mountJobCrossover(panel,location.hash.slice(1));
-  if(section.children)panel.innerHTML=`<div class="job-register">${section.children.map(id=>sections.find(item=>item.id===id)).map(item=>
+  if(section.children)panel.innerHTML=`<div class="job-register">${section.children.map(workflowSection).map(item=>
     `<a href="#${item.id}">${icon(item.icon)}<strong>${item.title}</strong><span>${item.description}</span></a>`).join('')}</div>`;
+  if(section===inventoryWorkspace)panel.innerHTML=`<div class="job-register"><a href="#job-crossover-check">${icon('offload')}<strong>Open Job Crossover Check</strong><span>Open an order and select Inventory to check quantities, record readiness or view its packing slip.</span></a></div>`;
   if(section.id==='install-management') mountJobInbox(panel,tab.id==='job-booking');
   if(section===jobWorkspace) mountJobWorkspace(panel,location.hash.split('/')[1]);
   if(section.id==='project-completion'&&tab.id==='full-completion') mountFullCompletion(panel);

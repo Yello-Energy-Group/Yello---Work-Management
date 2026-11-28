@@ -106,7 +106,7 @@ export function updateClient(record,body,context){
     if(draft.fields['System Type']!==draft.draftContract.systemType&&draft.draftContract.systemType)throw Error('System Type differs from the source proposal. Record the matching signed source snapshot first.');
     draft.fields['Legal Name Verified']='Yes';
     const snapshot=structuredClone(draft.draftContract);snapshot.client={'Legal Name':draft.fields['Legal Name'],'Preferred Name':draft.fields['Preferred Name']};draft.contracts.push(snapshot);draft.fields['Signed Contract Status']='Signed';
-    draft.orderStatus??=newOrderStatus;
+    if(orderStatus(record)!=='Order Completed')draft.orderStatus=newOrderStatus;
     draft.reviewRequired=true;
     event(draft,context,'Sales Submission','Sample signed contract recorded; original product and price snapshot locked.');
   }else if(action==='request-change'||action==='decide-change'){

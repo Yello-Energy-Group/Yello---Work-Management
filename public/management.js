@@ -13,10 +13,13 @@ const date=(value,missing)=>formatCrmDate(value,missing);
 const money=value=>new Intl.NumberFormat('en-AU',{style:'currency',currency:'AUD'}).format(value||0);
 let context;
 async function api(path,body){const response=await fetch(path,body?{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)}:{});const value=await response.json();if(!response.ok)throw Error(value.error||'Request failed.');return value;}
-function contacts(record,{showClientId=false}={}){
+function contacts(record,{showClientId=false,showMissingId=false}={}){
   const clientId=record.fields['Client ID'];
   const shortcuts=[['Call','☎'],['SMS','▣'],['Email','✉'],['WhatsApp','W'],['Address','⌖']];
-  return `<span class="mg-contacts">${shortcuts.map(([name,icon])=>`<button type="button" data-contact="${esc(record.id)}" data-channel="${name}" aria-label="${name} ${esc(record.fields['Preferred Name'])}" title="${name}">${icon}</button>`).join('')}${showClientId&&clientId?`<span class="mg-client-id" title="Client ID ${esc(clientId)}"><span class="mg-visually-hidden">Client ID </span>${esc(clientId)}</span>`:''}</span>`;
+  const idBadge=showClientId && (clientId || showMissingId)
+    ? `<span class="mg-client-id" title="${clientId?'Client ID '+esc(clientId):'Client ID not recorded'}">${clientId?`<span class="mg-visually-hidden">Client ID </span>${esc(clientId)}`:'Client ID —'}</span>`
+    : '';
+  return `<span class="mg-contacts">${shortcuts.map(([name,icon])=>`<button type="button" data-contact="${esc(record.id)}" data-channel="${name}" aria-label="${name} ${esc(record.fields['Preferred Name'])}" title="${name}">${icon}</button>`).join('')}${idBadge}</span>`;
 }
 function modal(panel,title,html){panel.querySelector('dialog')?.remove();const d=document.createElement('dialog');d.className='grid-dialog';d.innerHTML=`<form method="dialog"><header><h2>${esc(title)}</h2><button class="sales-button" aria-label="Close dialog">Close</button></header></form>${html}`;d.addEventListener('close',()=>d.remove());panel.append(d);d.showModal();}
 function bindContacts(panel,records){panel.querySelectorAll('[data-contact]').forEach(b=>b.addEventListener('click',()=>{const r=records.find(r=>r.id===b.dataset.contact);modal(panel,b.dataset.channel,`<p>${esc(r.fields['Preferred Name'])} · ${esc(r.fields['Lead ID'])}</p><dl><dt>Contact 1</dt><dd>${esc(r.fields['Contact 1'])}</dd><dt>Email 1</dt><dd>${esc(r.fields['Email 1'])}</dd><dt>Location</dt><dd>${esc(r.fields.Location)}</dd></dl><p class="grid-muted">${r.archive?'Contact details from the historical record.':'Fictional contact details.'}</p>`);}));}
@@ -310,7 +313,7 @@ function register(panel,records,completed,state){
         sold.missing.includes('battery')?'—':capacityText(sold.battery,'kWh'),
         sold.missing.includes('ofp')?'—':money(sold.ofp/100)
       ];
-      return `<tr><td><div class="mg-client-cell"><a href="${clientHref}" title="${esc(f['Preferred Name'])}">${esc(f['Preferred Name'])}</a>${contacts(r,{showClientId:true})}</div>${f['Lead ID']?`<small>${esc(f['Lead ID'])}</small>`:''}</td><td>${statusCell}</td>
+      return `<tr><td><div class="mg-client-cell"><a href="${clientHref}" title="${esc(f['Preferred Name'])}">${esc(f['Preferred Name'])}</a>${contacts(r,{showClientId:true,showMissingId:completed})}</div>${f['Lead ID']?`<small>${esc(f['Lead ID'])}</small>`:''}</td><td>${statusCell}</td>
         ${values.map(value=>`<td><span class="mg-register-value">${esc(value||'—')}</span></td>`).join('')}</tr>`;
     }).join('')||`<tr><td colspan="${headings.length}">No orders match these filters.</td></tr>`;
     if(completedTotal)completedTotal.textContent=registerRecords.length;

@@ -11,7 +11,7 @@ const retailerNames=[
   'Momentum Energy','Nectr','Next Business Energy','OC Energy','Origin Energy','OVO Energy','Powershop','Powow Power',
   'Real Utilities','Red Energy','Savant Energy','Shell Energy','Sumo','Tango Energy','WINconnect','Other / Not Listed',
 ];
-const registerFilters={year:[],month:[],from:'',to:'',rep:[],system:[],name:'',phone:'',suburb:'',page:1};
+const registerFilters={year:[],month:[],rep:[],system:[],name:'',phone:'',suburb:'',page:1};
 const salesRegister={title:'Sales Orders',...registerFilters};
 const completedRegister={title:'Completed Sales',...registerFilters};
 const registerHref='#sales-management';
@@ -199,12 +199,11 @@ function register(panel,records,completed,state){
         <a class="sales-button" href="${registerHref}" ${completed?'':'aria-current="page"'}>Sales Orders</a>
         <a class="sales-button" href="${archiveHref}" ${completed?'aria-current="page"':''}>Completed Sales</a>
       </div>
-      ${completed?'':'<button type="button" class="sales-button mg-sales-count" data-sales-metric="orders" aria-controls="mg-sales-results" aria-describedby="mg-sales-period"><span>Total No. of Sales</span><strong>0</strong></button>'}
+      ${completed?'<div class="mg-sales-count"><span>Completed Sales</span><strong id="mg-total">0</strong></div>':'<button type="button" class="sales-button mg-sales-count" data-sales-metric="orders" aria-controls="mg-sales-results" aria-describedby="mg-sales-period"><span>Total No. of Sales</span><strong>0</strong></button>'}
     </nav>
     ${completed?'':'<section class="mg-sales-dashboard" aria-labelledby="mg-sales-month-heading"></section>'}
-    ${completed?`<div class="mg-register-heading"><div><h2>${state.title}</h2></div><div id="mg-total"></div></div>`:''}
-    <form class="mg-register-tools mg-sales-filters${completed?'':' mg-current-sales-filters'}" aria-label="Sales filters">
-      ${completed?'':filterActions}
+    <form class="mg-register-tools mg-sales-filters ${completed?'mg-completed-sales-filters':'mg-current-sales-filters'}" aria-label="Sales filters">
+      ${filterActions}
       ${availableDropdowns.map(([name,label,placeholder])=>`<div class="mg-filter-field"><span id="mg-filter-${name}">${label}</span>
         <details data-filter="${name}" data-placeholder="${placeholder}">
           <summary aria-labelledby="mg-filter-${name} mg-filter-${name}-value"><span id="mg-filter-${name}-value">${placeholder}</span></summary>
@@ -213,9 +212,7 @@ function register(panel,records,completed,state){
       <label>Client Name<input name="name" type="search" value="${esc(state.name)}"></label>
       <label>Phone<input name="phone" type="search" inputmode="tel" value="${esc(state.phone)}"></label>
       <label>Suburb<input name="suburb" type="search" value="${esc(state.suburb)}"></label>
-      ${completed?`<label>From date<input name="from" type="date" value="${esc(state.from)}"></label>
-      <label>To date<input name="to" type="date" value="${esc(state.to)}"></label>`:''}
-      ${completed?filterActions:''}</form>
+    </form>
     <div class="mg-message" role="status" id="mg-register-message"></div><div class="mg-error" role="alert" id="mg-register-error"></div>
     <div class="mg-sales-drilldown" hidden><span></span><button type="button" class="sales-button">Clear card filter</button></div>
     <div class="mg-register-count" id="mg-result" tabindex="-1" aria-live="polite"></div>
@@ -277,7 +274,7 @@ function register(panel,records,completed,state){
     setOptions('year',[...asOptions(years),['unrecorded','Year Not Recorded']],selected);
   };
   if(completed)setYears();
-  setOptions('month',completed?months:[[allMonths,'All Months'],...months],state.month);
+  setOptions('month',[[allMonths,'All Months'],...months],state.month);
   setOptions('rep',asOptions(currentReps),state.rep);
   setOptions('system',asOptions(salesSystemTypes),state.system);
   const closeDropdowns=event=>dropdowns.forEach(dropdown=>{
@@ -286,7 +283,7 @@ function register(panel,records,completed,state){
   document.addEventListener('click',closeDropdowns);
   tools.addEventListener('change',event=>{
     const input=event.target,dropdown=input.closest('details[data-filter]');
-    if(!completed&&input.name==='month'&&input.checked){
+    if(input.name==='month'&&input.checked){
       for(const checked of dropdown.querySelectorAll('input:checked')){
         if(checked!==input&&(input.value===allMonths||checked.value===allMonths))checked.checked=false;
       }
@@ -314,10 +311,8 @@ function register(panel,records,completed,state){
     const searchMatches=salesSearchFilter(state);
     const filtered=activeMetric?ordersByMetric[activeMetric]:registerRecords.filter(r=>{
       const day=salesDay(r);
-      const dateMatches=state.from||state.to
-        ?day&&(!state.from||day>=state.from)&&(!state.to||day<=state.to)
-        :(!state.year.length||state.year.includes(orderYear(r)||'unrecorded'))&&
-          (!state.month.length||state.month.includes(allMonths)||state.month.includes(salesMonth(r).slice(5)));
+      const dateMatches=(!state.year.length||state.year.includes(orderYear(r)||'unrecorded'))&&
+        (!state.month.length||state.month.includes(allMonths)||state.month.includes(salesMonth(r).slice(5)));
       return dateMatches&&(!selection?.period||day.startsWith(selection.period))&&searchMatches(r);
     });
     const pages=Math.max(1,Math.ceil(filtered.length/20));state.page=Math.min(state.page,pages);
@@ -397,7 +392,6 @@ function register(panel,records,completed,state){
     const form=new FormData(tools);
     const filters=Object.fromEntries(form);
     for(const [name] of filterDropdowns)filters[name]=form.getAll(name);
-    if(filters.from&&filters.to&&filters.from>filters.to){errorMessage.textContent='To date must be on or after From date.';return;}
     errorMessage.textContent='';
     Object.assign(state,filters,{page:1});
     closeDropdowns();

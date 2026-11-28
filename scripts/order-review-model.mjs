@@ -1,6 +1,7 @@
 import {randomUUID} from 'node:crypto';
 import {activeReview,reviewSignature,reviewItems,reviewScore} from '../public/order-review-policy.js';
 import {fromSydney,inputDate} from '../public/grid-model.js';
+import {captureSaleCorrection} from './sale-submission.mjs';
 const text=(v,max=2000)=>{if(typeof v!=='string'||v.length>max)throw Error('Enter a valid text value.');return v.trim();};
 const present=v=>v!==undefined&&v!==null&&v!==''&&(!Array.isArray(v)||v.length>0);
 function comparisonEvidence(r,item,body,checked){
@@ -103,6 +104,7 @@ export function updateOrderReview(r,b,ctx,event){
     next.profile={...r.fields};next.systemType=r.fields['System Type'];next.client={...next.client,'Preferred Name':r.fields['Preferred Name'],'Legal Name':r.fields['Legal Name']};
     next['Signed Contract Date']=b.signedDate;r.fields['Signed Contract Date']=b.signedDate;next.profile={...r.fields};r.contractEvidence={version:next.version,documentId:source.id,at,by:ctx.actor};source.orderVersion=next.version;
     r.contracts.push(next);for(const edit of batch)Object.assign(edit,{status:'Approved',decidedAt:at,decidedBy:ctx.actor,signedDocumentId:source.id,acceptanceReference:b.acceptanceReference});
+    captureSaleCorrection(r,next,batch,source,at,ctx.actor);
     event(r,ctx,'Approvals',`Revision approved as order V${next.version}; replacement signed contract and acceptance recorded. Recheck the new version.`);
   }else if(b.action==='review-withdraw-change'){
     const change=r.changes.find(c=>c.id===b.changeId&&['review','product','price'].includes(c.target)&&c.status==='Pending');const reason=text(b.reason||'');

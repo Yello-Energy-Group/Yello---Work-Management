@@ -1,16 +1,8 @@
 import {CRM_TIME_ZONE,formatCrmDate,crmYear,crmYears,watchCrmYear} from './crm-standards.js';
-import {connectionTypes,newOrderStatus,orderStatus,orderStatusLabel,orderStatuses,salesDashboardTotals,salesDay,salesMonth,salesPeriod,salesSystemTypes,salesYear,signedSaleMeasures} from './sales-management-policy.js';
+import {newOrderStatus,orderStatus,orderStatusLabel,orderStatuses,salesDashboardTotals,salesDay,salesMonth,salesPeriod,salesSystemTypes,salesYear,signedSaleMeasures} from './sales-management-policy.js';
 const pages=['Client Details','Project Details','Grid Details','Documents','Products','Price','Outcome'];
 const slugs=['client','project','grid','documents','products','price','outcome'];
 const labels=['Electricity Bill','Meter Pic','Site Legend','PV Design','Battery Location','Build Plan','Interval Data','Signed Contract','Single Line Diagram (SLD)','Voltage Rise Calculation (VRC)','Identification','Strata Approval','Landlord Approval','Other'];
-const retailerNames=[
-  '1st Energy','ActewAGL','AGL','Alinta Energy','Altogether','Amber Electric','Ampol Energy','Blue NRG',
-  'CleanPeak Energy Retail','Commander Power & Gas','CovaU','CPE Mascot','Diamond Energy','Discover Energy','Dodo',
-  'EnergyAustralia','Energy Locals','Energy Locals Urban','ENGIE','Evergy','Flow Power','Future X Power',
-  'GloBird Energy','Locality Planning Energy','Localvolts','Lumo Energy','Macarthur Energy Retail','Microgrid Power',
-  'Momentum Energy','Nectr','Next Business Energy','OC Energy','Origin Energy','OVO Energy','Powershop','Powow Power',
-  'Real Utilities','Red Energy','Savant Energy','Shell Energy','Sumo','Tango Energy','WINconnect','Other / Not Listed',
-];
 const registerFilters={year:[],month:[],rep:[],system:[],name:'',phone:'',suburb:'',page:1};
 const salesRegister={title:'Sales Orders',...registerFilters};
 const completedRegister={title:'Completed Sales',...registerFilters};
@@ -21,17 +13,7 @@ const date=(value,missing)=>formatCrmDate(value,missing);
 const money=value=>new Intl.NumberFormat('en-AU',{style:'currency',currency:'AUD'}).format(value||0);
 let context;
 async function api(path,body){const response=await fetch(path,body?{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)}:{});const value=await response.json();if(!response.ok)throw Error(value.error||'Request failed.');return value;}
-function field(name,value,type='text',list=''){return `<label>${esc(name)}<input aria-label="${esc(name)}" name="${esc(name)}" type="${type}" ${type==='number'?'min="0" step="0.01"':''} ${list?`list="${esc(list)}"`:''} value="${esc(value||'')}" maxlength="4000"></label>`;}
-function select(name,value,options){
-  const choices=options.includes(value)||options.includes('')?options:['',...options];
-  return `<label>${esc(name)}<select name="${esc(name)}" aria-label="${esc(name)}">${choices.map(v=>`<option value="${esc(v)}" ${v===value?'selected':''}>${esc(v||'Select…')}</option>`).join('')}</select></label>`;
-}
-function connectionField(value){
-  const legacy=connectionTypes.includes(value)?'':`<option value="${esc(value)}" selected disabled>${value?`${esc(value)} (legacy)`:'Select a connection type'}</option>`;
-  return `<label>Connection Type<select name="Connection Type">${legacy}${connectionTypes.map(type=>`<option ${type===value?'selected':''}>${type}</option>`).join('')}</select></label>`;
-}
 function readonly(name,value){return `<div class="mg-readonly"><span>${esc(name)}</span><strong>${esc(Array.isArray(value)?value.join(', '):value??'—')}</strong></div>`;}
-function area(name,value){return `<label>${esc(name)}<textarea aria-label="${esc(name)}" name="${esc(name)}" maxlength="4000">${esc(value||'')}</textarea></label>`;}
 function contacts(record,{showClientId=false}={}){
   const clientId=record.fields['Client ID'];
   const shortcuts=[['Call','☎'],['SMS','▣'],['Email','✉'],['WhatsApp','W'],['Address','⌖']];
@@ -410,45 +392,94 @@ function register(panel,records,completed,state){
     errorMessage.textContent='';updateDashboard();rows();
   });
 }
-function recordPage(panel,r,page,completed,notice=''){
-  const openedRoute=location.hash;
+function recordChanges(record) {
+  const key=encodeURIComponent(record.id);
+  const crossover=`#job-crossover-check/${key}/order`;
+  const sources={
+    'Grid Management':`#grid-management/${key}/grid`,
+    'Project Completion':'#project-completion',
+    'Payment Management':'#payment-management',
+    'Job Management':'#job-management'
+  };
+  const changes=(record.changes??[]).filter(change=>change.target==='review'&&['Approved','Pending'].includes(change.status))
+    .map(change=>({...change,field:change.field||change.path?.field,at:change.decidedAt||change.requestedAt,
+      person:change.decidedBy||change.requestedBy,source:'Job Crossover',href:crossover}));
+  const gridEvents=(record.gridReview?.events??[]).filter(event=>event.action!=='Sample order received from Sales CRM')
+    .map(event=>({...event,source:'Grid Management'}));
+  const workflowEvents=[...(record.events??[]).filter(event=>Object.hasOwn(sources,event.source)&&
+    (event.source!=='Grid Management'||!gridEvents.length)),...gridEvents];
+  return [...changes,...workflowEvents.map(event=>({...event,href:sources[event.source]}))]
+    .sort((a,b)=>(Date.parse(b.at)||0)-(Date.parse(a.at)||0));
+}
+
+function changeValue(value,format) {
+  if(value==null||value==='')return '—';
+  if(format)return format(value);
+  return Array.isArray(value)?value.join(', '):String(value);
+}
+
+function changeContext(change) {
+  return `${esc(date(change.at))}${change.person?` · ${esc(change.person)}`:''} · <a href="${esc(change.href)}">${esc(change.source)}</a>`;
+}
+
+function recentChanges(record,changes) {
+  const render=items=>items.map(change=>`<li>
+    ${change.field?`<strong>${esc(change.field)}</strong><p>${esc(changeValue(change.old))} → ${esc(changeValue(change.value))}</p>`:`<p>${esc(change.action)}</p>`}
+    <small>${changeContext(change)}</small>
+  </li>`).join('');
+  const recorded=changes.filter(change=>change.status!=='Pending');
+  const pending=changes.filter(change=>change.status==='Pending');
+  return `<section class="mg-recent-changes" aria-labelledby="mg-recent-changes-title">
+    <header><h3 id="mg-recent-changes-title">Recent Changes</h3><a href="#activity-logs/${encodeURIComponent(record.id)}">View client history →</a></header>
+    ${recorded.length?`<ul>${render(recorded.slice(0,4))}</ul>`:'<p>No changes recorded for this client.</p>'}
+    ${pending.length?`<details open><summary>Awaiting approval (${pending.length})</summary><ul>${render(pending)}</ul></details>`:''}
+  </section>`;
+}
+
+function recordPage(panel,r,page,completed){
   const f=r.fields,active=r.contracts.at(-1),i=slugs.indexOf(page);
   const returnHref=completed?archiveHref:registerHref;
   const endpoint=`${r.archive?'/api/completed-projects':'/api/clients'}/${encodeURIComponent(r.id)}`;
+  const changes=recordChanges(r);
   const ids=[f['Lead ID'],f['Client ID'],active&&f['Sale ID']].filter(Boolean).join(' · ');
   document.querySelector('#page-description').textContent='Management View · The client record and its controlled sales history.';
-  panel.innerHTML=`<div class="grid-detail-back"><a href="${returnHref}" class="sales-button">← Back to Order Register</a><span class="grid-badge">${esc(stateLabel(r))}</span></div><div class="grid-detail-hero"><div><span>${esc(ids)}</span><h2>${esc(f['Preferred Name'])}</h2><p>${esc([f.Location,f.Suburb].filter(Boolean).join(' · '))}</p></div>${contacts(r)}</div><nav class="mg-record-nav" aria-label="Management record pages">${pages.map((name,n)=>`<a href="${recordHref(r,completed,slugs[n])}" ${n===i?'aria-current="page"':''}><span>${String(n+1).padStart(2,'0')}</span>${name}</a>`).join('')}</nav><div class="mg-message" role="status">${esc(notice)}</div><section class="mg-record-section"><div class="mg-page-heading"><span>${String(i+1).padStart(2,'0')}</span><h2>${pages[i]}</h2></div><div id="mg-page-body"></div></section><div class="mg-record-footer">${i>0?`<a href="${recordHref(r,completed,slugs[i-1])}">← ${pages[i-1]}</a>`:'<span></span>'}${i<pages.length-1?`<a href="${recordHref(r,completed,slugs[i+1])}">${pages[i+1]} →</a>`:''}</div>`;
+  panel.innerHTML=`<div class="grid-detail-back"><a href="${returnHref}" class="sales-button">← Back to Order Register</a><span class="grid-badge">${esc(stateLabel(r))}</span></div><div class="grid-detail-hero"><div><span>${esc(ids)}</span><h2>${esc(f['Preferred Name'])}</h2><p>${esc([f.Location,f.Suburb].filter(Boolean).join(' · '))}</p></div>${contacts(r)}</div><nav class="mg-record-nav" aria-label="Management record pages">${pages.map((name,n)=>`<a href="${recordHref(r,completed,slugs[n])}" ${n===i?'aria-current="page"':''}><span>${String(n+1).padStart(2,'0')}</span>${name}</a>`).join('')}</nav><section class="mg-record-section"><div class="mg-page-heading"><span>${String(i+1).padStart(2,'0')}</span><h2>${pages[i]}</h2></div>${recentChanges(r,changes)}<div id="mg-page-body"></div></section><div class="mg-record-footer">${i>0?`<a href="${recordHref(r,completed,slugs[i-1])}">← ${pages[i-1]}</a>`:'<span></span>'}${i<pages.length-1?`<a href="${recordHref(r,completed,slugs[i+1])}">${pages[i+1]} →</a>`:''}</div>`;
   bindContacts(panel,[r]);const body=panel.querySelector('#mg-page-body');
-  const saveForm=(html,name=pages[i])=>{body.innerHTML=`<form id="mg-profile-form"><div class="mg-form-grid">${html}</div><div class="mg-error" id="mg-error" role="alert"></div><button class="sales-button primary" type="submit">Save ${name}</button></form>`;};
+  const changedField=(key,value,scope='field',index,format)=>{
+    const applicable=changes.filter(change=>change.path?.scope===scope&&change.path.field===key&&change.path.index===index);
+    const approved=applicable.find(change=>change.status==='Approved'&&JSON.stringify(change.value)===JSON.stringify(value));
+    const pending=applicable.find(change=>change.status==='Pending');
+    return `<div class="mg-readonly"><span>${esc(key)}${approved?' <small class="mg-change-tag">Updated</small>':''}</span>
+      <strong>${esc(changeValue(value,format))}</strong>
+      ${approved?`<small>Previously ${esc(changeValue(approved.old,format))} · ${changeContext(approved)}</small>`:''}
+      ${pending?`<small class="mg-change-pending">Awaiting approval · Proposed ${esc(changeValue(pending.value,format))} · <a href="${esc(pending.href)}">${esc(pending.source)}</a></small>`:''}
+    </div>`;
+  };
+  const fields=names=>`<div class="mg-form-grid">${names.map(name=>changedField(name,f[name])).join('')}</div>`;
   if(page==='client'){
-    saveForm(`${select('Site Type',f['Site Type'],['Residential','Commercial'])}${field('Preferred Name',f['Preferred Name'])}${field('Legal Name',f['Legal Name'])}<div class="mg-inline-help">Use Preferred Name to find and file the client. Use verified Legal Name for the contract.</div><div class="mg-commercial">${['Company Name','Business Name','Industry','Position','ABN'].map(k=>field(k,f[k])).join('')}</div>${['Contact 1','Contact 2','Email 1','Email 2','Location','Suburb','Postcode'].map(k=>field(k,f[k],k.startsWith('Email')?'email':'text')).join('')}${field('Bill Amount',f['Bill Amount'],'number')}`);
-    if(active)body.querySelector('[name="Legal Name"]').readOnly=true;
-    const site=body.querySelector('[name="Site Type"]'),commercial=body.querySelector('.mg-commercial');const toggle=()=>commercial.hidden=site.value!=='Commercial';toggle();site.addEventListener('change',toggle);
+    const commercial=['Company Name','Business Name','Industry','Position','ABN'];
+    body.innerHTML=fields(['Site Type','Preferred Name','Legal Name',...(f['Site Type']==='Commercial'||commercial.some(key=>f[key])?commercial:[]),
+      'Contact 1','Contact 2','Email 1','Email 2','Location','Suburb','Postcode','Bill Amount']);
   }else if(page==='project'){
-    const options=f['Site Type']!=='Commercial'?['Torrens Title','Townhouse','Duplex - Strata','Villa Strata']:[...new Set([...(f['Building Type']||[]),'Warehouse','Office Suite','Other'])];
-    saveForm(`${select('System Type',f['System Type'],salesSystemTypes)}${connectionField(f['Connection Type'])}<fieldset class="mg-building"><legend>Building Type</legend>${options.map(o=>`<label><input type="checkbox" name="Building Type" value="${esc(o)}" ${(f['Building Type']||[]).includes(o)?'checked':''}> ${esc(o)}</label>`).join('')}</fieldset>${select('Strata Managed',f['Strata Managed'],['Not applicable','No','Yes'])}${select('Phase Type',f['Phase Type'],['One - Phase','Two - Phase','Three - Phase','Unsure'])}${select('Roof Type',f['Roof Type'],['Tile','Tile - Terracotta','Tile - Spanish','Metal','Metal - Klip Lock','Metal Flat','Metal - Tilt','Metal Unsure','Concrete'])}${select('Height',f.Height,['Single','Double','Tripple','Other'])}${select('Site Visit',f['Site Visit'],['Visit Done','Visit Post Contract','Visit Pre Contract','Scheduled Visit','Request Inspection','Visit not Required'])}<fieldset class="mg-building"><legend>Remote Site Visit</legend>${['Pictures Given','Video Given','Video Call','Google View','Request Inspection'].map(o=>`<label><input type="checkbox" name="Remote Site Visit" value="${o}" ${(f['Remote Site Visit']||[]).includes(o)?'checked':''}> ${o}</label>`).join('')}</fieldset>`);
-    body.querySelector('.mg-form-grid').insertAdjacentHTML('beforeend',area('Site Visit Notes',f['Site Visit Notes'])+area('Remote Visit Notes',f['Remote Visit Notes']));
-    if(active){body.querySelector('[name="System Type"]').disabled=true;body.querySelector('[name="System Type"]').title='Locked to the signed contract.';}
-    const updateStrata=()=>{const torrens=[...body.querySelectorAll('[name="Building Type"]:checked')].some(el=>el.value==='Torrens Title'),strata=body.querySelector('[name="Strata Managed"]');strata.disabled=torrens;if(torrens)strata.value='Not applicable';};updateStrata();body.querySelectorAll('[name="Building Type"]').forEach(el=>el.addEventListener('change',updateStrata));
+    body.innerHTML=fields(['System Type','Connection Type','Building Type','Strata Managed','Phase Type','Roof Type','Height','Site Visit','Remote Site Visit','Site Visit Notes','Remote Visit Notes']);
   }else if(page==='grid'){
-    saveForm(`${field('NMI',f.NMI)}<div class="mg-inline-help">Optional at this profile stage. If supplied: at least 9 digits, no repeated-number value. Recognised prefixes prefill the Grid Provider using the Sales CRM rule.</div>${field('Retailer Name',f['Retailer Name'],'text','nsw-electricity-retailers')}<datalist id="nsw-electricity-retailers">${retailerNames.map(name=>`<option value="${esc(name)}"></option>`).join('')}</datalist>${select('Grid Provider',f['Grid Provider'],['','Endeavour','Ausgrid','Essential','Other'])}${['Meter Number','Pole Number','Lot/DP Number'].map(k=>field(k,f[k])).join('')}`);
-    body.querySelector('[name="NMI"]').addEventListener('input',e=>{const v=e.target.value,p=v.startsWith('431')?'Endeavour':v.startsWith('410')?'Ausgrid':/^(400|420)/.test(v)?'Essential':null;if(p)body.querySelector('[name="Grid Provider"]').value=p;});
+    body.innerHTML=fields(['NMI','Retailer Name','Grid Provider','Meter Number','Pole Number','Lot/DP Number']);
+    if(!r.archive)body.insertAdjacentHTML('beforeend',`<a class="sales-button" href="#grid-management/${encodeURIComponent(r.id)}/grid">Open Grid Management →</a>`);
   }else if(page==='documents'){
-    body.innerHTML=`<div class="mg-document-statuses">${labels.map((label,n)=>{const exists=r.documents.some(d=>d.label===label);return `<div class="${exists?'uploaded':''}"><span>${exists?'✓':'○'}</span><strong>${label}</strong><small>${exists?'Uploaded':'Awaiting upload'}</small></div>`;}).join('')}</div><form id="mg-upload"><div class="mg-form-grid">${select('Document Label',labels[0],labels)}<label>Attach File<input type="file" name="file" required accept=".pdf,.png,.jpg,.jpeg,.txt"><small>PDF, PNG, JPG or TXT · Up to 8 MB.</small></label></div><button class="sales-button primary">Upload Document</button></form><div class="mg-document-list">${r.documents.map(d=>`<a href="${endpoint}/documents/${encodeURIComponent(d.id)}" target="_blank" rel="noopener">▤ ${esc(d.label)} · ${esc(d.name)} <small>View File →</small></a>`).join('')}</div><form id="mg-profile-form"><div class="mg-form-grid">${area('Site Instructions / Rep Advice',f['Site Instructions / Rep Advice'])}</div><button class="sales-button primary">Save Instructions</button></form>${!active&&!r.archive?'<section class="mg-signing"><h3>Record the Signed Contract</h3><p>Attach the signed contract before recording it. This review records the sample proposal snapshot and then locks its product and price values.</p><button class="sales-button" id="mg-record-signed">Record Sample Signed Contract</button></section>':''}<div class="mg-error" id="mg-error" role="alert"></div>`;
-    body.querySelector('#mg-upload').addEventListener('submit',async e=>{e.preventDefault();try{const data=new FormData(e.currentTarget),file=data.get('file');if(!file?.size)throw Error('Attach a file first.');if(file.size>8*1024*1024)throw Error('File must be 8 MB or smaller.');const content=await new Promise((resolve,reject)=>{const reader=new FileReader();reader.onload=()=>resolve(reader.result.split(',')[1]);reader.onerror=reject;reader.readAsDataURL(file);});const result=await api(`${endpoint}/documents`,{revision:r.revision,label:data.get('Document Label'),name:file.name,content});if(location.hash===openedRoute)recordPage(panel,result.record,page,completed,'File attached. Uploaded status now reflects the saved file.');}catch(error){body.querySelector('#mg-error').textContent=error.message;}});
-    if(r.archive?.documents?.length){
-      body.querySelector('.mg-document-list').insertAdjacentHTML('beforeend',r.archive.documents.map(file=>`<a href="${esc(file.url)}" target="_blank" rel="noopener noreferrer">${esc(file.filename)} <small>${esc(file.column)} · Open in Monday ↗</small></a>`).join(''));
-    }
-    body.querySelector('#mg-record-signed')?.addEventListener('click',()=>{
-      if(!f['Legal Name']?.trim()){body.querySelector('#mg-error').textContent='Enter Legal Name in Client Details first.';return;}
-      if(window.confirm(`Confirm the attached signed contract shows the legal name: ${f['Legal Name']}`))action({action:'record-signed',legalNameConfirmed:true});
-    });
+    const files=r.documents.map(d=>`<a href="${endpoint}/documents/${encodeURIComponent(d.id)}" target="_blank" rel="noopener noreferrer">${esc(d.name)} <small>${esc(d.label)} · View file →</small></a>`);
+    for(const file of r.archive?.documents??[])files.push(`<a href="${esc(file.url)}" target="_blank" rel="noopener noreferrer">${esc(file.filename)} <small>${esc(file.column)} · Open in Monday ↗</small></a>`);
+    const checklist=r.archive?'':`<div class="mg-document-statuses">${labels.map(label=>{
+      const attached=r.documents.some(document=>document.label===label);
+      return `<div class="${attached?'uploaded':''}"><strong>${esc(label)}</strong><small>${attached?'Uploaded':'Awaiting upload'}</small></div>`;
+    }).join('')}</div>`;
+    body.innerHTML=`${checklist}<div class="mg-document-list">${files.join('')||'<p>No documents recorded.</p>'}</div>${fields(['Site Instructions / Rep Advice'])}`;
+    if(!r.archive)body.insertAdjacentHTML('beforeend',`<a class="sales-button" href="#job-crossover-check/${encodeURIComponent(r.id)}/order">Open Job Crossover →</a>`);
   }else if(page==='products'||page==='price'){
     if(!active)body.innerHTML=`<div class="mg-locked"><span>🔒</span><h3>Signed Contract Required</h3><p>${page==='products'?'Products':'Price'} stays locked until the signed contract is attached and recorded.</p><a href="${recordHref(r,completed,'documents')}" class="sales-button">Open Documents</a></div>`;
     else{
-      const productCards=contract=>contract.products.map(p=>`<section class="mg-product"><h3>${esc(p.group)}</h3><div class="mg-form-grid">${Object.entries(p.fields).map(([k,v])=>readonly(k,v)).join('')}</div></section>`).join('');
-      const priceCards=contract=>`<div class="mg-form-grid">${['Total Price','STC Value','Discount Applied','Deposit','OFP Balance'].map(k=>readonly(k,money(contract.price[k]))).join('')}</div><h3 class="mg-price-title">Extras</h3>${contract.extras.map(e=>`<div class="mg-extra"><span>${esc(e.name)} × ${e.quantity}</span><strong>${money(e.amount)}</strong></div>`).join('')}<div class="mg-balance">${readonly('OFP Balance',money(contract.price['OFP Balance']))}<span>+</span>${readonly('Extra Balance',money(contract.price['Extra Balance']))}<span>=</span>${readonly('Final OFP Balance',money((Math.round(contract.price['OFP Balance']*100)+Math.round(contract.price['Extra Balance']*100))/100))}</div><div class="mg-form-grid">${readonly('OFP Pay Mode',contract.price['OFP Pay Mode'])}${readonly('Payment Notes',contract.price['Payment Notes'])}${contract.finance?Object.entries(contract.finance).map(([k,v])=>readonly(k,v)).join(''):''}</div>`;
-      body.innerHTML=`<div class="mg-signed-note"><strong>Controlled Version ${active.version}</strong><span>Signed original preserved · Direct editing is locked</span></div>${page==='products'?productCards(active):priceCards(active)}${active.version>1?`<details class="mg-original"><summary>View Signed Original · Version 1</summary>${page==='products'?productCards(r.contracts[0]):priceCards(r.contracts[0])}</details>`:''}<a class="sales-button" href="#job-crossover-check/${encodeURIComponent(r.id)}/order">Open Job Crossover for Contract Revisions →</a>`;
+      const productCards=(contract,current=false)=>contract.products.map((p,index)=>`<section class="mg-product"><h3>${esc(p.group)}</h3><div class="mg-form-grid">${Object.entries(p.fields).map(([k,v])=>current?changedField(k,v,'product',index):readonly(k,v)).join('')}</div></section>`).join('');
+      const priceCards=(contract,current=false)=>`<div class="mg-form-grid">${['Total Price','STC Value','Discount Applied','Deposit','OFP Balance'].map(k=>current?changedField(k,contract.price[k],'price',undefined,money):readonly(k,changeValue(contract.price[k],money))).join('')}</div><h3 class="mg-price-title">Extras</h3>${contract.extras.map(e=>`<div class="mg-extra"><span>${esc(e.name)} × ${e.quantity}</span><strong>${money(e.amount)}</strong></div>`).join('')}<div class="mg-balance">${readonly('OFP Balance',money(contract.price['OFP Balance']))}<span>+</span>${readonly('Extra Balance',money(contract.price['Extra Balance']))}<span>=</span>${readonly('Final OFP Balance',money((Math.round(contract.price['OFP Balance']*100)+Math.round(contract.price['Extra Balance']*100))/100))}</div><div class="mg-form-grid">${(current?changedField('OFP Pay Mode',contract.price['OFP Pay Mode'],'price'):readonly('OFP Pay Mode',contract.price['OFP Pay Mode']))}${(current?changedField('Payment Notes',contract.price['Payment Notes'],'price'):readonly('Payment Notes',contract.price['Payment Notes']))}${contract.finance?Object.entries(contract.finance).map(([k,v])=>readonly(k,v)).join(''):''}</div>`;
+      body.innerHTML=`<div class="mg-signed-note"><strong>Controlled Version ${active.version}</strong><span>Signed original preserved · Direct editing is locked</span></div>${page==='products'?productCards(active,true):priceCards(active,true)}${active.version>1?`<details class="mg-original"><summary>View Signed Original · Version 1</summary>${page==='products'?productCards(r.contracts[0]):priceCards(r.contracts[0])}</details>`:''}<a class="sales-button" href="#job-crossover-check/${encodeURIComponent(r.id)}/order">Open Job Crossover for Contract Revisions →</a>`;
     }
   }else if(page==='outcome')body.innerHTML=`<div class="mg-form-grid">${['Rep Name','Outcome','Status','Status Update Date','Signed Contract Status','Sale Submission Path'].map(k=>readonly(k,k.includes('Date')?date(f[k]):f[k])).join('')}</div><h3 class="mg-price-title">Submission History</h3>${r.submissionHistory.map(h=>`<article class="preview-event"><time>${date(h.at)} · ${esc(h.person)}</time><p>${esc(h.path)}</p></article>`).join('')||'<p>No sale submission recorded.</p>'}<div class="mg-inline-help">The Sale Submission checklist and final checks belong in Sale Submission. This client record shows the confirmed outcome and history.</div>`;
   if(page==='outcome'&&r.archive){
@@ -459,6 +490,5 @@ function recordPage(panel,r,page,completed,notice=''){
       <dl class="mg-form-grid"><div class="mg-readonly"><dt>Source Group</dt><dd>${esc(r.archive.sourceGroup)}</dd></div>
       ${r.archive.sourceFields.map(({label,value})=>`<div class="mg-readonly"><dt>${esc(label)}</dt><dd>${esc(sourceValue(value))}</dd></div>`).join('')}</dl></details>`);
   }
-  async function action(payload){try{const result=await api(endpoint,{...payload,revision:r.revision});if(location.hash===openedRoute)recordPage(panel,result.record,page,completed,'Saved to the shared review record. Activity history updated.');}catch(error){if(location.hash===openedRoute)(body.querySelector('#mg-error')||panel.querySelector('.mg-message')).textContent=error.message;}}
-  body.querySelector('#mg-profile-form')?.addEventListener('submit',e=>{e.preventDefault();const data=new FormData(e.currentTarget),fields={};for(const[k,v]of data)fields[k]=v;for(const k of ['Building Type','Remote Site Visit'])if(page==='project')fields[k]=data.getAll(k);if(page==='project'&&!data.has('Strata Managed'))fields['Strata Managed']='Not applicable';action({action:'save-profile',page:pages[i],fields});});
+
 }

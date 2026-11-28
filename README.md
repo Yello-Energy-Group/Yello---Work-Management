@@ -71,7 +71,7 @@ The optional environment variables below point to authorised local JSON exports.
 | `WORK_CRM_PAYMENT_EXAMPLES_PATH` | Read-only payment examples |
 | `WORK_CRM_REVIEW_DATA_DIR` | Local working records and attachments, defaulting to `output/client-review/` |
 
-Client, crossover and payment histories record local workflow actions. The central Activity Logs page currently shows local Grid & Meter activity. See [AGENTS.md](AGENTS.md) for current workflow rules and production gaps.
+Central Activity Logs shows locally recorded client, Grid & Meter, crossover and payment activity for Management. Production audit storage and retention are pending. See [AGENTS.md](AGENTS.md) for current workflow rules and production gaps.
 
 ## Checks
 

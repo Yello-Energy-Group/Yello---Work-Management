@@ -147,9 +147,18 @@ function database(){return new Promise((resolve,reject)=>{const request=indexedD
 async function putFile(id,file){const db=await database();try{await new Promise((resolve,reject)=>{const transaction=db.transaction('files','readwrite');transaction.objectStore('files').put(file,id);transaction.oncomplete=resolve;transaction.onerror=()=>reject(Error('Could not save the attachment.'));});}finally{db.close();}}
 async function getFile(id){const db=await database();try{return await new Promise((resolve,reject)=>{const request=db.transaction('files').objectStore('files').get(id);request.onsuccess=()=>resolve(request.result);request.onerror=()=>reject(Error('Could not read the attachment.'));});}finally{db.close();}}
 export {getFile as readGridAttachmentBlob};
-export function mountGridActivity(panel){
+export async function mountGridActivity(panel,id){
   startPanel(panel);
-  document.querySelector('#page-description').textContent='Central activity history for Grid and Meter work in this review workspace.';
-  const events=records.flatMap(r=>r.events.map(e=>({...e,id:r.id,client:r.fields['Client Name'],sale:r.fields['Sale ID']}))).sort((a,b)=>Date.parse(b.at)-Date.parse(a.at));
-  panel.innerHTML=`<div class="grid-list-heading"><h2>Grid & Meter Activity</h2><span>${events.length} sample events</span></div><div class="grid-demo">Local review history only. Production audit permissions and server recording are not connected.</div><div class="grid-central-history">${events.map(e=>`<article><time>${formatDate(e.at)} · ${esc(e.person)}</time><a href="#grid-management/${e.id}/grid">${esc(e.client)} · ${esc(e.sale)}</a><p>${esc(e.action)}</p></article>`).join('')}</div>`;
+  document.querySelector('#page-description').textContent='Client and job activity in the local review workspace.';
+  panel.innerHTML='<p class="mg-loading" role="status">Loading activity history…</p>';
+  const pending=panel.firstElementChild;
+  try{
+    const response=await fetch(id?`/api/activity/${encodeURIComponent(decodeURIComponent(id))}`:'/api/activity');
+    const {events,client,error}=await response.json();
+    if(!response.ok)throw Error(error);
+    if(!pending.isConnected)return;
+    panel.innerHTML=`<div class="grid-list-heading"><h2>${client?`Activity for ${esc(client)}`:'CRM Activity'}</h2><span>${events.length} entries</span></div>
+      ${id?'<a class="sales-button" href="#activity-logs">View all activity</a>':''}
+      <div class="grid-central-history">${events.map(e=>`<article><time>${formatDate(e.at)} · ${esc(e.person)} · ${esc(e.source)}</time><a href="${esc(e.href)}">${esc([e.client,e.sale].filter(Boolean).join(' · '))}</a><p>${esc(e.action)}</p></article>`).join('')||'<p>No activity recorded.</p>'}</div>`;
+  }catch(error){if(pending.isConnected)panel.innerHTML=`<p class="mg-error" role="alert">${esc(error.message)}</p>`;}
 }

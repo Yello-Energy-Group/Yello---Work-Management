@@ -19,9 +19,13 @@ try{
   const uploaded=await request('/api/clients/preview-01/documents',{revision:record.revision,label:'Meter Pic',name:'meter.txt',content:Buffer.from('Sample meter evidence').toString('base64')});assert.equal(uploaded.status,200);record=uploaded.value.record;assert.equal(record.documents[0].label,'Meter Pic');
   const fileResponse=await fetch(base+`/api/clients/preview-01/documents/${record.documents[0].id}`);assert.equal(await fileResponse.text(),'Sample meter evidence');
   const note=await request('/api/clients/preview-01',{revision:record.revision,action:'add-note',note:'Shared API test note'});assert.equal(note.status,200);
+  const history=await request('/api/activity/preview-01');assert.equal(history.status,200);
+  assert.ok(history.value.events.some(e=>e.action==='Shared API test note'&&e.href==='#sales-management/preview-01/client'));
+  assert.ok((await request('/api/activity')).value.events.some(e=>e.source==='Grid & Meter'));
   const repView=await request('/api/rep-clients/preview-01');assert.equal(repView.value.record.events.at(-1).action,'Shared API test note');
   assert.equal((await request('/api/rep-clients/preview-02')).status,404);
   const signed=(await request('/api/clients/preview-13')).value.record;
+  assert.equal((await request('/api/clients/preview-13',{revision:signed.revision,action:'decide-change'})).status,400);
   const direct=await request('/api/clients/preview-13',{revision:signed.revision,action:'save-profile',page:'Price',fields:{'Total Price':'1'}});assert.equal(direct.status,400);
   assert.deepEqual((await request('/api/clients/preview-13')).value.record.contracts,signed.contracts);
   const cross=await fetch(base+'/api/clients/preview-01',{method:'POST',headers:{'Content-Type':'application/json',Origin:'https://unrelated.example'},body:'{}'});assert.equal(cross.status,403);
@@ -123,6 +127,7 @@ try{
     const repList=await(await fetch(repBase+'/api/clients')).json();assert.ok(repList.records.length<25);assert.ok(repList.records.every(r=>r.fields['Rep Name']==='Jack'));
     assert.equal((await fetch(repBase+'/api/job-management')).status,403);
     assert.equal((await fetch(repBase+'/api/payments')).status,403);
+    assert.equal((await fetch(repBase+'/api/activity')).status,403);
     let repRecord=await(await fetch(repBase+'/api/clients/preview-13')).json();repRecord=repRecord.record;assert.ok(!repRecord.documents.some(d=>d.id===internalId));assert.equal(repRecord.reviewCorrections[0].id,correctionId);
     assert.equal((await fetch(repBase+'/api/clients/preview-13/documents/'+internalId)).status,404);
     const repPost=async(path,body)=>{const response=await fetch(repBase+path,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({revision:repRecord.revision,...body})});return {status:response.status,value:await response.json()};};

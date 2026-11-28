@@ -6,7 +6,7 @@ import {reviewSignature} from '../public/order-review-policy.js';
 import {submitted} from '../public/crossover-policy.js';
 import { sampleOrders } from '../public/sample-orders.js';
 import {connectionTypes,newOrderStatus,orderStatus,orderStatuses} from '../public/sales-management-policy.js';
-export const PAGES=['Client Details','Project Details','Grid Details','Documents','Products','Price','Outcome','Activity Log'];
+export const PAGES=['Client Details','Project Details','Grid Details','Documents','Products','Price','Outcome'];
 export const DOCUMENT_LABELS=['Electricity Bill','Meter Pic','Site Legend','PV Design','Battery Location','Build Plan','Interval Data','Signed Contract','Grid + Meter File','Single Line Diagram (SLD)','Voltage Rise Calculation (VRC)','Identification','Strata Approval','Landlord Approval','Other'];
 export const FIELDS={
   'Client Details':['Site Type','Preferred Name','Legal Name','Legal Name Verified','Company Name','Business Name','Industry','Position','ABN','Contact 1','Contact 2','Email 1','Email 2','Location','Suburb','Postcode','Bill Amount'],
@@ -107,30 +107,8 @@ export function updateClient(record,body,context){
     draft.orderStatus??=newOrderStatus;
     draft.reviewRequired=true;
     event(draft,context,'Sales Submission','Sample signed contract recorded; original product and price snapshot locked.');
-  }else if(action==='request-change'){
-    if(context.role!=='management')throw Error('Management permission is required.');
-    if(!draft.contracts.length)throw Error('Signed contract must be recorded first.');
-    if(!['product','price'].includes(body.target))throw Error('Choose Product or Price for the change.');
-    if(!body.reason?.trim()||!body.value?.trim())throw Error('Proposed value and reason are required.');
-    const active=draft.contracts.at(-1);const target=body.target==='price'?active.price:active.products[body.index]?.fields;
-    if(!target||!Object.hasOwn(target,body.field))throw Error('Choose a valid signed field.');
-    if(body.target==='price'&&typeof target[body.field]==='number'&&(!Number.isFinite(Number(body.value))||Number(body.value)<0))throw Error('Price amounts must be zero or greater.');
-    if(body.target!=='price'&&body.field.startsWith('No Of')&&(!Number.isInteger(Number(body.value))||Number(body.value)<=0))throw Error('Product quantities must be positive whole numbers.');
-    draft.changes.push({id:randomUUID(),baseVersion:active.version,target:body.target,index:body.index,field:body.field,old:target[body.field],value:typeof target[body.field]==='number'?Number(body.value):body.value.trim(),reason:body.reason.trim(),requestedBy:context.actor,requestedAt:new Date().toISOString(),status:'Pending'});
-    event(draft,context,'Approvals',`Change requested for ${body.field}. Original signed value preserved.`);
-  }else if(action==='decide-change'){
-    if(context.role!=='management')throw Error('Management permission is required.');
-    const change=draft.changes.find(c=>c.id===body.changeId);if(!change||change.status!=='Pending')throw Error('No pending change found.');
-    if(change.target==='review')throw Error('Use the document review revision workflow with replacement signed evidence.');
-    if(!['Approved','Rejected'].includes(body.decision))throw Error('Choose Approve or Reject.');
-    if(body.decision==='Approved'){
-      const current=draft.contracts.at(-1);if(current.version!==change.baseVersion)throw Error('The signed record has a newer version. Submit a fresh request.');
-      const next=structuredClone(current);next.version++;next.approvalId=change.id;next.effectiveAt=new Date().toISOString();
-      if(change.target==='price')next.price[change.field]=change.value;else next.products[change.index].fields[change.field]=change.value;
-      draft.contracts.push(next);
-    }
-    Object.assign(change,{status:body.decision,decidedBy:context.actor,decidedAt:new Date().toISOString()});
-    event(draft,context,'Approvals',`${body.decision}: ${change.field}. ${body.decision==='Approved'?'New controlled version created.':'Signed values unchanged.'}`);
+  }else if(action==='request-change'||action==='decide-change'){
+    throw Error('Use Job Crossover document review for contract revisions.');
   }else throw Error('Unsupported action.');
   reconcileRelease(draft,context,event);
   return draft;

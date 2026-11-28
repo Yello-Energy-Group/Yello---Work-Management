@@ -105,7 +105,7 @@ export function updateOrderReview(r,b,ctx,event){
     r.contracts.push(next);for(const edit of batch)Object.assign(edit,{status:'Approved',decidedAt:at,decidedBy:ctx.actor,signedDocumentId:source.id,acceptanceReference:b.acceptanceReference});
     event(r,ctx,'Approvals',`Revision approved as order V${next.version}; replacement signed contract and acceptance recorded. Recheck the new version.`);
   }else if(b.action==='review-withdraw-change'){
-    const change=r.changes.find(c=>c.id===b.changeId&&c.target==='review'&&c.status==='Pending');const reason=text(b.reason||'');
+    const change=r.changes.find(c=>c.id===b.changeId&&['review','product','price'].includes(c.target)&&c.status==='Pending');const reason=text(b.reason||'');
     if(!change||!reason)throw Error('Choose a pending proposal and explain why it is withdrawn.');
     Object.assign(change,{status:'Rejected',decidedAt:at,decidedBy:ctx.actor,withdrawalReason:reason});event(r,ctx,'Approvals',`Revision proposal withdrawn: ${change.field}. ${reason}`);
   }else if(b.action==='review-share-change'){

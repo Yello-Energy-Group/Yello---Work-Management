@@ -99,7 +99,7 @@ function render() {
   if(section.id==='payment-management') mountPayments(panel,tab.id,location.hash.split('/')[2]);
   if(section.id==='sales-management'||section===completedSales) mountManagement(panel,location.hash.slice(1));
   if(section.id==='grid-management') mountGrid(panel,location.hash.slice(1));
-  if(section.id==='activity-logs') mountGridActivity(panel);
+  if(section.id==='activity-logs') mountGridActivity(panel,location.hash.split('/')[1]);
 }
 
 if (typeof document !== 'undefined') {

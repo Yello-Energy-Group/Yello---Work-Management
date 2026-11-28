@@ -2,7 +2,7 @@
 
 ## Current direction — 20 November 2026
 
-The local preview uses separate In Progress and Completed Orders registers with the same fields. Completed Orders groups by Sales Date year and shows its own Completion Date. The detail pages follow the requested connection choices, NSW retailer search and standalone Activity Log. [Sales Management field mapping](SALES-FIELD-MAPPING.md) covers both Monday sources and the remaining live handover and migration work. The instructions below describe the original review build.
+The local preview uses separate In Progress and Completed Sales registers with the same fields. Completed Sales groups by Sales Date year and shows its own Completion Date. Client history is available in central Activity Logs. View signed products and prices in the client record and amend signed contracts in Job Crossover document review. [Sales Management field mapping](SALES-FIELD-MAPPING.md) covers both Monday sources and the remaining live handover and migration work. The instructions below describe the original review build.
 
 Requested after Grid Management on 9 November 2026. This supersedes the earlier Sales register-only layout where it conflicts.
 

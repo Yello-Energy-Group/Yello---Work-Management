@@ -97,6 +97,28 @@ export async function handleClients(request,response,url){
   try{
     if(!['management','rep'].includes(context.role)){json(response,403,{error:'No authorised review role configured.'});return true;}
     if(request.headers.origin&&request.headers.origin!==`http://${request.headers.host}`){json(response,403,{error:'Cross-origin requests are not allowed.'});return true;}
+    const activityRoute=url.pathname.match(/^\/api\/activity(?:\/([\w-]+))?$/);
+    if(activityRoute){
+      if(context.role!=='management'){json(response,403,{error:'Management permission is required.'});return true;}
+      if(request.method!=='GET'){json(response,405,{error:'Activity history is read-only.'});return true;}
+      const id=activityRoute[1];
+      const selected=records.filter(r=>!id||r.id===id);
+      if(!id||/^\d+$/.test(id)){
+        const [snapshot,edits]=await Promise.all([readCompletedProjects(),readProjectEdits()]);
+        for(const item of snapshot?.items??[]){
+          if(id?item.id===id:edits[item.id]?.events?.length)selected.push(mapProjectRecord(snapshot,item,edits[item.id]));
+        }
+      }
+      const events=selected.flatMap(r=>{
+        const key=encodeURIComponent(r.id),client=r.fields['Preferred Name'],sale=r.fields['Sale ID'];
+        const href=r.archive?`#completed-sales/project/${key}/client`:`#sales-management/${key}/client`;
+        return [
+          ...r.events.map(e=>({...e,client,sale,href})),
+          ...(r.gridReview?.events??[]).map(e=>({...e,client,sale,source:'Grid & Meter',href:`#grid-management/${key}/grid`}))
+        ];
+      }).sort((a,b)=>Date.parse(b.at)-Date.parse(a.at));
+      json(response,200,{events,client:id?selected[0]?.fields['Preferred Name']:undefined});return true;
+    }
     const payRoute=url.pathname.match(/^\/api\/payments(?:\/([\w-]+)(\/documents(?:\/([0-9a-f-]{36}))?|\/invoice-email)?)?$/);
     if(payRoute){
       if(context.role!=='management'){json(response,403,{error:'Management permission is required.'});return true;}

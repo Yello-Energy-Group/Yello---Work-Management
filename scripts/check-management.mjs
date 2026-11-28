@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import {createClients,updateClient,project,finalBalance,validateFields} from './client-model.mjs';
-import {monthlyRepSales,orderStatus,salesMonth,salesYear} from '../public/sales-management-policy.js';
+import {orderStatus,repSalesForPeriod,salesMonth,salesPeriod,salesYear,signedSaleMeasures} from '../public/sales-management-policy.js';
 const manager={role:'management',actor:'Test Manager',rep:'Jack'},rep={role:'rep',actor:'Test Rep',rep:'Jack'};
 const all=createClients(),unsigned=all[0],signed=all.find(r=>r.contracts.length&&r.fields['Rep Name']==='Jack');
 assert.equal(unsigned.leadGenerated,true);assert.equal(project(all.find(r=>r.fields['Rep Name']!=='Jack'),rep),null);
@@ -14,16 +14,10 @@ assert.throws(()=>updateClient(withFile,{revision:1,action:'record-signed'},mana
 assert.equal(updateClient(withFile,{revision:1,action:'record-signed',legalNameConfirmed:true},manager).fields['Legal Name Verified'],'Yes');
 assert.throws(()=>updateClient(signed,{revision:signed.revision,action:'save-profile',page:'Client Details',fields:{'Total Price':'1'}},manager),/not allowed/);
 assert.throws(()=>updateClient(signed,{revision:signed.revision,action:'save-profile',page:'Project Details',fields:{'System Type':'EV Only'}},manager),/cannot be edited/);
-const original=JSON.stringify(signed.contracts[0]);
-const requested=updateClient(signed,{revision:signed.revision,action:'request-change',target:'product',index:0,field:Object.keys(signed.contracts[0].products[0].fields)[0],value:'Approved sample replacement',reason:'Test approved variation'},manager);
-assert.equal(requested.contracts.length,1);assert.equal(JSON.stringify(requested.contracts[0]),original);
-assert.throws(()=>updateClient(requested,{revision:requested.revision,action:'decide-change',changeId:requested.changes[0].id,decision:'Approved'},rep),/Management/);
-const approved=updateClient(requested,{revision:requested.revision,action:'decide-change',changeId:requested.changes[0].id,decision:'Approved'},manager);
-assert.equal(approved.contracts.length,2);assert.equal(JSON.stringify(approved.contracts[0]),original);assert.equal(approved.changes[0].decidedBy,'Test Manager');
-assert.equal(project(approved,rep).contracts.at(-1).version,2);
-assert.throws(()=>updateClient(approved,{revision:1,action:'add-note',note:'Stale update'},manager),/changed/);
-const noted=updateClient(approved,{revision:approved.revision,action:'add-note',note:'Confirmed management update'},manager);
-assert.deepEqual(noted.events.slice(0,-1),approved.events);assert.equal(project(noted,rep).events.at(-1).action,'Confirmed management update');
+for(const action of ['request-change','decide-change'])assert.throws(()=>updateClient(signed,{revision:signed.revision,action},manager),/Job Crossover/);
+const noted=updateClient(signed,{revision:signed.revision,action:'add-note',note:'Confirmed management update'},manager);
+assert.throws(()=>updateClient(noted,{revision:signed.revision,action:'add-note',note:'Stale update'},manager),/changed/);
+assert.deepEqual(noted.events.slice(0,-1),signed.events);assert.equal(project(noted,rep).events.at(-1).action,'Confirmed management update');
 assert.throws(()=>updateClient(noted,{revision:noted.revision,action:'edit-event'},manager),/Unsupported/);
 assert.equal(finalBalance({'OFP Balance':0.1,'Extra Balance':0.2}),0.3);
 const fields=structuredClone(unsigned.fields);fields.NMI='';assert.doesNotThrow(()=>validateFields(fields));fields.NMI='43123456789';validateFields(fields);assert.equal(fields['Grid Provider'],'Endeavour');
@@ -56,13 +50,25 @@ assert.equal(salesYear({fields:{'Sales Date':'2025-02-30'}}),'');
 assert.equal(salesMonth({fields:{'Sales Date':'2026-10-31T13:00:00Z'}}),'2026-11');
 const approvedNovember=structuredClone(signed);
 approvedNovember.fields['Sales Date']='2026-11-02';
+approvedNovember.contracts.at(-1).systemType='PV + Battery';
+approvedNovember.contracts.at(-1).products=[
+  {group:'Panels',fields:{'System Size':'6.6 kW','No Of Panels':15}},
+  {group:'Battery',fields:{'Battery Size':'16 kWh','No Of Battery':2}}
+];
+approvedNovember.contracts.at(-1).price['Total Price']=150.42;
 approvedNovember.contracts.at(-1).price['OFP Balance']=99.23;
 approvedNovember.contracts.at(-1).price['STC Value']=12.30;
 const draftNovember=structuredClone(unsigned);
 draftNovember.fields['Sales Date']='2026-11-02';
 const pastOctober=structuredClone(approvedNovember);
 pastOctober.fields['Sales Date']='2026-10-28';
-assert.deepEqual(monthlyRepSales([approvedNovember,draftNovember,pastOctober],new Date('2026-10-31T13:00:00Z')).totals,{count:1,ofp:9923,stc:1230});
+const defaultNovember=salesPeriod({},new Date('2026-10-31T13:00:00Z'));
+assert.deepEqual(repSalesForPeriod([approvedNovember,draftNovember,pastOctober],defaultNovember).totals,{pv:6600,battery:16000,value:15042,ofp:9923,stc:1230,missing:[]});
+const range=salesPeriod({from:'2026-10-28',to:'2026-11-02',year:'2025',month:'01'});
+assert.deepEqual(repSalesForPeriod([approvedNovember,pastOctober],range).totals,{pv:13200,battery:32000,value:30084,ofp:19846,stc:2460,missing:[]});
+const wrongUnit=structuredClone(approvedNovember);
+wrongUnit.contracts.at(-1).products[1].fields['Battery Size']='16 kW';
+assert.deepEqual(signedSaleMeasures(wrongUnit).missing,['battery']);
 const saveProject={revision:unsigned.revision,action:'save-profile',page:'Project Details'};
 assert.equal(updateClient(unsigned,{...saveProject,fields:{Height:'Double'}},manager).fields['Connection Type'],'Existing Connect');
 assert.equal(updateClient(unsigned,{...saveProject,fields:{'Connection Type':'Additional Connect'}},manager).fields['Connection Type'],'Additional Connect');

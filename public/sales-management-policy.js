@@ -29,30 +29,74 @@ export function salesYear(record) {
   return Number.isFinite(date.getTime()) ? String(crmYear(date)) : '';
 }
 
-const monthFormat=new Intl.DateTimeFormat('en-AU',{timeZone:CRM_TIME_ZONE,month:'2-digit'});
-export function salesMonth(record) {
-  const year=salesYear(record);
-  if(!year)return '';
+const dateFormat=new Intl.DateTimeFormat('en-AU',{timeZone:CRM_TIME_ZONE,year:'numeric',month:'2-digit',day:'2-digit'});
+function sydneyDay(date) {
+  const {year,month,day}=Object.fromEntries(dateFormat.formatToParts(date).map(({type,value})=>[type,value]));
+  return `${year}-${month}-${day}`;
+}
+export function salesDay(record) {
+  if(!salesYear(record))return '';
   const value=record.fields['Sales Date'];
-  return `${year}-${value.length===10?value.slice(5,7):monthFormat.format(new Date(value))}`;
+  return value.length===10?value:sydneyDay(new Date(value));
+}
+export const salesMonth=record=>salesDay(record).slice(0,7);
+
+export function salesPeriod({from='',to='',year='',month=''}={},now=new Date()) {
+  if(from||to)return {from,to};
+  if(year==='unrecorded')return {unrecorded:true};
+  const period=month?`${year||crmYear(now)}-${month}`:year||sydneyDay(now).slice(0,7);
+  return {period};
 }
 
-export function monthlyRepSales(records,now=new Date()) {
-  const period=`${crmYear(now)}-${monthFormat.format(now)}`;
+const metricKeys=['pv','battery','value','ofp','stc'];
+const measures=()=>({pv:0,battery:0,value:0,ofp:0,stc:0,missing:[]});
+const sumMeasure=(row,key,value)=>{
+  if(value==null){if(!row.missing.includes(key))row.missing.push(key);}
+  else row[key]+=value;
+};
+function capacity(value,unit) {
+  if(typeof value!=='string')return null;
+  const match=value.trim().match(/^(\d+(?:\.\d+)?)\s*(kw|kwh)$/i);
+  return match?.[2].toLowerCase()===unit?Math.round(Number(match[1])*1000):null;
+}
+
+export function signedSaleMeasures(record) {
+  const order=record.contracts.at(-1);
+  if(!order)return {pv:0,battery:0,value:0,ofp:0,stc:0,missing:[...metricKeys]};
+  const values=measures();
+  for(const [key,group,field,unit,system] of [
+    ['pv','Panels','System Size','kw','PV'],
+    ['battery','Battery','Battery Size','kwh','Battery']
+  ]){
+    const products=order.products?.filter(p=>p.group===group)??[];
+    if(!products.length&&(order.systemType||record.fields['System Type']||'').includes(system))sumMeasure(values,key,null);
+    for(const product of products)sumMeasure(values,key,capacity(product.fields?.[field],unit));
+  }
+  for(const [key,field] of [['value','Total Price'],['ofp','OFP Balance'],['stc','STC Value']]){
+    const value=order.price?.[field];
+    sumMeasure(values,key,Number.isFinite(value)?Math.round(value*100):null);
+  }
+  return values;
+}
+
+export function repSalesForPeriod(records,selection) {
   const byRep=new Map();
+  const totals=measures();
   for(const record of records){
     if(record.archive)continue;
     const rep=record.fields['Rep Name']?.trim()||'Unassigned';
-    const counts=approvedSale(record)&&salesMonth(record)===period;
+    const day=salesDay(record);
+    const counts=approvedSale(record)&&!selection.unrecorded&&day&&
+      (selection.period?day.startsWith(selection.period):(!selection.from||day>=selection.from)&&(!selection.to||day<=selection.to));
     if(rep==='Unassigned'&&!counts)continue;
-    if(!byRep.has(rep))byRep.set(rep,{rep,count:0,ofp:0,stc:0});
+    if(!byRep.has(rep))byRep.set(rep,{rep,...measures()});
     if(!counts)continue;
-    const row=byRep.get(rep),price=record.contracts.at(-1)?.price;
-    row.count++;
-    if(Number.isFinite(price?.['OFP Balance']))row.ofp+=Math.round(price['OFP Balance']*100);
-    if(Number.isFinite(price?.['STC Value']))row.stc+=Math.round(price['STC Value']*100);
+    const values=signedSaleMeasures(record),row=byRep.get(rep);
+    for(const key of metricKeys){
+      sumMeasure(row,key,values[key]);sumMeasure(totals,key,values[key]);
+      if(values.missing.includes(key)){sumMeasure(row,key,null);sumMeasure(totals,key,null);}
+    }
   }
   const rows=[...byRep.values()].sort((a,b)=>a.rep.localeCompare(b.rep));
-  const totals=rows.reduce((total,row)=>({count:total.count+row.count,ofp:total.ofp+row.ofp,stc:total.stc+row.stc}),{count:0,ofp:0,stc:0});
   return {rows,totals};
 }

@@ -436,7 +436,14 @@ function submissionContent(record,page,snapshot,endpoint) {
     const names=submissionFields.project.filter(key=>!['Remote Site Visit','Remote Visit Notes'].includes(key)||supplied(snapshot.project['Remote Site Visit']));
     return submissionGrid(submissionRows(snapshot.project,names));
   }
-  if(page==='grid')return submissionGrid(submissionRows(snapshot.grid,submissionFields.grid));
+  if(page==='grid'){
+    const grid=snapshot.grid??{};
+    const rows=submissionFields.grid.map(label=>{
+      if(label==='NMI'&&!supplied(grid.NMI))return '<div class="mg-readonly"><dt>NMI</dt><dd>Not given</dd></div>';
+      return submissionRows(grid,[label]);
+    });
+    return submissionGrid(rows.join(''));
+  }
   if(page==='documents'){
     const list=snapshot.documents.map(file=>{
       const accessible=record.documents.some(document=>document.id===file.id);

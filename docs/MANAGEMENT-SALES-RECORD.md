@@ -12,7 +12,7 @@ Record page order: Client Details; Project Details; Grid Details; Documents; Pro
 
 - Client Details: Site Type, Preferred Name, Legal Name, contacts/emails, Location, Suburb, Postcode, optional Bill Amount; commercial Company Name, Business Name, Industry, Position, ABN. Filing/search uses Preferred Name. Contract uses verified Legal Name.
 - Project Details: System Type, Connection Type, Building Type (multiple residential choices), Strata Managed (not applicable for Torrens Title), Phase Type, Roof Type, Height, Site Visit, Remote Site Visit.
-- Grid Details: NMI (optional here, validate when present, recognise prefixes), Retailer Name, Grid Provider, Meter Number, Pole Number, Lot/DP Number.
+- Grid Details: NMI (always visible in the read-only view, showing the submitted identifier or "Not given" when missing), Retailer Name, Grid Provider, Meter Number, Pole Number, Lot/DP Number.
 - Documents: Electricity Bill, Meter Pic, Site Legend, PV Design, Battery Location, Build Plan, Interval Data, other approved labels including SLD and VRC. A file must actually exist for Uploaded. Include Site Instructions / Rep Advice.
 - Products: signed products only, in order Panels, Battery, Inverter 1, Inverter 2, Racking, Cabinet Storage/EV Charger if sold. Signed snapshot is immutable under catalogue edits. Show product-change approval links.
 - Price: signed Total Price, STC Value, Discount Applied, Deposit, OFP Balance; Extras, Extra Balance, Final OFP Balance = OFP Balance + Extra Balance. Signed OFP Pay Mode and Payment Notes, finance details if selected.

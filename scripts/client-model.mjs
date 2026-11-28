@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import {updateCrossover,reconcileRelease} from './crossover-model.mjs';
-import {updateOrderReview} from './order-review-model.mjs';
+import {updateOrderReview,validSourceDate} from './order-review-model.mjs';
 import {updateCorrection,correctionProjection,repDocuments} from './review-corrections.mjs';
 import {reviewSignature} from '../public/order-review-policy.js';
 import {submitted} from '../public/crossover-policy.js';
@@ -88,11 +88,13 @@ export function updateClient(record,body,context){
     if(!orderStatuses.includes(body.status))throw Error('Choose a valid order status.');
     const previous=orderStatus(record);
     if(body.status===previous)return record;
+    const completing=body.status==='Order Completed';
+    if(completing&&!validSourceDate(body.completionDate))throw Error('Enter a valid Completion Date on or before today.');
     const at=new Date().toISOString();
     draft.orderStatus=body.status;
-    if(body.status==='Order Completed')draft.completedAt=at;
+    if(completing)draft.completedAt=body.completionDate;
     else delete draft.completedAt;
-    event(draft,context,'Management',`Order status changed from ${previous} to ${body.status}.`,at);
+    event(draft,context,'Management',`Order status changed from ${previous} to ${body.status}.${completing?` Completion Date: ${body.completionDate}.`:''}`,at);
   }else if(action==='add-note'){
     if(!body.note?.trim())throw Error('Enter a note.');
     event(draft,context,'Management',body.note.trim().slice(0,4000));

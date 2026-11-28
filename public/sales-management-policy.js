@@ -3,6 +3,7 @@ import {CRM_TIME_ZONE,crmYear} from './crm-standards.js';
 export const newOrderStatus = 'New Order';
 export const orderStatuses = [newOrderStatus, 'In Progress', 'Order Completed'];
 export const connectionTypes = ['New Connect', 'Additional Connect', 'Remove Connect'];
+export const salesSystemTypes = ['PV Only','Battery Only','Cabinet Only','EV Only','PV + Battery','PV + EV','Battery + EV','Cabinet + PV','Cabinet + EV','PV + Battery + EV','Cabinet + PV + EV'];
 
 function approvedSale(record) {
   return record.fields['Sale Submission Path']==='Approved Submission'||
@@ -85,6 +86,7 @@ const normalized=value=>String(value??'').trim().toLowerCase();
 export function salesDashboardTotals(records,selection) {
   const totals={orders:0,pv:0,battery:0,ofp:0,batteryOnly:0,pvBattery:0,commercial:0,residential:0,backup:0,missing:[],mixed:0,unknownMode:0};
   const payments=Object.fromEntries(['bank','cash','finance'].map(mode=>[mode,{value:0,orders:0,missing:[]}]));
+  const ordersByMetric=Object.fromEntries(['orders','pv','battery','ofp','batteryOnly','pvBattery','commercial','residential','backup',...Object.keys(payments)].map(key=>[key,[]]));
   for(const record of records){
     if(record.archive||!approvedSale(record))continue;
     const day=salesDay(record);
@@ -95,9 +97,11 @@ export function salesDashboardTotals(records,selection) {
       (selection.months?.length&&!selection.months.includes(day.slice(5,7))))continue;
 
     totals.orders++;
+    ordersByMetric.orders.push(record);
     const order=record.contracts.at(-1),values=signedSaleMeasures(record);
     for(const key of ['pv','battery','ofp']){
       sumMeasure(totals,key,values[key]);
+      if(values[key]!==0)ordersByMetric[key].push(record);
       if(values.missing.includes(key))sumMeasure(totals,key,null);
     }
 
@@ -105,23 +109,29 @@ export function salesDashboardTotals(records,selection) {
     if(Object.hasOwn(payments,mode)){
       const payment=payments[mode];
       payment.orders++;
+      ordersByMetric[mode].push(record);
       sumMeasure(payment,'value',values.missing.includes('value')?null:values.value);
     }else if(mode==='bank + cash')totals.mixed++;
     else totals.unknownMode++;
 
     const system=normalized(order?.systemType||record.fields['System Type']);
     const site=normalized(order?.client?.['Site Type']||record.fields['Site Type']);
-    if(system==='battery only')totals.batteryOnly++;
-    if(system==='pv + battery'||system==='pv + battery + ev')totals.pvBattery++;
+    const hasExtras=Array.isArray(order?.extras);
+    const hasBackup=hasExtras&&order.extras.some(extra=>Number(extra.quantity)>0&&
+      (backupExtraIds.has(extra.id)||backupExtraNames.has(normalized(extra.name?.split('·')[0]))));
+    for(const [key,match] of [
+      ['batteryOnly',system==='battery only'],['pvBattery',system==='pv + battery'||system==='pv + battery + ev'],
+      ['commercial',site==='commercial'],['residential',site==='residential'],['backup',hasBackup]
+    ]){
+      if(!match)continue;
+      totals[key]++;
+      ordersByMetric[key].push(record);
+    }
     if(!system){sumMeasure(totals,'batteryOnly',null);sumMeasure(totals,'pvBattery',null);}
-    if(site==='commercial')totals.commercial++;
-    if(site==='residential')totals.residential++;
     if(site!=='commercial'&&site!=='residential'){
       sumMeasure(totals,'commercial',null);sumMeasure(totals,'residential',null);
     }
-    if(!Array.isArray(order?.extras))sumMeasure(totals,'backup',null);
-    else if(order.extras.some(extra=>Number(extra.quantity)>0&&
-      (backupExtraIds.has(extra.id)||backupExtraNames.has(normalized(extra.name?.split('·')[0])))))totals.backup++;
+    if(!hasExtras)sumMeasure(totals,'backup',null);
   }
-  return {totals,payments};
+  return {totals,payments,ordersByMetric};
 }

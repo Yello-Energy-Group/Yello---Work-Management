@@ -1,9 +1,15 @@
 import {mountCrossover as mountJobCrossover,mountJobInbox} from './crossover.js';
-import { mountGrid,mountGridActivity } from './grid.js';
+import { mountGrid } from './grid.js';
 import { mountManagement } from './management.js';
 import {mountFullCompletion,mountPayments} from './payments.js';
+import {mountActivityLogs,mountJobWorkspace} from './job-workspace.js';
 
 const completedSales={id:'completed-sales',title:'Completed Sales',icon:'completion',description:'Search historical installations and completed orders.'};
+const jobWorkspace={id:'job-management',title:'Job Management',icon:'activity',description:'Follow work progress, team conversations, instructions and client communications.'};
+export const workflowGroups=[
+  {id:'admin-management',title:'Admin Management',icon:'approvals',description:'Prepare and release jobs for Project Management.',children:['grid-management','job-crossover-check']},
+  {id:'project-management',title:'Project Management',icon:'inventory',description:'Plan, book and complete installations.',children:['install-management','project-completion']}
+];
 
 export const sections = [
   { id: 'sales-management', title: 'Sales Management', short: 'Sales', icon: 'sales', description: 'Your starting point for sales approved by the Sales Manager and AI.', label: 'APPROVED SALES', headline: 'Ready for the Next Step.', detail: 'Sales arrive here after approval. Your team can then move them through the work management journey.', area: 'Approved Sales', empty: 'No Approved Sales Yet', emptyDetail: 'Approved sales will appear here when the Sales CRM handover is connected.', noteTitle: 'Sales Already Approved', note: 'Sales checking and approval stay with the Sales Manager and AI. There is no second sales approval in this workspace.' },
@@ -12,9 +18,9 @@ export const sections = [
     { id: 'apply-net-meter', title: 'Apply Net Meter', label: 'NET METER APPLICATION', headline: 'Organise the Net Meter.', detail: 'Keep the net meter application alongside the job’s grid information.', area: 'Net Meter Applications', empty: 'No Net Meter Applications Yet', emptyDetail: 'Job-linked net meter applications will appear here.', noteTitle: 'Net Meter Workspace', note: 'The required application details and process will be agreed before this section is connected.' }
   ] },
   { id: 'job-crossover-check', title: 'Job Crossover Check', short: 'Crossover', icon: 'offload', description: 'Confirm Grid, STC and Inventory readiness before releasing a job to Projects.', label: 'CHECK, APPROVE & RELEASE', headline: 'Three Checks. One Handover.', detail: 'Grid approval, Admin’s STC completion and Inventory readiness must all be checked and approved before allocation or installation booking.', area: 'Jobs Awaiting Crossover Check', empty: 'No Jobs Connected Yet', emptyDetail: 'Job-linked completion evidence and approvals will appear here when the source workflows are connected.', noteTitle: 'Release to Projects', note: 'Only an approved crossover releases a job for allocation. Projects then aligns the job with electricians, technicians and the roofing team before organising installation.' },
-  { id: 'job-management', title: 'Job Management', short: 'Booking', icon: 'calendar', description: 'Allocate approved jobs to electricians, technicians and roofing teams, then organise installation bookings.', tabs: [
-    { id: 'book-jobs-with-client', title: 'Book Jobs with Client', label: 'CLIENT BOOKING', headline: 'Find the Right Date.', detail: 'A dedicated place to organise the installation booking with the client.', area: 'Client Bookings', empty: 'No Client Bookings Yet', emptyDetail: 'Only jobs released by Job Crossover Check can be allocated or booked with the client.', noteTitle: 'Client Booking Workspace', note: 'Booking details and client confirmation steps will be agreed before scheduling is connected.' },
-    { id: 'book-job-with-teams', title: 'Book Job with Electricians and Roofing Team', label: 'INSTALLATION TEAM BOOKING', headline: 'Bring the Team Together.', detail: 'Align the approved job with electricians, technicians and the roofing team.', area: 'Electrician & Roofing Team Bookings', empty: 'No Team Bookings Yet', emptyDetail: 'Electrician and roofing team bookings will be organised together in this tab.', noteTitle: 'One Team Booking Workspace', note: 'Crossover approval is required before team allocation or booking. Team availability and assignment details will be agreed with Projects.' }
+  { id: 'install-management', title: 'Install Management', short: 'Install', icon: 'calendar', description: 'Schedule a crew, then confirm the appointment with the client.', tabs: [
+    { id: 'job-scheduling', title: 'Job Scheduling' },
+    { id: 'job-booking', title: 'Job Booking' }
   ] },
   { id: 'project-completion', title: 'Project Completion', short: 'Completion', icon: 'completion', description: 'Track partial completion and full completion separately.', tabs: [
     { id: 'partial-completion', title: 'Partial Completion', label: 'PARTIAL COMPLETION', headline: 'Keep the Remaining Work Clear.', detail: 'A dedicated workspace for jobs that are partially complete.', area: 'Partially Completed Projects', empty: 'No Partially Completed Projects', emptyDetail: 'Partial completion details will appear here once the completion process is defined.', noteTitle: 'Partial Completion Workspace', note: 'The evidence and remaining-work requirements for partial completion are still to be agreed.' },
@@ -52,7 +58,9 @@ function icon(name, className = '') { return `<svg class="icon ${className}" vie
 function routeFromHash() {
   let [sectionId, tabId] = location.hash.slice(1).split('/');
   if (['stc-management','inventory-management','offload-job'].includes(sectionId)) { location.replace('#job-crossover-check'); sectionId='job-crossover-check'; }
-  const section = [...centralSections, ...sections, completedSales].find(item => item.id === sectionId) || sections[0];
+  const legacyInstall={'book-jobs-with-client':'job-booking','book-job-with-teams':'job-scheduling'};
+  if(sectionId==='job-management'&&Object.hasOwn(legacyInstall,tabId)){sectionId='install-management';tabId=legacyInstall[tabId];}
+  const section = [...centralSections,...sections,...workflowGroups,completedSales,jobWorkspace].find(item => item.id === sectionId) || sections[0];
   const tab = section.tabs?.find(item => item.id === tabId) || section.tabs?.[section.id==='payment-management'?1:0];
   return { section, tab };
 }
@@ -71,7 +79,14 @@ function render() {
   document.title = `${section.title} | Work Management`;
   const navItem = (item, number) => `<a href="#${item.id}" class="nav-item${item === section ? ' active' : ''}"${item === section ? ' aria-current="page"' : ''}>${icon(item.icon)}<span>${item.title}</span>${number ? `<small>${number}</small>` : ''}</a>`;
   const approvalsItem = `<span class="nav-item" role="link" aria-disabled="true">${icon('approvals')}<span>Approvals</span></span>`;
-  document.querySelector('#workspace-navigation').innerHTML = `<span class="nav-group-label">CENTRAL</span>${centralSections.map(item => navItem(item, '')).join('')}${approvalsItem}<span class="nav-group-label">JOB WORKFLOW</span>${sections.map((item, i) => navItem(item, String(i + 1).padStart(2, '0'))+(i===0?navItem(completedSales,''):'')).join('')}`;
+  const groupNav=group=>{
+    const childItems=group.children.map(id=>sections.find(item=>item.id===id));
+    const expanded=group===section||childItems.includes(section);
+    return navItem(group,'')+(expanded?`<div class="job-sidebar-children">${childItems.map(item=>
+      navItem(item,'')+(item.id==='install-management'?`<div class="job-sidebar-children">${item.tabs.map(entry=>
+      `<a class="nav-item${item===section&&entry===tab?' active':''}" href="#${item.id}/${entry.id}">${icon('calendar')}<span>${entry.title}</span></a>`).join('')}</div>`:'')).join('')}</div>`:'');
+  };
+  document.querySelector('#workspace-navigation').innerHTML = `<span class="nav-group-label">CENTRAL</span>${centralSections.map(item => navItem(item, '')).join('')}${approvalsItem}<span class="nav-group-label">JOB WORKFLOW</span>${navItem(sections[0],'01')}${navItem(completedSales,'')}${workflowGroups.map(groupNav).join('')}${navItem(jobWorkspace,'')}${sections.slice(-2).map((item,i)=>navItem(item,String(i+6).padStart(2,'0'))).join('')}`;
   document.querySelector('#page-eyebrow').textContent = section===completedSales?'WORK MANAGEMENT':isCentral?'CENTRAL / WORK MANAGEMENT':`${number} / WORK MANAGEMENT`;
   document.querySelector('#page-title').textContent = section.title;
   document.querySelector('#page-description').textContent = section.description;
@@ -85,7 +100,7 @@ function render() {
   tabList.innerHTML = (section.tabs || []).map(item => `<button id="tab-${item.id}" class="module-tab" type="button" role="tab" aria-selected="${item === tab}" aria-controls="module-panel" tabindex="${item === tab ? '0' : '-1'}" data-route="${section.id}/${item.id}">${item.title}</button>`).join('');
   const panel = document.querySelector('#module-panel');
   if (tab) { panel.setAttribute('role', 'tabpanel'); panel.setAttribute('aria-labelledby', `tab-${tab.id}`); } else { panel.removeAttribute('role'); panel.removeAttribute('aria-labelledby'); }
-  panel.innerHTML = `<div class="module-banner"><div><span class="banner-label">${content.label}</span><h2>${content.headline}</h2><p>${content.detail}</p></div><div class="banner-icon">${icon(section.icon)}</div></div><div class="section-title"><h2>${content.area}</h2><span class="not-connected">Awaiting Setup</span></div><div class="empty-state"><div class="empty-icon">${icon(section.icon)}</div><h3>${content.empty}</h3><p>${content.emptyDetail}</p></div><aside class="context-note"><span class="note-mark" aria-hidden="true">i</span><div><h3>${content.noteTitle}</h3><p>${content.note}</p></div></aside>`;
+  panel.innerHTML = content.headline?`<div class="module-banner"><div><span class="banner-label">${content.label}</span><h2>${content.headline}</h2><p>${content.detail}</p></div><div class="banner-icon">${icon(section.icon)}</div></div><div class="section-title"><h2>${content.area}</h2><span class="not-connected">Awaiting Setup</span></div><div class="empty-state"><div class="empty-icon">${icon(section.icon)}</div><h3>${content.empty}</h3><p>${content.emptyDetail}</p></div><aside class="context-note"><span class="note-mark" aria-hidden="true">i</span><div><h3>${content.noteTitle}</h3><p>${content.note}</p></div></aside>`:'';
   const next = isCentral ? null : sections[index + 1];
   const nextLink = document.querySelector('#next-section');
   nextLink.hidden = !next;
@@ -96,12 +111,15 @@ function render() {
   delete panel.dataset.gridMount;
   delete panel.dataset.crossoverMount;
   if(section.id==='job-crossover-check') mountJobCrossover(panel,location.hash.slice(1));
-  if(section.id==='job-management') mountJobInbox(panel,tab.id==='book-jobs-with-client');
+  if(section.children)panel.innerHTML=`<div class="job-register">${section.children.map(id=>sections.find(item=>item.id===id)).map(item=>
+    `<a href="#${item.id}">${icon(item.icon)}<strong>${item.title}</strong><span>${item.description}</span></a>`).join('')}</div>`;
+  if(section.id==='install-management') mountJobInbox(panel,tab.id==='job-booking');
+  if(section===jobWorkspace) mountJobWorkspace(panel,location.hash.split('/')[1]);
   if(section.id==='project-completion'&&tab.id==='full-completion') mountFullCompletion(panel);
   if(section.id==='payment-management') mountPayments(panel,tab.id,location.hash.split('/')[2]);
   if(section.id==='sales-management'||section===completedSales) mountManagement(panel,location.hash.slice(1));
   if(section.id==='grid-management') mountGrid(panel,location.hash.slice(1));
-  if(section.id==='activity-logs') mountGridActivity(panel,location.hash.split('/')[1]);
+  if(section.id==='activity-logs') mountActivityLogs(panel,location.hash.split('/').slice(1));
 }
 
 if (typeof document !== 'undefined') {

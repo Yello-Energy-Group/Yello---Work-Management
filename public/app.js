@@ -79,17 +79,23 @@ function render() {
   const number = isCentral ? '↗' : String(index + 1).padStart(2, '0');
   const content = tab || section;
   document.title = `${section.title} | Work Management`;
-  const navItem = (item, number, active=item===section) => `<a href="#${item.id}" class="nav-item${active ? ' active' : ''}"${active ? ' aria-current="page"' : ''}>${icon(item.icon)}<span>${item.title}</span>${number ? `<small>${number}</small>` : ''}</a>`;
+  const navItem = (item, number, active=item===section, expanded) => `<a href="#${item.id}" class="nav-item${active ? ' active' : ''}"${active ? ' aria-current="page"' : ''}${expanded===undefined?'':` aria-expanded="${expanded}" aria-controls="sidebar-${item.id}" data-sidebar-menu`}>${icon(item.icon)}<span>${item.title}</span>${number ? `<small>${number}</small>` : ''}</a>`;
+  const submenu=(item,expanded,links)=>`<div id="sidebar-${item.id}" class="job-sidebar-children"${expanded?'':' hidden'}>${links}</div>`;
   const approvalsItem = `<span class="nav-item" role="link" aria-disabled="true">${icon('approvals')}<span>Approvals</span></span>`;
   const groupNav=group=>{
     const childItems=group.children.map(id=>sections.find(item=>item.id===id));
     const expanded=group===section||childItems.includes(section);
-    return navItem(group,'')+(expanded?`<div class="job-sidebar-children">${childItems.map(item=>
-      navItem(item,'')+(item.id==='install-management'?`<div class="job-sidebar-children">${item.tabs.map(entry=>
-      `<a class="nav-item${item===section&&entry===tab?' active':''}" href="#${item.id}/${entry.id}">${icon('calendar')}<span>${entry.title}</span></a>`).join('')}</div>`:'')).join('')}</div>`:'');
+    const children=childItems.map(item=>{
+      if(item.id!=='install-management')return navItem(item,'');
+      const installExpanded=item===section;
+      return navItem(item,'',installExpanded,installExpanded)+submenu(item,installExpanded,item.tabs.map(entry=>
+        `<a class="nav-item${installExpanded&&entry===tab?' active':''}" href="#${item.id}/${entry.id}">${icon('calendar')}<span>${entry.title}</span></a>`).join(''));
+    }).join('');
+    return navItem(group,'',group===section,expanded)+submenu(group,expanded,children);
   };
-  const salesNav=navItem(sections[0],'01',false)+([sections[0],completedSales].includes(section)?
-    `<div class="job-sidebar-children">${navItem(salesOrdersNav,'',section===sections[0])}${navItem(completedOrdersNav,'',section===completedSales)}</div>`:'');
+  const salesExpanded=[sections[0],completedSales].includes(section);
+  const salesNav=navItem(sections[0],'01',false,salesExpanded)+submenu(sections[0],salesExpanded,
+    navItem(salesOrdersNav,'',section===sections[0])+navItem(completedOrdersNav,'',section===completedSales));
   document.querySelector('#workspace-navigation').innerHTML = `<span class="nav-group-label">CENTRAL</span>${centralSections.map(item => navItem(item, '')).join('')}${approvalsItem}<span class="nav-group-label">JOB WORKFLOW</span>${salesNav}${workflowGroups.map(groupNav).join('')}${navItem(jobWorkspace,'')}${navItem(sections.at(-1),'06')}`;
   document.querySelector('#page-eyebrow').textContent = section===completedSales?'WORK MANAGEMENT':isCentral?'CENTRAL / WORK MANAGEMENT':`${number} / WORK MANAGEMENT`;
   document.querySelector('#page-title').textContent = section.title;
@@ -129,6 +135,17 @@ function render() {
 if (typeof document !== 'undefined') {
   render();
   window.addEventListener('hashchange', render);
+  document.querySelector('#workspace-navigation').addEventListener('click',event=>{
+    const link=event.target.closest('[data-sidebar-menu]');
+    if(!link||event.button!==0||event.ctrlKey||event.metaKey||event.shiftKey||event.altKey)return;
+    const list=document.getElementById(link.getAttribute('aria-controls'));
+    const alreadyOnGroup=link.dataset.opened==='true'||!list.hidden;
+    if(!alreadyOnGroup&&location.hash!==link.hash)return;
+    event.preventDefault();
+    list.hidden=!list.hidden;
+    link.dataset.opened='true';
+    link.setAttribute('aria-expanded',String(!list.hidden));
+  });
   document.querySelector('.skip-link').addEventListener('click', event => {
     event.preventDefault();
     document.querySelector('#main').focus();

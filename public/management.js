@@ -326,7 +326,7 @@ function register(panel,records,completed,state){
       const f=r.fields,status=registerStatus(r),clientHref=recordHref(r,completed),sold=signedSaleMeasures(r);
       const statusCell=context.role==='management'&&!r.archive
         ?`<select class="mg-order-status" data-order-id="${esc(r.id)}" aria-label="Order status for ${esc(f['Preferred Name'])}" ${pending.has(r.id)?'disabled':''}>${statuses.includes(status)?'':'<option value="" selected disabled>—</option>'}${statuses.map(option=>`<option value="${option}" ${option===status?'selected':''}>${orderStatusLabel(option)}</option>`).join('')}</select>`
-        :`<span class="grid-badge">${esc(completed?stateLabel(r):orderStatusLabel(status))}</span>`;
+        :`<span class="mg-register-value">${esc(completed?stateLabel(r):orderStatusLabel(status))}</span>`;
       const values=[
         date(f['Sales Date'],'—'),date(r.completedAt,'—'),repName(r),systemType(r),f['Site Type'],
         sold.missing.includes('pv')?'—':capacityText(sold.pv,'kW'),

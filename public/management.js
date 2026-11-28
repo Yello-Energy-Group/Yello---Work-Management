@@ -92,6 +92,7 @@ const repName=r=>r.fields['Rep Name']?.trim()||'';
 const currentReps=['Jack','Vick','Nathan','Phillip','Jay','Frank','Sam','Reginald'];
 const systemType=r=>r.contracts.at(-1)?.systemType||r.fields['System Type']||'';
 const months=Array.from({length:12},(_,i)=>[String(i+1).padStart(2,'0'),new Intl.DateTimeFormat('en-AU',{month:'long',timeZone:'UTC'}).format(new Date(Date.UTC(2026,i,1)))]);
+const allMonths='all';
 const filterDropdowns=[
   ['year','Year','All Years'],['month','Month','All Months'],
   ['rep','Rep Name','All Reps'],['system','System Type','All System Types']
@@ -110,8 +111,9 @@ function salesMetricText(source,key,format=countText){
 function renderSalesDashboard(dashboard,records,filters,selection,year,activeMetric){
   const {totals,payments,ordersByMetric}=salesDashboardTotals(records.filter(salesSearchFilter(filters)),selection);
   const {period}=selection;
+  const selectedMonths=selection.months?.length?months.filter(([value])=>selection.months.includes(value)).map(([,name])=>name).join(', '):'All Months';
   const label=period?salesMonthLabel.format(new Date(`${period}-01T00:00:00Z`)):
-    `${months.filter(([value])=>filters.month.includes(value)).map(([,name])=>name).join(', ')} · ${year}`;
+    `${selectedMonths} · ${year}`;
   const paymentCards=[['bank','Total Bank Sales'],['cash','Total Cash Sales'],['finance','Total Finance Sales Value']].map(([mode,title])=>{
     const payment=payments[mode];
     return [mode,title,salesMetricText(payment,'value',currencyText),`${countText(payment.orders)} ${payment.orders===1?'order':'orders'}`];
@@ -244,7 +246,7 @@ function register(panel,records,completed,state){
     records.filter(record=>orderYear(record)===currentYear);
   const updateDashboard=()=>{
     if(!dashboard)return;
-    selection=salesPeriod(state.month.length?{year:[currentYear],month:state.month}:{});
+    selection=salesPeriod(state.month.length?{year:[currentYear],month:state.month.includes(allMonths)?[]:state.month}:{});
     ordersByMetric=renderSalesDashboard(dashboard,viewRecords(),state,selection,currentYear,activeMetric);
     salesCount.querySelector('strong').textContent=countText(ordersByMetric.orders.length);
     salesCount.setAttribute('aria-pressed',String(activeMetric==='orders'));
@@ -269,7 +271,7 @@ function register(panel,records,completed,state){
     setOptions('year',[...asOptions(years),['unrecorded','Year Not Recorded']],selected);
   };
   if(completed)setYears();
-  setOptions('month',months,state.month);
+  setOptions('month',completed?months:[[allMonths,'All Months'],...months],state.month);
   setOptions('rep',asOptions(currentReps),state.rep);
   setOptions('system',asOptions(salesSystemTypes),state.system);
   const closeDropdowns=event=>dropdowns.forEach(dropdown=>{
@@ -277,7 +279,12 @@ function register(panel,records,completed,state){
   });
   document.addEventListener('click',closeDropdowns);
   tools.addEventListener('change',event=>{
-    const dropdown=event.target.closest('details[data-filter]');
+    const input=event.target,dropdown=input.closest('details[data-filter]');
+    if(!completed&&input.name==='month'&&input.checked){
+      for(const checked of dropdown.querySelectorAll('input:checked')){
+        if(checked!==input&&(input.value===allMonths||checked.value===allMonths))checked.checked=false;
+      }
+    }
     if(dropdown)updateSummary(dropdown);
   });
   tools.addEventListener('keydown',event=>{
@@ -304,7 +311,7 @@ function register(panel,records,completed,state){
       const dateMatches=state.from||state.to
         ?day&&(!state.from||day>=state.from)&&(!state.to||day<=state.to)
         :(!state.year.length||state.year.includes(orderYear(r)||'unrecorded'))&&
-          (!state.month.length||state.month.includes(salesMonth(r).slice(5)));
+          (!state.month.length||state.month.includes(allMonths)||state.month.includes(salesMonth(r).slice(5)));
       return dateMatches&&(!selection?.period||day.startsWith(selection.period))&&searchMatches(r);
     });
     const pages=Math.max(1,Math.ceil(filtered.length/20));state.page=Math.min(state.page,pages);

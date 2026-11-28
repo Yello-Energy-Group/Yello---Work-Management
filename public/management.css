@@ -2,9 +2,11 @@
 @media(max-width:900px){.mg-record-nav{grid-template-columns:repeat(2,minmax(0,1fr))}.mg-balance{grid-template-columns:1fr}.mg-balance>span{text-align:center}.mg-signed-note{flex-direction:column}.mg-register-heading{align-items:start}.mg-register-heading>div:last-child{font-size:28px}}
 @media(max-width:600px){.mg-register-heading{padding:24px 18px;flex-direction:column}.mg-register-heading>div:last-child{text-align:left;font-size:24px}.mg-register-tools{align-items:stretch;flex-direction:column}.mg-register-tools>label:first-child{min-width:0}.mg-form-grid,.mg-commercial,.mg-document-statuses{grid-template-columns:1fr}.mg-pagination{align-items:start;flex-direction:column}.mg-pagination>div{width:100%;justify-content:space-between}.mg-table th:first-child{width:280px}.mg-contacts{gap:2px}.mg-client-cell{gap:6px}.mg-contacts button{width:20px;height:22px}.mg-record-nav a{font-size:11px;padding:8px}.mg-page-heading h2{font-size:22px}.mg-document-list a{flex-direction:column}}
 .mg-status-filters a[aria-current=page]{background:var(--teal);border-color:var(--teal);color:#fff}
-.mg-status-filters .mg-sales-count{gap:10px}
-.mg-sales-count strong{padding:2px 7px;border-radius:999px;background:var(--soft);color:var(--petrol);font-variant-numeric:tabular-nums}
-.mg-status-filters .mg-sales-count[aria-pressed="true"]{background:var(--petrol);border-color:var(--petrol);color:#fff}
+.mg-sales-register-nav{align-items:center;padding:10px 12px;border:1px solid var(--line);border-radius:10px;background:#eeebf2}
+.mg-sales-register-nav .sales-button{display:inline-flex;align-items:center;gap:8px;min-height:42px;padding:8px 14px;border:1px solid var(--line);border-radius:8px;background:var(--surface);color:var(--plum);font-size:13px;font-weight:650}
+.mg-sales-register-nav a[aria-current="page"],.mg-sales-register-nav .mg-sales-count[aria-pressed="true"]{background:var(--plum);border-color:var(--plum);color:#fff}
+.mg-sales-register-nav .sales-button:hover{border-color:var(--plum)}
+.mg-sales-count strong{padding:2px 7px;border-radius:999px;background:#eeebf2;color:var(--plum);font-variant-numeric:tabular-nums}
 .mg-table th:nth-child(2){width:170px}
 .mg-table th:nth-child(3),.mg-table th:nth-child(4){width:170px}
 .mg-table th:nth-child(5){width:115px}
@@ -21,7 +23,10 @@
 .mg-sales-register .mg-client-cell{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px}
 .mg-sales-register .mg-client-cell>a{text-decoration:underline;text-underline-offset:2px}
 .mg-sales-register .mg-contacts{display:grid;grid-template-columns:repeat(5,22px) 78px;align-items:center}
-.mg-client-id{display:block;position:relative;max-width:100px;overflow:hidden;text-overflow:ellipsis;padding:1px 5px;height:22px;line-height:18px;border:1px solid #c5dddd;border-radius:5px;background:#eaf5f5;color:var(--teal-dark);font-size:10px;font-weight:650}
+.mg-client-id,.mg-register-value{padding:1px 5px;line-height:18px;border:1px solid #c5dddd;border-radius:5px;background:#eaf5f5;color:var(--teal-dark);font-size:10px;font-weight:650}
+.mg-client-id{display:block;position:relative;max-width:100px;overflow:hidden;text-overflow:ellipsis;height:22px}
+.mg-register-value{display:inline-block;max-width:100%;min-width:22px;text-align:center;overflow-wrap:anywhere}
+#mg-sales-results{isolation:isolate}
 .mg-visually-hidden{position:absolute;width:1px;height:1px;padding:0;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
 .mg-sales-dashboard{border:1px solid var(--line);border-radius:10px;margin-bottom:20px;overflow:hidden}
 .mg-sales-dashboard header{display:flex;justify-content:space-between;align-items:center;gap:10px;padding:12px 16px;background:#eef6f6;color:var(--petrol)}

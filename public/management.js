@@ -487,13 +487,17 @@ function recordPage(panel,r,page,completed,requestedVersion) {
     <div class="mg-submission-layout"><nav class="mg-record-nav mg-submission-nav" aria-label="Management record pages">
       ${pages.map((name,index)=>`<a href="${versionHref(slugs[index],current?.key)}" ${slugs[index]===page?'aria-current="page"':''}><span>${String(index+1).padStart(2,'0')}</span>${name}</a>`).join('')}
     </nav>
-    <section class="mg-record-section mg-submission-content"><div class="mg-page-heading"><h2>${pages[slugs.indexOf(page)]}</h2></div>
-      ${current?`<div class="mg-submission-version">${esc(current.label)}</div>`:'<p>No sale submission recorded.</p>'}
+    <section class="mg-record-section mg-submission-content" aria-labelledby="mg-submission-title">
+      <header class="mg-submission-heading"><h2 id="mg-submission-title">${pages[slugs.indexOf(page)]}</h2>
+        <p class="mg-submission-version">${current?esc(current.label):'No sale submission recorded.'}</p>
+      </header>
+      <div class="mg-submission-body">
       <div id="mg-page-body">${recordBody||(snapshot?'<p>No information supplied for this section.</p>':'')}</div>
       ${showHistory?`<details class="mg-original mg-submission-history" ${page==='outcome'?'open':''}><summary>Submission History</summary>
         ${summary?`<ul>${summary}</ul>`:'<p>No sale submission recorded.</p>'}
         ${historyLink}</details>`:''}
       ${r.archive&&['outcome','documents'].includes(page)?originalProject(r,endpoint):''}
+      </div>
     </section></div>`;
   if(snapshot)bindContacts(panel,[{...r,fields:f}]);
 }

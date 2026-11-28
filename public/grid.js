@@ -46,7 +46,7 @@ export async function mountGrid(panel,route){
   const token=crypto.randomUUID();panel.dataset.gridMount=token;
   const [,id,section]=route.split('/');
   startPanel(panel);
-  if(!id||id==='monday')return mountMondayGrid(panel,section,token);
+  if(!id||id==='monday'||id==='completed')return mountMondayGrid(panel,section,token,id==='completed');
   try{const response=await fetch('/api/clients'),data=await response.json();if(!response.ok)throw Error(data.error);if(panel.dataset.gridMount!==token)return;records=data.records.map(gridView).filter(Boolean);}catch(error){if(panel.dataset.gridMount===token)panel.innerHTML=`<p class="mg-error">${esc(error.message)}</p>`;return;}
   const record=records.find(r=>r.id===id);
   if(record)detail(panel,record,tabs.some(t=>t[0]===section)?section:'grid');else register(panel);

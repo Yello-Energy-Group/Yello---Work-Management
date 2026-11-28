@@ -5,7 +5,8 @@ const route='#grid-management';
 const monday='https://yelloenergy.monday.com';
 const workspaceHref=`${route}/workspace`;
 const esc=value=>String(value??'').replace(/[&<>"']/g,char=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[char]));
-const filters={query:'',status:'',group:'',page:1};
+const emptyFilters=()=>({query:'',status:'',group:'',month:'',page:1});
+const registerFilters=[emptyFilters(),emptyFilters()];
 const pageSize=20;
 
 function plain(value){
@@ -32,21 +33,33 @@ function links(value){
 
 function external(url,label){return `<a href="${esc(url)}" target="_blank" rel="noopener noreferrer">${esc(label)} ↗</a>`;}
 
-function navigation(){
-  return `<nav class="mg-status-filters grid-year-nav" aria-label="Grid registers"><a class="sales-button" href="${route}" aria-current="page">Current Year</a></nav>`;
+const monthFormat=new Intl.DateTimeFormat('en-CA',{timeZone:'Australia/Sydney',year:'numeric',month:'2-digit'});
+function appliedMonth(item){
+  const value=String(plain(item.column_values.date4));
+  if(/^\d{4}-\d{2}-\d{2}T.*(?:Z|[+-]\d{2}:\d{2})$/.test(value)){
+    const date=new Date(value);
+    return Number.isFinite(date.getTime())?monthFormat.format(date):'';
+  }
+  return /^\d{4}-\d{2}-\d{2}(?:$|[ T])/.test(value)?value.slice(0,7):'';
 }
-
-export async function mountMondayGrid(panel,id,token){
+function navigation(completed=false,items){
+  const now=new Date(),period=monthFormat.format(now),year=period.slice(0,4);
+  const months=items?.map(appliedMonth)??[];
+  const monthName=new Intl.DateTimeFormat('en-AU',{month:'long',timeZone:'Australia/Sydney'}).format(now);
+  return `<nav class="mg-status-filters grid-year-nav" aria-label="Grid registers"><a class="sales-button" href="${route}" ${completed?'':'aria-current="page"'}>Current Year</a><a class="sales-button" href="${route}/completed" ${completed?'aria-current="page"':''}>Completed Orders</a>
+    ${items?`<div class="grid-app-totals" title="Totals by Grid Applied Date"><span>Grid applications · ${monthName}<strong>${months.filter(m=>m===period).length}</strong></span><span>Grid applications · ${year}<strong>${months.filter(m=>m.slice(0,4)===year).length}</strong></span></div>`:''}</nav>`;
+}
+export async function mountMondayGrid(panel,id,token,completed=false){
   panel.innerHTML='<p class="mg-loading" role="status">Loading Grid &amp; Net Approvals…</p>';
   try{
     const response=await fetch('/api/grid-approvals');
     const snapshot=await response.json();
     if(!response.ok)throw Error(snapshot.error);
     if(panel.dataset.gridMount!==token)return;
-    if(!id){showRegister(panel,snapshot);return;}
+    if(!id){showRegister(panel,snapshot,completed);return;}
     const item=snapshot.items.find(row=>row.id===id);
     if(!item)throw Error('Grid approval record not found.');
-    showRecord(panel,snapshot.board,item);
+    showRecord(panel,snapshot.board,item,completed);
   }catch(error){
     if(panel.dataset.gridMount===token)panel.innerHTML=`${navigation()}<p class="mg-error" role="alert">${esc(error.message||'Could not load Grid & Net Approvals.')}</p>`;
   }
@@ -61,9 +74,10 @@ function contactIcons(item,columns){
   return `<span class="grid-register-icons">${icon('Phone','☎',phone&&'tel:'+encodeURIComponent(phone))}${icon('Email','✉',email&&'mailto:'+encodeURIComponent(email))}${icon('Address','⌖',address&&'https://www.google.com/maps/search/?api=1&query='+encodeURIComponent(address))}</span>`;
 }
 
-function showRegister(panel,{board,items}){
+function showRegister(panel,{board,items},completed){
   const year=new Intl.DateTimeFormat('en-AU',{timeZone:'Australia/Sydney',year:'numeric'}).format(new Date());
-  const current=items.filter(item=>String(plain(item.column_values.status_1_mkmcbsks))===year);
+  const filters=registerFilters[Number(completed)];
+  const current=completed?items.filter(item=>item.group?.title==='Completed'||gridStage(item)==='Meter Approved'||item.column_values.status==='Completed'):items.filter(item=>String(plain(item.column_values.status_1_mkmcbsks))===year);
   const first=['name','status','dropdown_mkzdf6rq','text_mm99a7ws','approvalType','installDate'];
   const excluded=new Set([...first,'email4','status_1_mkmcbsks','connect_boards_mkm196vf']);
   const columns=new Map(board.columns.map(c=>[c.id,c]));
@@ -72,19 +86,21 @@ function showRegister(panel,{board,items}){
   const ids=[...first,...board.columns.map(c=>c.id).filter(id=>!excluded.has(id))];
 
   document.querySelector('#page-description').textContent='Grid and net meter applications';
-  panel.innerHTML=`${navigation()}<section class="grid-kpis"><h2>Grid status · ${year}</h2><div class="grid-kpi-layout"><aside><strong>Admin Work</strong><span>Complete Grid Applications</span></aside><div class="grid-stage-cards"></div></div></section>
-    <div class="mg-register-tools monday-grid-filters"><label>Search<input type="search" name="query" placeholder="Client, provider, NMI or approval number" value="${esc(filters.query)}"></label>
+  panel.innerHTML=`${navigation(completed,items)}<section class="grid-kpis"><h2>Grid status · ${completed?'Completed Orders':year}</h2><div class="grid-kpi-layout"><aside><strong>Admin Work</strong><span>Complete Grid Applications</span></aside><div class="grid-stage-cards"></div></div></section>
+    <form class="mg-register-tools monday-grid-filters"><label>Search<input type="search" name="query" placeholder="Client, provider, NMI or approval number" value="${esc(filters.query)}"></label>
+      <label>Month<select name="month" title="Grid Applied Date"><option value="">All Months</option>${Array.from({length:12},(_,i)=>`<option value="${String(i+1).padStart(2,'0')}">${new Intl.DateTimeFormat('en-AU',{month:'long',timeZone:'UTC'}).format(Date.UTC(2000,i,1))}</option>`).join('')}</select></label>
       <label>Group<select name="group"><option value="">All Groups</option>${board.groups.map(g=>`<option value="${esc(g.id)}">${esc(g.title)}</option>`).join('')}</select></label>
-      <button class="sales-button" type="button" id="monday-grid-clear">Clear</button></div>
+      <button class="sales-button primary" type="submit">Submit</button><button class="sales-button" type="button" id="monday-grid-clear">Clear</button></form>
     <p id="monday-grid-result" aria-live="polite"></p>
     <div class="grid-register-scroll" tabindex="0" role="region" aria-label="Grid and net approvals register"><table class="grid-register monday-grid-table current-grid-table"><thead><tr>${ids.map(id=>`<th scope="col">${esc(columns.get(id).title)}</th>`).join('')}</tr></thead><tbody></tbody></table></div>
     <div class="mg-pagination"><span>20 records per page</span><div><button class="sales-button" id="monday-grid-prev">← Previous</button><span id="monday-grid-page"></span><button class="sales-button" id="monday-grid-next">Next →</button></div></div>
     <a class="sales-button" href="${workspaceHref}">Local workflow</a>`;
   const toolbar=panel.querySelector('.monday-grid-filters');
-  toolbar.querySelector('select').value=filters.group;
+  toolbar.elements.group.value=filters.group;
+  toolbar.elements.month.value=filters.month;
   function renderRows(){
     const query=filters.query.trim().toLowerCase();
-    const matches=current.filter(item=>(!filters.group||item.group?.id===filters.group)&&
+    const matches=current.filter(item=>(!filters.month||appliedMonth(item).slice(5)===filters.month)&&(!filters.group||item.group?.id===filters.group)&&
       [item.name,...['dropdown_mkzdf6rq','text_mm99a7ws','text_mkm18srn','email4'].map(id=>plain(item.column_values[id]))].some(v=>String(v).toLowerCase().includes(query)));
     const counts=new Map();
     for(const item of matches)counts.set(gridStage(item),(counts.get(gridStage(item))||0)+1);
@@ -95,7 +111,7 @@ function showRegister(panel,{board,items}){
     filters.page=Math.min(filters.page,pages);
     const start=(filters.page-1)*pageSize;
     panel.querySelector('tbody').innerHTML=rows.slice(start,start+pageSize).map(item=>{
-      const href=`${route}/monday/${encodeURIComponent(item.id)}`;
+      const href=`${route}/${completed?'completed':'monday'}/${encodeURIComponent(item.id)}`;
       return `<tr>${ids.map(id=>{
         const c=columns.get(id);
         if(id==='name')return `<td><div class="grid-register-name"><a href="${href}">${esc(item.name)}</a>${contactIcons(item,board.columns)}</div></td>`;
@@ -114,14 +130,14 @@ function showRegister(panel,{board,items}){
     panel.querySelector('#monday-grid-next').disabled=filters.page===pages;
   }
   panel.querySelector('.grid-kpis').onclick=e=>{const b=e.target.closest('[data-grid-status]');if(b){filters.status=filters.status===b.dataset.gridStatus?'':b.dataset.gridStatus;filters.page=1;renderRows();}};
-  toolbar.oninput=e=>{if(e.target.name){filters[e.target.name]=e.target.value;filters.page=1;renderRows();}};
-  toolbar.querySelector('button').onclick=()=>{Object.assign(filters,{query:'',group:'',status:'',page:1});toolbar.querySelectorAll('input,select').forEach(c=>c.value='');renderRows();};
+  toolbar.onsubmit=e=>{e.preventDefault();Object.assign(filters,Object.fromEntries(new FormData(toolbar)),{page:1});renderRows();};
+  toolbar.querySelector('#monday-grid-clear').onclick=()=>{Object.assign(filters,emptyFilters());toolbar.querySelectorAll('input,select').forEach(c=>c.value='');renderRows();};
   panel.querySelector('#monday-grid-prev').onclick=()=>{filters.page--;renderRows();};
   panel.querySelector('#monday-grid-next').onclick=()=>{filters.page++;renderRows();};
   renderRows();
 }
 
-function showRecord(panel,board,item){
+function showRecord(panel,board,item,completed){
   document.querySelector('#page-description').textContent=board.name;
   const columns=new Map(board.columns.map(column=>[column.id,column]));
   const empty='<span class="monday-grid-empty" aria-label="Not recorded">—</span>';
@@ -157,7 +173,7 @@ function showRecord(panel,board,item){
   const fields=ids=>ids.map(id=>columns.get(id)).filter(Boolean).map(field).join('');
   const section=(title,ids,wide=false)=>`<section class="monday-grid-card${wide?' monday-grid-card-wide':''}"><h3>${title}</h3><dl>${fields(ids)}</dl></section>`;
   panel.innerHTML=`<div class="monday-grid-record">
-    <div class="monday-grid-record-nav"><a class="monday-grid-back" href="${route}">← Grid &amp; Net Approvals</a><a class="sales-button" href="${monday}/boards/${board.id}/pulses/${item.id}" target="_blank" rel="noopener noreferrer">Open in Monday ↗</a></div>
+    <div class="monday-grid-record-nav"><a class="monday-grid-back" href="${completed?route+'/completed':route}">← ${completed?'Completed Orders':'Current Year'}</a><a class="sales-button" href="${monday}/boards/${board.id}/pulses/${item.id}" target="_blank" rel="noopener noreferrer">Open in Monday ↗</a></div>
     <div class="monday-grid-overview">
       <div class="monday-grid-identity"><dl><div><dt>${esc(columns.get('name')?.title||'Client Name')}</dt><dd><h2>${esc(item.name)}</h2></dd></div></dl>${item.group?.title?`<span class="monday-grid-group">${esc(item.group.title)}</span>`:''}</div>
       <dl class="monday-grid-summary">${fields(summary)}</dl>
@@ -185,7 +201,7 @@ function showRecord(panel,board,item){
       const saved=await result.json();
       if(!result.ok)throw Error(saved.error);
       item.workflow=saved;
-      if(form.isConnected){showRecord(panel,board,item);panel.querySelector('.grid-extra-form [role=status]').textContent='Saved';}
+      if(form.isConnected){showRecord(panel,board,item,completed);panel.querySelector('.grid-extra-form [role=status]').textContent='Saved';}
     }catch(error){form.querySelector('[role=status]').textContent=error.message;button.disabled=false;}
   };
 }

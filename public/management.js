@@ -191,9 +191,11 @@ function register(panel,records,completed,state){
   let currentYear=String(crmYear());
   document.querySelector('#page-description').textContent='Find orders and open the client record.';
   panel.innerHTML=`<nav class="mg-status-filters mg-sales-register-nav" aria-label="Sales registers">
-      <a class="sales-button" href="${registerHref}" ${completed?'':'aria-current="page"'}>Sales Orders</a>
-      <a class="sales-button" href="${archiveHref}" ${completed?'aria-current="page"':''}>Completed Sales</a>
       ${completed?'':'<button type="button" class="sales-button mg-sales-count" data-sales-metric="orders" aria-controls="mg-sales-results" aria-describedby="mg-sales-period"><span>Total No. of Sales</span><strong>0</strong></button>'}
+      <div class="mg-sales-register-links">
+        <a class="sales-button" href="${registerHref}" ${completed?'':'aria-current="page"'}>Sales Orders</a>
+        <a class="sales-button" href="${archiveHref}" ${completed?'aria-current="page"':''}>Completed Sales</a>
+      </div>
     </nav>
     ${completed?'':'<section class="mg-sales-dashboard" aria-labelledby="mg-sales-month-heading"></section>'}
     ${completed?`<div class="mg-register-heading"><div><h2>${state.title}</h2></div><div id="mg-total"></div></div>`:''}

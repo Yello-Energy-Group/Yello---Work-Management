@@ -13,13 +13,14 @@ import {readCompletedProjects,readProjectEdits,saveProjectEdit,mapProjectRecord,
 import {readGridApprovals} from './grid-approvals.mjs';
 import {bookInstall,ensurePayment,paymentView,updatePayment,PAYMENT_FILES} from './payment-model.mjs';
 import {readPaymentExamples} from './payment-examples.mjs';
-import {currentSchedule,jobHistory,jobSummary,jobVisible,queueBookingDrafts,updateJobWorkspace} from './job-workspace.mjs';
+import {currentSchedule,jobHistory,jobSummary,jobVisible,queueBookingDrafts,signOffReviewer,updateJobWorkspace} from './job-workspace.mjs';
 const directory=process.env.WORK_CRM_REVIEW_DATA_DIR||fileURLToPath(new URL('../output/client-review/',import.meta.url));
 const statePath=path.join(directory,'clients.json');
 // Local review identity is configured by the server, never by a browser field.
 // Replace this adapter with authenticated Sales CRM identity before production.
 const role=process.env.WORK_CRM_REVIEW_ROLE||'management';
 const context={role,actor:process.env.WORK_CRM_REVIEW_ACTOR||(role==='rep'?'Local Rep Reviewer':'Local Management Reviewer'),rep:process.env.WORK_CRM_REVIEW_REP||'Jack'};
+const jobContext={...context,userId:process.env.WORK_CRM_REVIEW_USER_ID?.trim().toLowerCase()};
 const paymentRole=process.env.WORK_CRM_PAYMENT_REVIEW_AUTHORITY;
 const paymentContext={...context,paymentAuthority:role==='management'&&['accountant','senior-management'].includes(paymentRole)?paymentRole:''};
 const paymentExamples=role==='management'?await readPaymentExamples(process.env.WORK_CRM_PAYMENT_EXAMPLES_PATH):[];
@@ -225,7 +226,7 @@ export async function handleClients(request,response,url){
         if(request.method!=='GET'){json(response,405,{error:'Method not allowed.'});return true;}
         json(response,200,{jobs:records.filter(accessible).map(jobSummary),role:context.role});return true;
       }
-      const detail=r=>({...jobSummary(r),role:context.role,conversation:r.jobConversation??[],instructions:r.jobInstructions??[],timeline:jobHistory(r,context.role)});
+      const detail=r=>({...jobSummary(r),role:context.role,signOffReviewer:signOffReviewer(jobContext),conversation:r.jobConversation??[],instructions:r.jobInstructions??[],timeline:jobHistory(r,context.role)});
       if(request.method==='GET'){
         const record=records.find(r=>r.id===id&&accessible(r));
         if(!record){json(response,404,{error:'Job not found.'});return true;}
@@ -237,7 +238,7 @@ export async function handleClients(request,response,url){
       const task=queue.then(async()=>{
         const record=records.find(r=>r.id===id&&accessible(r));
         if(!record)throw Error('Job not found.');
-        const next=updateJobWorkspace(record,body,context,event);
+        const next=updateJobWorkspace(record,body,jobContext,event);
         await persist(records.map(r=>r.id===id?next:r));
         return detail(next);
       });

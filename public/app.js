@@ -71,7 +71,7 @@ function render() {
   document.title = `${section.title} | Work Management`;
   const navItem = (item, number) => `<a href="#${item.id}" class="nav-item${item === section ? ' active' : ''}"${item === section ? ' aria-current="page"' : ''}>${icon(item.icon)}<span>${item.title}</span>${number ? `<small>${number}</small>` : ''}</a>`;
   const approvalsItem = `<span class="nav-item" role="link" aria-disabled="true">${icon('approvals')}<span>Approvals</span></span>`;
-  document.querySelector('#workspace-navigation').innerHTML = `<span class="nav-group-label">CENTRAL</span>${centralSections.map(item => navItem(item, '')).join('')}<span class="nav-group-label">JOB WORKFLOW</span>${sections.map((item, i) => navItem(item, String(i + 1).padStart(2, '0'))+(i===0?navItem(completedSales,'')+approvalsItem:'')).join('')}`;
+  document.querySelector('#workspace-navigation').innerHTML = `<span class="nav-group-label">CENTRAL</span>${centralSections.map(item => navItem(item, '')).join('')}${approvalsItem}<span class="nav-group-label">JOB WORKFLOW</span>${sections.map((item, i) => navItem(item, String(i + 1).padStart(2, '0'))+(i===0?navItem(completedSales,''):'')).join('')}`;
   document.querySelector('#page-eyebrow').textContent = section===completedSales?'WORK MANAGEMENT':isCentral?'CENTRAL / WORK MANAGEMENT':`${number} / WORK MANAGEMENT`;
   document.querySelector('#page-title').textContent = section.title;
   document.querySelector('#page-description').textContent = section.description;

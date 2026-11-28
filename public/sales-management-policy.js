@@ -41,11 +41,10 @@ export function salesDay(record) {
 }
 export const salesMonth=record=>salesDay(record).slice(0,7);
 
-export function salesPeriod({from='',to='',year='',month=''}={},now=new Date()) {
+export function salesPeriod({from='',to='',year=[],month=[]}={},now=new Date()) {
   if(from||to)return {from,to};
-  if(year==='unrecorded')return {unrecorded:true};
-  const period=month?`${year||crmYear(now)}-${month}`:year||sydneyDay(now).slice(0,7);
-  return {period};
+  if(year.length||month.length)return {years:year,months:month};
+  return {period:sydneyDay(now).slice(0,7)};
 }
 
 const metricKeys=['pv','battery','value','ofp','stc'];
@@ -79,24 +78,50 @@ export function signedSaleMeasures(record) {
   return values;
 }
 
-export function repSalesForPeriod(records,selection) {
-  const byRep=new Map();
-  const totals=measures();
+const backupExtraIds=new Set(['extra-battery-backup','battery-partial-backup','battery-full-backup']);
+const backupExtraNames=new Set(['battery back up','partial-home backup','full-home backup']);
+const normalized=value=>String(value??'').trim().toLowerCase();
+
+export function salesDashboardTotals(records,selection) {
+  const totals={orders:0,pv:0,battery:0,ofp:0,batteryOnly:0,pvBattery:0,commercial:0,residential:0,backup:0,missing:[],mixed:0,unknownMode:0};
+  const payments=Object.fromEntries(['bank','cash','finance'].map(mode=>[mode,{value:0,orders:0,missing:[]}]));
   for(const record of records){
-    if(record.archive)continue;
-    const rep=record.fields['Rep Name']?.trim()||'Unassigned';
+    if(record.archive||!approvedSale(record))continue;
     const day=salesDay(record);
-    const counts=approvedSale(record)&&!selection.unrecorded&&day&&
-      (selection.period?day.startsWith(selection.period):(!selection.from||day>=selection.from)&&(!selection.to||day<=selection.to));
-    if(rep==='Unassigned'&&!counts)continue;
-    if(!byRep.has(rep))byRep.set(rep,{rep,...measures()});
-    if(!counts)continue;
-    const values=signedSaleMeasures(record),row=byRep.get(rep);
-    for(const key of metricKeys){
-      sumMeasure(row,key,values[key]);sumMeasure(totals,key,values[key]);
-      if(values.missing.includes(key)){sumMeasure(row,key,null);sumMeasure(totals,key,null);}
+    if(!day||
+      (selection.period&&!day.startsWith(selection.period))||
+      (selection.from&&day<selection.from)||(selection.to&&day>selection.to)||
+      (selection.years?.length&&!selection.years.includes(day.slice(0,4)))||
+      (selection.months?.length&&!selection.months.includes(day.slice(5,7))))continue;
+
+    totals.orders++;
+    const order=record.contracts.at(-1),values=signedSaleMeasures(record);
+    for(const key of ['pv','battery','ofp']){
+      sumMeasure(totals,key,values[key]);
+      if(values.missing.includes(key))sumMeasure(totals,key,null);
     }
+
+    const mode=normalized(order?.price?.['OFP Pay Mode']);
+    if(Object.hasOwn(payments,mode)){
+      const payment=payments[mode];
+      payment.orders++;
+      sumMeasure(payment,'value',values.missing.includes('value')?null:values.value);
+    }else if(mode==='bank + cash')totals.mixed++;
+    else totals.unknownMode++;
+
+    const system=normalized(order?.systemType||record.fields['System Type']);
+    const site=normalized(order?.client?.['Site Type']||record.fields['Site Type']);
+    if(system==='battery only')totals.batteryOnly++;
+    if(system==='pv + battery'||system==='pv + battery + ev')totals.pvBattery++;
+    if(!system){sumMeasure(totals,'batteryOnly',null);sumMeasure(totals,'pvBattery',null);}
+    if(site==='commercial')totals.commercial++;
+    if(site==='residential')totals.residential++;
+    if(site!=='commercial'&&site!=='residential'){
+      sumMeasure(totals,'commercial',null);sumMeasure(totals,'residential',null);
+    }
+    if(!Array.isArray(order?.extras))sumMeasure(totals,'backup',null);
+    else if(order.extras.some(extra=>Number(extra.quantity)>0&&
+      (backupExtraIds.has(extra.id)||backupExtraNames.has(normalized(extra.name?.split('·')[0])))))totals.backup++;
   }
-  const rows=[...byRep.values()].sort((a,b)=>a.rep.localeCompare(b.rep));
-  return {rows,totals};
+  return {totals,payments};
 }

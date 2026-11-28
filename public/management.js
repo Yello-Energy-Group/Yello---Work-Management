@@ -107,8 +107,7 @@ function salesMetricText(source,key,format=countText){
   return format(value);
 }
 
-function renderSalesDashboard(dashboard,records,filters,year,activeMetric){
-  const selection=salesPeriod(filters.month.length?{year:[year],month:filters.month}:{});
+function renderSalesDashboard(dashboard,records,filters,selection,year,activeMetric){
   const {totals,payments,ordersByMetric}=salesDashboardTotals(records.filter(salesSearchFilter(filters)),selection);
   const {period}=selection;
   const label=period?salesMonthLabel.format(new Date(`${period}-01T00:00:00Z`)):
@@ -183,7 +182,9 @@ function requestCompletionDate(panel,clientName){
 function register(panel,records,completed,state){
   const headings=['Client Name','Status','Sales Date','Completion Date','Rep Name','System Type','Site Type','PV Sold','Battery Sold','OFP Price'];
   const statuses=completed?orderStatuses:orderStatuses.filter(status=>status!=='In Progress');
-  const availableDropdowns=completed?filterDropdowns:filterDropdowns.filter(([name])=>name!=='year');
+  const availableDropdowns=completed?filterDropdowns:filterDropdowns
+    .filter(([name])=>name!=='year')
+    .map(([name,label,placeholder])=>[name,label,name==='month'?'Current Month':placeholder]);
   const filterActions='<div class="mg-filter-actions"><button type="submit" class="sales-button primary">Submit</button><button type="button" class="sales-button" id="mg-clear">Clear</button></div>';
   let currentYear=String(crmYear());
   document.querySelector('#page-description').textContent='Find orders and open the client record.';
@@ -210,6 +211,7 @@ function register(panel,records,completed,state){
     <div class="mg-message" role="status" id="mg-register-message"></div><div class="mg-error" role="alert" id="mg-register-error"></div>
     <div class="mg-sales-drilldown" hidden><span></span><button type="button" class="sales-button">Clear card filter</button></div>
     <div class="mg-register-count" id="mg-result" tabindex="-1" aria-live="polite"></div>
+    <div class="mg-sales-scroll-top" role="region" aria-label="Scroll sales columns horizontally" aria-controls="mg-sales-results" tabindex="0" hidden><div></div></div>
     <div id="mg-sales-results" class="mg-table-scroll" tabindex="0" role="region" aria-label="${state.title}"><table class="mg-table mg-sales-register"><thead><tr>${headings.map(h=>`<th scope="col">${h}</th>`).join('')}</tr></thead><tbody></tbody></table></div>
     <div class="mg-pagination"><span>20 records per page</span><div><button class="sales-button" id="mg-prev">← Previous</button><span id="mg-page"></span><button class="sales-button" id="mg-next">Next →</button></div></div>`;
   const tools=panel.querySelector('.mg-register-tools');
@@ -220,14 +222,30 @@ function register(panel,records,completed,state){
   const errorMessage=panel.querySelector('#mg-register-error');
   const pending=new Set();
   const registerBody=panel.querySelector('.mg-sales-register tbody');
+  const tableScroll=panel.querySelector('#mg-sales-results');
+  const topScroll=panel.querySelector('.mg-sales-scroll-top');
+  const syncScrollSize=()=>{
+    const overflow=tableScroll.scrollWidth-tableScroll.clientWidth;
+    topScroll.hidden=overflow<=0;
+    if(!topScroll.hidden){
+      topScroll.firstElementChild.style.width=`${topScroll.clientWidth+overflow}px`;
+      topScroll.scrollLeft=tableScroll.scrollLeft;
+    }
+  };
+  const scrollSizeObserver=new ResizeObserver(syncScrollSize);
+  scrollSizeObserver.observe(tableScroll);
+  scrollSizeObserver.observe(registerBody.closest('table'));
+  topScroll.addEventListener('scroll',()=>{tableScroll.scrollLeft=topScroll.scrollLeft;});
+  tableScroll.addEventListener('scroll',()=>{topScroll.scrollLeft=tableScroll.scrollLeft;});
   const result=panel.querySelector('#mg-result');
   const drilldown=panel.querySelector('.mg-sales-drilldown');
-  let activeMetric='',ordersByMetric;
+  let activeMetric='',ordersByMetric,selection;
   const viewRecords=()=>completed?records.filter(r=>r.archive||orderStatus(r)==='Order Completed'):
     records.filter(record=>orderYear(record)===currentYear);
   const updateDashboard=()=>{
     if(!dashboard)return;
-    ordersByMetric=renderSalesDashboard(dashboard,viewRecords(),state,currentYear,activeMetric);
+    selection=salesPeriod(state.month.length?{year:[currentYear],month:state.month}:{});
+    ordersByMetric=renderSalesDashboard(dashboard,viewRecords(),state,selection,currentYear,activeMetric);
     salesCount.querySelector('strong').textContent=countText(ordersByMetric.orders.length);
     salesCount.setAttribute('aria-pressed',String(activeMetric==='orders'));
   };
@@ -277,7 +295,7 @@ function register(panel,records,completed,state){
       rows();
     }
   });
-  panel._salesCleanup=()=>{stopWatchingYear();document.removeEventListener('click',closeDropdowns);};
+  panel._salesCleanup=()=>{stopWatchingYear();scrollSizeObserver.disconnect();document.removeEventListener('click',closeDropdowns);};
   function rows(){
     const registerRecords=viewRecords();
     const searchMatches=salesSearchFilter(state);
@@ -287,7 +305,7 @@ function register(panel,records,completed,state){
         ?day&&(!state.from||day>=state.from)&&(!state.to||day<=state.to)
         :(!state.year.length||state.year.includes(orderYear(r)||'unrecorded'))&&
           (!state.month.length||state.month.includes(salesMonth(r).slice(5)));
-      return dateMatches&&searchMatches(r);
+      return dateMatches&&(!selection?.period||day.startsWith(selection.period))&&searchMatches(r);
     });
     const pages=Math.max(1,Math.ceil(filtered.length/20));state.page=Math.min(state.page,pages);
     const visible=filtered.slice((state.page-1)*20,state.page*20);

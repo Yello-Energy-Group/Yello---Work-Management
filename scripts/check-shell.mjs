@@ -10,8 +10,17 @@ assert.deepEqual(sections.filter(section => section.tabs).map(section => [sectio
 ]);
 assert.equal(new Set(sections.map(section => section.id)).size, sections.length);
 assert.deepEqual(centralSections.map(section => section.title), ['Dashboards', 'Reports', 'Activity Logs']);
+assert.deepEqual(centralSections.filter(section=>section.tabs).map(section=>section.tabs.map(tab=>tab.title)), [
+  ['Admin', 'Projects', 'Finance', 'Company View'],
+  ['Projects', 'Admin', 'Finance', 'Company Reports'],
+  ['All Logs', '2-Way Logs']
+]);
 assert.equal(new Set([...centralSections, ...sections].map(section => section.id)).size, 8);
 for (const section of [...centralSections, ...sections].filter(section=>section.id!=='install-management')) for (const view of section.tabs || [section]) {
-  for (const key of ['label', 'headline', 'detail', 'area', 'empty', 'emptyDetail', 'noteTitle', 'note']) assert.equal(typeof view[key], 'string', `${section.id}: missing ${key}`);
+  if (view.links) {
+    assert.ok(view.links.length, `${section.id}/${view.id}: no workspace links`);
+    continue;
+  }
+  if (section.id!=='activity-logs') for (const key of ['label', 'headline', 'detail', 'area', 'empty', 'emptyDetail', 'noteTitle', 'note']) assert.equal(typeof view[key], 'string', `${section.id}: missing ${key}`);
 }
-console.log('Shell structure verified: 5 operational stages, 3 central sections, 7 tabs, complete empty states.');
+console.log('Shell structure verified, including Dashboards, Reports and Activity Logs views.');

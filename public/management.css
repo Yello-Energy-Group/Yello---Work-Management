@@ -50,6 +50,9 @@
 .mg-submission-content .mg-product{padding:0 0 8px;margin:0 0 10px}
 .mg-submission-content .mg-product:last-child{margin-bottom:0;padding-bottom:0;border:0}
 .mg-submission-content .mg-product h3{margin:0 0 6px;font-size:16px}
+.mg-product-columns{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,205px),1fr));gap:10px;align-items:start}
+.mg-submission-content .mg-product-columns>.mg-product{padding:8px;margin:0;border:1px solid var(--line);border-radius:8px;background:#eeebf2}
+.mg-product-columns .mg-product .mg-form-grid{grid-template-columns:minmax(0,1fr);margin:0}
 .mg-submission-body #mg-page-body>.mg-form-grid:last-child{margin-bottom:0}
 .mg-submission-content .mg-readonly{background:var(--surface);padding:6px 10px;border-radius:6px}
 .mg-submission-content .mg-readonly dt{margin-bottom:1px;color:var(--muted);font-size:12px;font-weight:600}

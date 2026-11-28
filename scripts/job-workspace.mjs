@@ -5,6 +5,9 @@ export const jobVisible=record=>Boolean(submitted(record)||record.installBooking
   record.crossover?.submissions?.length||record.jobSchedule||record.jobConversation?.length||record.jobInstructions?.length);
 export const currentSchedule=record=>submitted(record)&&record.jobSchedule?.submissionId===record.crossover.submission.id
   ?record.jobSchedule:null;
+const signOffReviewers={vick:'Vick',nidhi:'Nidhi'};
+export const signOffReviewer=context=>context.role==='management'&&Object.hasOwn(signOffReviewers,context.userId)
+  ?signOffReviewers[context.userId]:null;
 
 export function jobHistory(record,role='management'){
   const id=encodeURIComponent(record.id),client=record.fields['Preferred Name'],sale=record.fields['Sale ID'];
@@ -41,14 +44,25 @@ export function jobSummary(record){
   const fields=record.fields;
   return {id:record.id,revision:record.revision,client:fields['Preferred Name'],sale:fields['Sale ID'],rep:fields['Rep Name'],
     released:submitted(record),schedule:currentSchedule(record),booking:record.installBooking,
-    completedAt:record.projectCompletion?.at};
+    completedAt:record.projectCompletion?.at,signOff:record.jobSignOff};
 }
 
 export function updateJobWorkspace(record,body,context,event){
   if(record.revision!==body.revision)throw Error('This job changed. Refresh before saving.');
   const next=structuredClone(record),at=new Date().toISOString();
   const entry={id:randomUUID(),at,by:context.actor};
-  if(body.action==='schedule'){
+  if(body.action==='sign-off'){
+    const reviewer=signOffReviewer(context);
+    if(!reviewer)throw Error('Only Vick or Nidhi can sign off a job.');
+    if(record.jobSignOff)throw Error('This job has already been signed off.');
+    if(!record.projectCompletion||!submitted(record))throw Error('Record full project completion and confirm current crossover readiness before sign-off.');
+    if(body.confirmed!==true)throw Error('Confirm that the final project assessment is complete.');
+    const notes=typeof body.text==='string'?body.text.trim():'';
+    if(!notes||notes.length>2000)throw Error('Enter final project notes of up to 2,000 characters.');
+    const version=record.contracts.at(-1).version;
+    next.jobSignOff={...entry,by:reviewer,reviewerId:context.userId,text:notes,orderVersion:version,completionAt:record.projectCompletion.at};
+    event(next,{...context,actor:reviewer},'Job Management',`Final project assessment signed off for order V${version}. Job closed.`,at);
+  }else if(body.action==='schedule'){
     if(context.role!=='management'||!submitted(record)||record.projectCompletion)throw Error('Only Management can schedule a released, incomplete job.');
     const {date,crew}=body;
     if(typeof date!=='string'||!/^\d{4}-\d{2}-\d{2}$/.test(date)||new Date(date).toJSON()?.slice(0,10)!==date)throw Error('Enter a valid proposed installation date.');

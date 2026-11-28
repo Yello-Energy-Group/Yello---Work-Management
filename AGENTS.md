@@ -17,7 +17,7 @@
 ## Central activity and contract revisions
 
 - The sidebar has three groups in order. Central View contains Dashboards, Reports and Activity Logs. Start Mode contains Sales Management and Job Management. Job Management contains the Job Register and Approvals entry. Job Workflow contains Admin Management, Project Management and Finance Management.
-- Dashboards has Admin, Projects, Finance and Company View. Reports has Projects, Admin, Finance and Company Reports. These views link to the existing CRM workspaces and source registers.
+- Dashboards has Admin Dashboard, Projects Dashboard, Finance Dashboard and Company View Dashboard. Reports has Projects Report, Admin Report, Finance Report and Company Report. These views link to the existing CRM workspaces and source registers.
 - Admin Management owns Grid Management and Job Crossover Check. Project Management owns Install Management and Rectification WorkMode. Install Management shows Job Scheduling, Job Booking and Installation in that order. Installation records completion evidence for booked jobs. Preserve the seven checks and Yes-confirmed crossover release before scheduling or booking. An approved installation booking continues to open Payment Management.
 - Rectification WorkMode links to the existing Issue Rectification board in Monday.com for post-sale complaints and fix-up work. The tab uses the existing board as the working register.
 - Finance Management groups Inventory Management and Payment Management in the sidebar. Inventory Management links to the Inventory tab in each order's Job Crossover Check for readiness evidence and packing slips. Existing Payment Management links open the same payment workspace under Finance Management.

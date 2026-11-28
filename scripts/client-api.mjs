@@ -14,6 +14,7 @@ import {readGridApprovals} from './grid-approvals.mjs';
 import {bookInstall,ensurePayment,paymentView,updatePayment,PAYMENT_FILES} from './payment-model.mjs';
 import {readPaymentExamples} from './payment-examples.mjs';
 import {currentSchedule,jobHistory,jobSummary,jobVisible,queueBookingDrafts,signOffReviewer,updateJobWorkspace} from './job-workspace.mjs';
+import {sampleSaleSubmission,saveSaleSubmission} from './sale-submission.mjs';
 const directory=process.env.WORK_CRM_REVIEW_DATA_DIR||fileURLToPath(new URL('../output/client-review/',import.meta.url));
 const statePath=path.join(directory,'clients.json');
 // Local review identity is configured by the server, never by a browser field.
@@ -30,6 +31,7 @@ await mkdir(directory,{recursive:true});
 try{records=JSON.parse(await readFile(statePath,'utf8'));}catch{
   records=createClients();
   for(const record of records)if(record.contracts.length){const id=randomUUID();const content=Buffer.from(`FICTIONAL SIGNED CONTRACT EXAMPLE\n${record.fields['Sale ID']}\nFor layout review only. Not a real signed agreement.`);await writeFile(path.join(directory,id),content);record.documents.push({id,label:'Signed Contract',name:'Sample signed contract.txt',type:'text/plain',bytes:content.length,at:record.fields['Last Activity']});}
+  for(const record of records.filter(record=>record.contracts.length))records=saveSaleSubmission(records,sampleSaleSubmission(record));
   await writeFile(statePath,JSON.stringify(records));
 }
 async function persist(next){
@@ -39,6 +41,13 @@ async function persist(next){
     catch(error){if(!['EPERM','EACCES','EBUSY'].includes(error.code)||attempt>=5)throw error;await pause(40*2**attempt);}
   }
   records=next;
+}
+const savedSubmissionPath=process.env.WORK_CRM_SALE_SUBMISSIONS_PATH;
+if(savedSubmissionPath){
+  const snapshots=JSON.parse((await readFile(savedSubmissionPath,'utf8')).replace(/^\uFEFF/,''));
+  if(!Array.isArray(snapshots))throw Error('The Sale Submission import must contain a list of saved snapshots.');
+  const next=snapshots.reduce(saveSaleSubmission,records);
+  if(next!==records)await persist(next);
 }
 const gridSeeds=createGridSamples();
 if(records.some(r=>!r.gridReview)){

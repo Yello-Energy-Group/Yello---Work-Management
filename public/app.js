@@ -10,11 +10,10 @@ const completedOrdersNav={id:'completed-sales',title:'Completed Sales Orders',ic
 const jobWorkspace={id:'job-management',title:'Job Management',icon:'activity',description:'Follow work progress, team conversations, instructions and client communications.'};
 const inventoryWorkspace={id:'inventory-management',title:'Inventory Management',icon:'inventory',description:'Find the inventory readiness check and packing slip for each order.'};
 const rectificationWorkspace={id:'rectification-workmode',title:'Rectification WorkMode',icon:'completion',description:'Open the board for post-sale complaints and rectification work.'};
-const financeGroup={id:'finance-management',title:'Finance Management',icon:'payment',description:'Open the inventory and payment workspaces.',children:['inventory-management','payment-management']};
 export const workflowGroups=[
   {id:'admin-management',title:'Admin Management',icon:'approvals',description:'Prepare and release jobs for Project Management.',children:['grid-management','job-crossover-check']},
   {id:'project-management',title:'Project Management',icon:'inventory',description:'Manage installations and rectification work.',children:['install-management','rectification-workmode']},
-  financeGroup
+  {id:'finance-management',title:'Finance Management',icon:'payment',description:'Open the inventory and payment workspaces.',children:['inventory-management','payment-management']}
 ];
 
 export const sections = [
@@ -105,7 +104,14 @@ function render() {
   const salesExpanded=[sections[0],completedSales].includes(section);
   const salesNav=navItem(sections[0],'01',false,salesExpanded)+submenu(sections[0],salesExpanded,
     navItem(salesOrdersNav,'',section===sections[0])+navItem(completedOrdersNav,'',section===completedSales));
-  document.querySelector('#workspace-navigation').innerHTML = `<span class="nav-group-label">CENTRAL</span>${centralSections.map(item => navItem(item, '')).join('')}${approvalsItem}<span class="nav-group-label">JOB WORKFLOW</span>${salesNav}${workflowGroups.filter(group=>group!==financeGroup).map(groupNav).join('')}${navItem(jobWorkspace,'')}${groupNav(financeGroup)}`;
+  document.querySelector('#workspace-navigation').innerHTML = `
+    <span class="nav-group-label">CENTRAL VIEW</span>
+    ${centralSections.map(item => navItem(item, '')).join('')}${approvalsItem}
+    <span class="nav-group-label">START MODE</span>
+    ${salesNav}${navItem(jobWorkspace,'')}
+    <span class="nav-group-label">JOB WORKFLOW</span>
+    ${workflowGroups.map(groupNav).join('')}
+  `;
   document.querySelector('#page-eyebrow').textContent = section===completedSales?'WORK MANAGEMENT':isCentral?'CENTRAL / WORK MANAGEMENT':`${number} / WORK MANAGEMENT`;
   document.querySelector('#page-title').textContent = section.title;
   document.querySelector('#page-description').textContent = section.description;

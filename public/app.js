@@ -9,10 +9,11 @@ const salesOrdersNav={id:'sales-management',title:'Current Sales Orders',icon:'s
 const completedOrdersNav={id:'completed-sales',title:'Completed Sales Orders',icon:'completion'};
 const jobWorkspace={id:'job-management',title:'Job Management',icon:'activity',description:'Follow work progress, team conversations, instructions and client communications.'};
 const inventoryWorkspace={id:'inventory-management',title:'Inventory Management',icon:'inventory',description:'Find the inventory readiness check and packing slip for each order.'};
+const rectificationWorkspace={id:'rectification-workmode',title:'Rectification WorkMode',icon:'completion',description:'Open the board for post-sale complaints and rectification work.'};
 const financeGroup={id:'finance-management',title:'Finance Management',icon:'payment',description:'Open the inventory and payment workspaces.',children:['inventory-management','payment-management']};
 export const workflowGroups=[
   {id:'admin-management',title:'Admin Management',icon:'approvals',description:'Prepare and release jobs for Project Management.',children:['grid-management','job-crossover-check']},
-  {id:'project-management',title:'Project Management',icon:'inventory',description:'Plan, book and complete installations.',children:['install-management','project-completion']},
+  {id:'project-management',title:'Project Management',icon:'inventory',description:'Manage installations and rectification work.',children:['install-management','rectification-workmode']},
   financeGroup
 ];
 
@@ -23,13 +24,10 @@ export const sections = [
     { id: 'apply-net-meter', title: 'Apply Net Meter', label: 'NET METER APPLICATION', headline: 'Organise the Net Meter.', detail: 'Keep the net meter application alongside the job’s grid information.', area: 'Net Meter Applications', empty: 'No Net Meter Applications Yet', emptyDetail: 'Job-linked net meter applications will appear here.', noteTitle: 'Net Meter Workspace', note: 'The required application details and process will be agreed before this section is connected.' }
   ] },
   { id: 'job-crossover-check', title: 'Job Crossover Check', short: 'Crossover', icon: 'offload', description: 'Confirm Grid, STC and Inventory readiness before releasing a job to Projects.', label: 'CHECK, APPROVE & RELEASE', headline: 'Three Checks. One Handover.', detail: 'Grid approval, Admin’s STC completion and Inventory readiness must all be checked and approved before allocation or installation booking.', area: 'Jobs Awaiting Crossover Check', empty: 'No Jobs Connected Yet', emptyDetail: 'Job-linked completion evidence and approvals will appear here when the source workflows are connected.', noteTitle: 'Release to Projects', note: 'Only an approved crossover releases a job for allocation. Projects then aligns the job with electricians, technicians and the roofing team before organising installation.' },
-  { id: 'install-management', title: 'Install Management', short: 'Install', icon: 'calendar', description: 'Schedule a crew, then confirm the appointment with the client.', tabs: [
+  { id: 'install-management', title: 'Install Management', short: 'Install', icon: 'calendar', description: 'Schedule the crew, confirm the client booking and record the finished installation.', tabs: [
     { id: 'job-scheduling', title: 'Job Scheduling' },
-    { id: 'job-booking', title: 'Job Booking' }
-  ] },
-  { id: 'project-completion', title: 'Project Completion', short: 'Completion', icon: 'completion', description: 'Track partial completion and full completion separately.', tabs: [
-    { id: 'partial-completion', title: 'Partial Completion', label: 'PARTIAL COMPLETION', headline: 'Keep the Remaining Work Clear.', detail: 'A dedicated workspace for jobs that are partially complete.', area: 'Partially Completed Projects', empty: 'No Partially Completed Projects', emptyDetail: 'Partial completion details will appear here once the completion process is defined.', noteTitle: 'Partial Completion Workspace', note: 'The evidence and remaining-work requirements for partial completion are still to be agreed.' },
-    { id: 'full-completion', title: 'Full Completion', label: 'FULL COMPLETION', headline: 'Record the Finished Installation.', detail: 'Bring the job’s full completion information together.', area: 'Fully Completed Projects', empty: 'No Fully Completed Projects', emptyDetail: 'Full completion records will appear here when connected to the job workflow.', noteTitle: 'Full Completion Workspace', note: 'The completion documents, evidence and required checks will be agreed before jobs can be marked fully complete.' }
+    { id: 'job-booking', title: 'Job Booking' },
+    { id: 'installation', title: 'Installation' }
   ] },
   { id: 'payment-management', title: 'Payment Management', short: 'Payments', icon: 'payment', description: 'Track payments and follow up from the day an installation is booked.', tabs: [
     { id: 'stc-payment', title: 'STC Payment', label: 'STC PAYMENT', headline: 'Keep STC Payments in View.', detail: 'A dedicated place for the job’s STC payment information.', area: 'STC Payments', empty: 'No STC Payment Records', emptyDetail: 'Payment records will appear once the payment source and tracking requirements are agreed.', noteTitle: 'STC Payment Workspace', note: 'Payment fields, reconciliation and status rules are pending. No payments are processed by this shell.' },
@@ -37,7 +35,7 @@ export const sections = [
   ] }
 ];
 
-const workflowSections = [...sections, inventoryWorkspace];
+const workflowSections = [...sections, inventoryWorkspace, rectificationWorkspace];
 const workflowSection = id => workflowSections.find(item => item.id === id);
 
 export const centralSections = [
@@ -66,6 +64,11 @@ function routeFromHash() {
   let [sectionId, tabId] = location.hash.slice(1).split('/');
   if(sectionId==='close-job')sectionId='job-management';
   if (['stc-management','offload-job'].includes(sectionId)) { location.replace('#job-crossover-check'); sectionId='job-crossover-check'; }
+  if (sectionId === 'project-completion') {
+    sectionId = 'install-management';
+    tabId = 'installation';
+    location.replace('#install-management/installation');
+  }
   const legacyInstall={'book-jobs-with-client':'job-booking','book-job-with-teams':'job-scheduling'};
   if(sectionId==='job-management'&&Object.hasOwn(legacyInstall,tabId)){sectionId='install-management';tabId=legacyInstall[tabId];}
   const section = [...centralSections,...workflowSections,...workflowGroups,completedSales,jobWorkspace].find(item => item.id === sectionId) || sections[0];
@@ -130,9 +133,12 @@ function render() {
   if(section.children)panel.innerHTML=`<div class="job-register">${section.children.map(workflowSection).map(item=>
     `<a href="#${item.id}">${icon(item.icon)}<strong>${item.title}</strong><span>${item.description}</span></a>`).join('')}</div>`;
   if(section===inventoryWorkspace)panel.innerHTML=`<div class="job-register"><a href="#job-crossover-check">${icon('offload')}<strong>Open Job Crossover Check</strong><span>Open an order and select Inventory to check quantities, record readiness or view its packing slip.</span></a></div>`;
-  if(section.id==='install-management') mountJobInbox(panel,tab.id==='job-booking');
+  if(section===rectificationWorkspace)panel.innerHTML=`<div class="job-register"><a href="https://yelloenergy.monday.com/boards/9328981859" target="_blank" rel="noopener noreferrer">${icon('completion')}<strong>Open Issue Rectification in Monday.com</strong><span>View and manage existing post-sale complaints and rectification jobs.</span></a></div>`;
+  if(section.id==='install-management'){
+    if(tab.id==='installation') mountFullCompletion(panel);
+    else mountJobInbox(panel,tab.id==='job-booking');
+  }
   if(section===jobWorkspace) mountJobWorkspace(panel,location.hash.split('/')[1]);
-  if(section.id==='project-completion'&&tab.id==='full-completion') mountFullCompletion(panel);
   if(section.id==='payment-management') mountPayments(panel,tab.id,location.hash.split('/')[2]);
   if(section.id==='sales-management'||section===completedSales) mountManagement(panel,location.hash.slice(1));
   if(section.id==='grid-management') mountGrid(panel,location.hash.slice(1));

@@ -38,13 +38,33 @@ export async function mountActivityLogs(panel,parts){
 }
 
 function progress(job){
-  if(job.completedAt)return ['Project Complete','Project Completion','Review project handover'];
+  if(job.signOff)return ['Closed','Job Management','Final assessment signed off'];
   if(!job.released)return ['Readiness review required','Admin Management','Reconfirm Job Crossover'];
+  if(job.completedAt)return ['Ready for sign-off','Vick or Nidhi','Complete the final project assessment'];
   if(job.booking)return ['Install Booked','Install Management','Deliver the confirmed installation'];
   if(job.schedule)return ['Scheduled','Job Booking','Confirm the appointment with the client'];
   return ['Ready to Schedule','Job Scheduling','Assign a crew and propose a date'];
 }
 const entries=items=>items.map(entry=>`<article class="job-entry"><small>${esc(entry.by)} · ${esc(date(entry.at))}</small><p>${esc(entry.text)}</p></article>`).join('');
+
+function closeJob(job){
+  let content;
+  if(job.signOff){
+    content=`<p><strong>Signed off by ${esc(job.signOff.by)}</strong> · ${esc(date(job.signOff.at))} · Order V${esc(job.signOff.orderVersion)}</p>
+      <h3>Final project notes</h3><p class="job-sign-off-notes">${esc(job.signOff.text)}</p>`;
+  }else if(!job.completedAt||!job.released){
+    content='<p>Full Project Completion and current Job Crossover readiness are required for sign-off.</p>';
+  }else if(!job.signOffReviewer){
+    content='<p>Awaiting sign-off from Vick or Nidhi.</p>';
+  }else{
+    content=`<form data-job-action="sign-off">
+      <label>Final project notes<textarea name="text" required maxlength="2000" placeholder="What went well? Anything to recognise, repeat, or use for training?"></textarea></label>
+      <label class="job-sign-off-confirm"><input type="checkbox" name="confirmed" required> I’ve completed the final assessment and approve closing this job.</label>
+      <button class="sales-button primary">Sign off as ${esc(job.signOffReviewer)}</button><p role="status"></p>
+    </form>`;
+  }
+  return `<details class="job-close-panel" id="job-close-panel" ${job.completedAt?'open':''}><summary>Close Job</summary>${content}</details>`;
+}
 
 export async function mountJobWorkspace(panel,id){
   const route=location.hash,url=id?`/api/job-workspace/${encodeURIComponent(id)}`:'/api/job-workspace';
@@ -62,12 +82,18 @@ export async function mountJobWorkspace(panel,id){
     const draw=job=>{
       const [stage,owner,next]=progress(job);
       const current=job.instructions.at(-1);
+      const steps=[['Crossover',job.released],['Scheduling',!!job.schedule||!!job.booking],['Booking',!!job.booking],['Project Completion',!!job.completedAt]];
       panel.innerHTML=`<a href="#job-management" class="sales-button">← Job Register</a>
         <section class="job-summary"><h2>${esc(job.client)}</h2><p>${esc(job.sale)}</p>
           <dl>${[['Current stage',stage],['Next action',next],['Owner',owner],['Rep',job.rep||'Not recorded'],['Confirmed install',date(job.booking?.date)]].map(([label,value])=>
             `<div><dt>${label}</dt><dd>${esc(value)}</dd></div>`).join('')}</dl>
           <a href="#job-crossover-check/${encodeURIComponent(job.id)}/submission">Job Crossover</a> · <a href="#install-management/job-scheduling">Install Management</a>
         </section>
+        <ol class="job-progress" aria-label="Job progress">${steps.map(([label,done])=>
+          `<li data-done="${done}">${esc(label)}${done?' <span aria-label="Complete">✓</span>':''}</li>`).join('')}
+          <li data-done="${Boolean(job.signOff)}"><button type="button" class="sales-button" data-close-job aria-controls="job-close-panel">${job.signOff?'Closed ✓':'Close Job'}</button></li>
+        </ol>
+        ${closeJob(job)}
         <div class="job-workspace-columns">
           <section><h2>Team Conversation</h2>${entries(job.conversation)||'<p>No team messages yet.</p>'}
             <form data-job-action="message"><label>Internal message<textarea name="text" required maxlength="2000"></textarea></label><button class="sales-button primary">Post message</button><p role="status"></p></form>
@@ -80,6 +106,12 @@ export async function mountJobWorkspace(panel,id){
         <section><h2>Job Timeline</h2><nav class="mg-status-filters" aria-label="Job timeline filters">${kinds.map(([key,label])=>
           `<button type="button" data-timeline="${key}" aria-pressed="${key===kind}">${label}</button>`).join('')}</nav><div class="job-timeline">${timeline(job.timeline,kind)}</div>
         </section>`;
+      panel.querySelector('[data-close-job]').addEventListener('click',()=>{
+        const review=panel.querySelector('#job-close-panel');
+        review.open=true;
+        review.querySelector('summary').focus({preventScroll:true});
+        review.scrollIntoView({block:'nearest'});
+      });
       panel.querySelectorAll('[data-timeline]').forEach(button=>button.addEventListener('click',()=>{
         kind=button.dataset.timeline;
         panel.querySelectorAll('[data-timeline]').forEach(control=>control.setAttribute('aria-pressed',String(control===button)));
@@ -89,7 +121,8 @@ export async function mountJobWorkspace(panel,id){
         event.preventDefault();
         const button=form.querySelector('button');button.disabled=true;
         try{
-          const result=await request(url,{revision:job.revision,action:form.dataset.jobAction,text:new FormData(form).get('text')});
+          const data=new FormData(form);
+          const result=await request(url,{revision:job.revision,action:form.dataset.jobAction,text:data.get('text'),confirmed:data.has('confirmed')});
           if(location.hash===route)draw(result.job);
         }catch(error){form.querySelector('[role="status"]').textContent=error.message;}
         finally{button.disabled=false;}

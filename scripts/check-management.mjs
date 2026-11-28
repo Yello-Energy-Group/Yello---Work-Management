@@ -9,6 +9,8 @@ assert.throws(()=>updateClient(unsigned,{revision:1,action:'record-signed'},mana
 const withFile=structuredClone(unsigned);withFile.documents.push({id:'actual-attached-test-file',label:'Signed Contract'});withFile.fields['Legal Name Verified']='Yes';
 const recorded=updateClient(withFile,{revision:1,action:'record-signed'},manager);assert.equal(recorded.contracts.length,1);assert.equal(recorded.fields['Signed Contract Status'],'Signed');
 assert.equal(orderStatus(recorded),'New Order');
+assert.equal(updateClient({...withFile,orderStatus:'In Progress'},{revision:1,action:'record-signed'},manager).orderStatus,'New Order');
+assert.equal(updateClient({...withFile,orderStatus:'Order Completed'},{revision:1,action:'record-signed'},manager).orderStatus,'Order Completed');
 withFile.fields['Legal Name Verified']='No';
 assert.throws(()=>updateClient(withFile,{revision:1,action:'record-signed'},manager),/Verify Legal Name/);
 assert.equal(updateClient(withFile,{revision:1,action:'record-signed',legalNameConfirmed:true},manager).fields['Legal Name Verified'],'Yes');

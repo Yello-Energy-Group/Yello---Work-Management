@@ -3,6 +3,10 @@ import {formatCrmDate} from './crm-standards.js';
 const esc=value=>String(value??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const date=value=>formatCrmDate(value,'—');
 const kinds=[['all','All activity'],['system','System Logs'],['communication','Communication Logs']];
+export const activityLogViews=[
+  {id:'all',title:'All Logs'},
+  {id:'communication',title:'2-Way Logs'}
+];
 async function request(url,body){
   const response=await fetch(url,body?{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)}:{});
   const result=await response.json();
@@ -22,16 +26,18 @@ function timeline(events,kind,includeClient=false){
 }
 export async function mountActivityLogs(panel,parts){
   const [first,second]=parts;
-  const kind=first==='communication'?'communication':'system';
-  const id=first==='communication'||first==='system'?second:first;
-  const url=id?`/api/activity/${encodeURIComponent(id)}`:'/api/activity';
+  const filter=first==='system'||activityLogViews.some(view=>view.id===first);
+  const kind=filter?first:'all';
+  const id=filter?second:first;
   const route=location.hash;
   panel.innerHTML='<p role="status">Loading activity…</p>';
   try{
+    const url=id?`/api/activity/${encodeURIComponent(decodeURIComponent(id))}`:'/api/activity';
     const {events,client}=await request(url);
     if(location.hash!==route)return;
-    panel.innerHTML=`<nav class="mg-status-filters" aria-label="Activity Logs tabs">${kinds.slice(1).map(([key,label])=>
-      `<a class="sales-button" href="#activity-logs/${key}${id?'/'+encodeURIComponent(id):''}" ${key===kind?'aria-current="page"':''}>${label}</a>`).join('')}</nav>
+    panel.innerHTML=`<nav class="mg-status-filters" aria-label="Activity Logs tabs">${activityLogViews.map(view=>
+      `<a class="sales-button" href="#activity-logs/${view.id}${id?'/'+esc(id):''}" ${view.id===kind?'aria-current="page"':''}>${view.title}</a>`).join('')}</nav>
+      ${kind==='system'?'<h2>System Logs</h2>':''}
       ${id?`<h2>Activity for ${esc(client||'this client')}</h2><a href="#activity-logs/${kind}">View all activity</a>`:''}
       ${timeline(events,kind,true)}`;
   }catch(error){if(location.hash===route)panel.innerHTML=`<p role="alert">${esc(error.message)}</p>`;}

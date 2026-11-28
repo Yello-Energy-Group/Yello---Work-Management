@@ -187,7 +187,7 @@ function register(panel,records,completed,state){
   const filterActions='<div class="mg-filter-actions"><button type="submit" class="sales-button primary">Submit</button><button type="button" class="sales-button" id="mg-clear">Clear</button></div>';
   let currentYear=String(crmYear());
   document.querySelector('#page-description').textContent='Find orders and open the client record.';
-  panel.innerHTML=`<nav class="mg-status-filters" aria-label="Sales registers">
+  panel.innerHTML=`<nav class="mg-status-filters mg-sales-register-nav" aria-label="Sales registers">
       <a class="sales-button" href="${registerHref}" ${completed?'':'aria-current="page"'}>Sales Orders</a>
       <a class="sales-button" href="${archiveHref}" ${completed?'aria-current="page"':''}>Completed Sales</a>
       ${completed?'':'<button type="button" class="sales-button mg-sales-count" data-sales-metric="orders" aria-controls="mg-sales-results" aria-describedby="mg-sales-period"><span>Total No. of Sales</span><strong>0</strong></button>'}
@@ -296,7 +296,14 @@ function register(panel,records,completed,state){
       const statusCell=context.role==='management'&&!r.archive
         ?`<select class="mg-order-status" data-order-id="${esc(r.id)}" aria-label="Order status for ${esc(f['Preferred Name'])}" ${pending.has(r.id)?'disabled':''}>${statuses.includes(storedStatus)?'':'<option value="" selected disabled>—</option>'}${statuses.map(option=>`<option value="${option}" ${option===storedStatus?'selected':''}>${orderStatusLabel(option)}</option>`).join('')}</select>`
         :`<span class="grid-badge">${esc(!completed&&status==='In Progress'?'—':status)}</span>`;
-      return `<tr><td><div class="mg-client-cell"><a href="${clientHref}" title="${esc(f['Preferred Name'])}">${esc(f['Preferred Name'])}</a>${contacts(r,{showClientId:true})}</div>${f['Lead ID']?`<small>${esc(f['Lead ID'])}</small>`:''}</td><td>${statusCell}</td><td>${date(f['Sales Date'],'—')}</td><td>${date(r.completedAt,'—')}</td><td>${esc(repName(r)||'—')}</td><td>${esc(systemType(r)||'—')}</td><td>${esc(f['Site Type']||'—')}</td><td>${sold.missing.includes('pv')?'—':capacityText(sold.pv,'kW')}</td><td>${sold.missing.includes('battery')?'—':capacityText(sold.battery,'kWh')}</td><td>${sold.missing.includes('ofp')?'—':money(sold.ofp/100)}</td></tr>`;
+      const values=[
+        date(f['Sales Date'],'—'),date(r.completedAt,'—'),repName(r),systemType(r),f['Site Type'],
+        sold.missing.includes('pv')?'—':capacityText(sold.pv,'kW'),
+        sold.missing.includes('battery')?'—':capacityText(sold.battery,'kWh'),
+        sold.missing.includes('ofp')?'—':money(sold.ofp/100)
+      ];
+      return `<tr><td><div class="mg-client-cell"><a href="${clientHref}" title="${esc(f['Preferred Name'])}">${esc(f['Preferred Name'])}</a>${contacts(r,{showClientId:true})}</div>${f['Lead ID']?`<small>${esc(f['Lead ID'])}</small>`:''}</td><td>${statusCell}</td>
+        ${values.map(value=>`<td><span class="mg-register-value">${esc(value||'—')}</span></td>`).join('')}</tr>`;
     }).join('')||`<tr><td colspan="${headings.length}">No orders match these filters.</td></tr>`;
     if(completedTotal)completedTotal.textContent=registerRecords.length;
     result.textContent=`${filtered.length} ${filtered.length===1?'order':'orders'} · Showing ${filtered.length?(state.page-1)*20+1:0}–${Math.min(state.page*20,filtered.length)}`;

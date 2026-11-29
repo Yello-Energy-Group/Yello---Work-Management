@@ -99,7 +99,7 @@ function renderKanban(board,rows){
     lanes.get(stage).push(item);
   }
   board.innerHTML=[...lanes].map(([stage,jobs])=>`<section><h3>${esc(stage)} <span>${jobs.length}</span></h3>
-    ${jobs.map(job=>`<a href="${route}/monday/${encodeURIComponent(job.id)}"><strong>${esc(job.name)}</strong><small>${esc(plain(job.column_values.dropdown_mkzdf6rq)||'Provider not given')}</small></a>`).join('')||'<small>No jobs</small>'}</section>`).join('');
+    ${jobs.map(job=>`<a href="${route}/monday/${encodeURIComponent(job.id)}"><strong title="${esc(job.name)}">${esc(job.name)}</strong><small>${esc(plain(job.column_values.dropdown_mkzdf6rq)||'Provider not given')}</small></a>`).join('')||'<small>No jobs</small>'}</section>`).join('');
 }
 
 function showRegister(panel,{board,items},completed){
@@ -196,7 +196,7 @@ function showRegister(panel,{board,items},completed){
       const href=`${route}/${completed?'completed':'monday'}/${encodeURIComponent(item.id)}`;
       return `<tr>${ids.map(id=>{
         const c=columns.get(id);
-        if(id==='name')return `<td><div class="grid-register-name"><a href="${href}">${esc(item.name)}</a>${contactIcons(item,board.columns)}</div></td>`;
+        if(id==='name')return `<td><div class="grid-register-name"><a href="${href}" title="${esc(item.name)}">${esc(item.name)}</a>${contactIcons(item,board.columns)}</div></td>`;
         let value=item.workflow?.[id]??valueFor(item,c);
         if(c.type==='file')return `<td><a class="grid-register-chip" href="${href}">${links(value).length} files</a></td>`;
         if(c.type==='subtasks')value=value.length;

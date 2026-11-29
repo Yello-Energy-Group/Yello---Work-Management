@@ -61,7 +61,7 @@
 .grid-register.current-grid-table{min-width:0;width:max(100%,1590px)}
 .grid-register.current-grid-table :is(th,td):first-child{width:230px;text-align:left}
 .grid-register-name{justify-content:space-between;min-width:0;column-gap:10px}
-.grid-register-name>a{min-width:0;white-space:normal;overflow-wrap:anywhere}
+.grid-register-name>a,.grid-kanban a strong{min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .grid-register-icons{flex:none}
 .grid-register-icons>*{display:inline-grid;place-items:center;width:23px;height:23px;background:#efe9f4;border-radius:4px;color:#473155}
 .grid-register-icons>span{color:#887d91}
@@ -83,10 +83,10 @@
 .grid-kpi-layout aside{aspect-ratio:auto;width:9rem}
 .grid-view-switch{display:flex;gap:5px;margin:12px 0}
 .grid-view-switch [aria-pressed=true]{background:#12365a;color:white}
-.grid-kanban{display:grid;grid-auto-flow:column;grid-auto-columns:minmax(160px,1fr);overflow:auto;max-height:60vh;gap:8px}
+.grid-kanban{display:grid;grid-auto-flow:column;grid-auto-columns:minmax(210px,1fr);overflow:auto;max-height:60vh;gap:8px}
 .grid-kanban section{background:#edf3f8;border-radius:8px;padding:8px}
 .grid-kanban h3{display:flex;justify-content:space-between;gap:4px;margin:0 0 8px;padding:8px;color:#12365a;font-size:14px}
-.grid-kanban a{display:grid;gap:4px;padding:9px;margin-bottom:6px;background:white;border:1px solid #c9d9e6;border-radius:5px;color:#174675;text-decoration:none;overflow-wrap:anywhere}
+.grid-kanban a{display:grid;grid-template-columns:minmax(0,1fr);gap:4px;padding:9px;margin-bottom:6px;background:white;border:1px solid #c9d9e6;border-radius:5px;color:#174675;text-decoration:none;overflow-wrap:anywhere}
 .grid-kanban a:hover strong{text-decoration:underline}
 .grid-kanban[hidden],.grid-register-scroll[hidden],.mg-pagination[hidden]{display:none}
 @media(max-width:700px){.grid-kpis>.grid-kpi-layout{grid-template-columns:minmax(0,1fr)}.grid-kpi-layout aside{width:auto}}

@@ -87,8 +87,12 @@ function checkboxFilter(name,label,all,choices,selected){
     </div></fieldset></details></div>`;
 }
 
+function isCompletedOrder(item){
+  return item.group?.title==='Completed'||gridStage(item)==='Meter Done'||item.column_values.status==='Completed';
+}
+
 function renderKanban(board,rows){
-  const lanes=new Map(gridStageLabels.map(stage=>[stage,[]]));
+  const lanes=new Map(gridStageLabels.filter(stage=>stage!=='Meter Done').map(stage=>[stage,[]]));
   for(const item of rows){
     const stage=gridStage(item);
     if(!lanes.has(stage))lanes.set(stage,[]);
@@ -101,7 +105,7 @@ function renderKanban(board,rows){
 function showRegister(panel,{board,items},completed){
   const year=new Intl.DateTimeFormat('en-AU',{timeZone:'Australia/Sydney',year:'numeric'}).format(new Date());
   const filters=emptyFilters();
-  const current=completed?items.filter(item=>item.group?.title==='Completed'||gridStage(item)==='Meter Done'||item.column_values.status==='Completed'):items.filter(item=>String(plain(item.column_values.status_1_mkmcbsks))===year);
+  const current=completed?items.filter(isCompletedOrder):items.filter(item=>String(plain(item.column_values.status_1_mkmcbsks))===year);
   const ids=['name','status','dropdown_mkzdf6rq','text_mm99a7ws','approvalType','date4','installDate','date8','date0'];
   const columns=new Map(board.columns.map(c=>[c.id,c]));
   columns.set('approvalType',{id:'approvalType',title:'Work Type'});
@@ -174,7 +178,8 @@ function showRegister(panel,{board,items},completed){
   refreshSummaries();
   function renderRows(){
     const query=filters.query.trim().toLowerCase();
-    const matches=current.filter(item=>(!filters.years.length||filters.years.includes(appliedMonth(item).slice(0,4)))&&(!filters.months.length||filters.months.includes(appliedMonth(item).slice(5)))&&
+    const candidates=view==='kanban'?current.filter(item=>!isCompletedOrder(item)):current;
+    const matches=candidates.filter(item=>(!filters.years.length||filters.years.includes(appliedMonth(item).slice(0,4)))&&(!filters.months.length||filters.months.includes(appliedMonth(item).slice(5)))&&
       [item.name,...['dropdown_mkzdf6rq','text_mm99a7ws','text_mkm18srn','email4'].map(id=>plain(item.column_values[id]))].some(v=>String(v).toLowerCase().includes(query)));
     if(!completed){
       const counts=new Map();

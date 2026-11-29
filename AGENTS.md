@@ -5,6 +5,7 @@
 - Across Work Management, every register that lists clients or their jobs must show Client Name first. Keep the client link and contact shortcuts in that column. In Grid Management, place Grid Status immediately after Client Name.
 
 - Grid Management displays New Order, Urgent, Grid Applied, Install Done, Payment Done, Meter Applied and Meter Done in that order. Urgent identifies applications requiring Australian handling. Work Type uses Standard or Complex. Keep supporting files and approval references in the job detail.
+- Grid Application Kanban lists active jobs only. A job leaves Kanban when it meets the Completed Orders criteria, including Meter Done or a historical Completed group or status. Retain its record in Completed Orders. Apply the same rule to Kanban search results, lanes and counts.
 
 ## Sales Management hard rules — 28 November 2026
 

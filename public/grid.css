@@ -101,6 +101,6 @@
 .grid-stage-cards button span,.grid-kanban h3{background:#e9e4f1;color:#493559;border:1px solid #cec4dc;border-radius:5px}
 .grid-stage-cards button span{box-sizing:border-box;width:100%;padding:4px 2px}
 
-.grid-kanban h3{background:#493559;color:#fff;border:1px solid #493559;border-radius:0}
+.grid-kanban h3{background:#28629a;color:#fff;border:1px solid #174675;border-radius:0}
 
 .grid-search-actions{display:flex;gap:6px}.monday-grid-filters>label{min-width:0}.monday-grid-filters input[type=search]{min-width:0;width:100%}@media(max-width:850px){.grid-search-actions{grid-column:1/-1}}

@@ -1,11 +1,11 @@
-import {gridStage,gridStages} from './grid-stages.js';
+import {gridStage,gridStages,gridStageLabels} from './grid-stages.js';
 import {formatCrmDate} from './crm-standards.js';
 
 const route='#grid-management';
 const monday='https://yelloenergy.monday.com';
 const workspaceHref=`${route}/workspace`;
 const esc=value=>String(value??'').replace(/[&<>"']/g,char=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[char]));
-const emptyFilters=()=>({query:'',statuses:['New Order'],months:[],years:[],page:1});
+const emptyFilters=()=>({query:'',statuses:['Order Arrives'],months:[],years:[],page:1});
 const pageSize=20;
 
 function plain(value){
@@ -90,13 +90,11 @@ function checkboxFilter(name,label,all,choices,selected){
 function showRegister(panel,{board,items},completed){
   const year=new Intl.DateTimeFormat('en-AU',{timeZone:'Australia/Sydney',year:'numeric'}).format(new Date());
   const filters=emptyFilters();
-  const current=completed?items.filter(item=>item.group?.title==='Completed'||gridStage(item)==='Meter Approved'||item.column_values.status==='Completed'):items.filter(item=>String(plain(item.column_values.status_1_mkmcbsks))===year);
-  const first=['name','status','dropdown_mkzdf6rq','text_mm99a7ws','approvalType','installDate'];
-  const excluded=new Set([...first,'email4','status_1_mkmcbsks','connect_boards_mkm196vf']);
+  const current=completed?items.filter(item=>item.group?.title==='Completed'||gridStage(item)==='Meter Done'||item.column_values.status==='Completed'):items.filter(item=>String(plain(item.column_values.status_1_mkmcbsks))===year);
+  const ids=['name','status','dropdown_mkzdf6rq','text_mm99a7ws','approvalType','date4','installDate','date8','date0'];
   const columns=new Map(board.columns.map(c=>[c.id,c]));
-  columns.set('approvalType',{title:'Approval Type'});
-  columns.set('installDate',{title:'Install Date'});
-  const ids=[...first,...board.columns.map(c=>c.id).filter(id=>!excluded.has(id))];
+  columns.set('approvalType',{id:'approvalType',title:'Work Type'});
+  columns.set('installDate',{id:'installDate',title:'Install Date'});
 
   document.querySelector('#page-description').textContent='Grid and net meter applications';
   const yearChoices=completed?[...new Set(current.map(item=>appliedMonth(item).slice(0,4)).filter(Boolean))].sort().reverse().map(y=>[y,y]):[];
@@ -104,7 +102,7 @@ function showRegister(panel,{board,items},completed){
     <form class="mg-register-tools monday-grid-filters"><label>Search<input type="search" name="query" placeholder="Client, provider, NMI or approval number" value="${esc(filters.query)}"></label>
       ${completed?checkboxFilter('years','Year','All Years',yearChoices,filters.years):''}
       ${checkboxFilter('months','Month','All Months',monthChoices,filters.months)}
-      ${checkboxFilter('statuses','Grid Status','All Statuses',gridStages.map(stage=>[stage,stage]),filters.statuses)}
+      ${checkboxFilter('statuses','Grid Status','All Statuses',gridStageLabels.map(stage=>[stage,stage]),filters.statuses)}
       <button class="sales-button primary" type="submit">Submit</button><button class="sales-button" type="button" id="monday-grid-clear">Clear</button></form>
     <p id="monday-grid-result" aria-live="polite"></p>
     <div class="grid-register-scroll" tabindex="0" role="region" aria-label="Grid and net approvals register"><table class="grid-register monday-grid-table current-grid-table"><thead><tr>${ids.map(id=>`<th scope="col">${esc(columns.get(id).title)}</th>`).join('')}</tr></thead><tbody></tbody></table></div>
@@ -118,7 +116,7 @@ function showRegister(panel,{board,items},completed){
       summary.textContent=checked.map(input=>input.parentElement.textContent.trim()).join(', ')||summary.dataset.all;
       const all=menu.querySelector('[data-select-all]');
       if(all){
-        all.checked=checked.length===gridStages.length;
+        all.checked=checked.length===gridStageLabels.length;
         all.indeterminate=checked.length>0&&!all.checked;
         if(all.checked)summary.textContent=summary.dataset.all;
         if(!checked.length)summary.textContent='Choose statuses';
@@ -152,10 +150,10 @@ function showRegister(panel,{board,items},completed){
     if(!completed){
       const counts=new Map();
       for(const item of matches)counts.set(gridStage(item),(counts.get(gridStage(item))||0)+1);
-      const cards=gridStages.map(stage=>[stage,counts.get(stage)||0]);
+      const cards=gridStageLabels.map(stage=>[stage,counts.get(stage)||0]);
       panel.querySelector('.grid-stage-cards').innerHTML=cards.map(([key,count])=>`<button type="button" data-grid-status="${esc(key)}" aria-pressed="${filters.statuses.length===1&&filters.statuses[0]===key}"><span>${esc(key)}</span><strong>${count}</strong></button>`).join('');
     }
-    const rows=filters.statuses.length===gridStages.length?matches:matches.filter(item=>filters.statuses.includes(gridStage(item)));
+    const rows=filters.statuses.length===gridStageLabels.length?matches:matches.filter(item=>filters.statuses.includes(gridStage(item)));
     const pages=Math.max(1,Math.ceil(rows.length/pageSize));
     filters.page=Math.min(filters.page,pages);
     const start=(filters.page-1)*pageSize;
@@ -172,8 +170,8 @@ function showRegister(panel,{board,items},completed){
       }).join('')}</tr>`;
     }).join('')||`<tr><td colspan="${ids.length}">No matching jobs.</td></tr>`;
     panel.querySelector('#monday-grid-result').textContent=`${rows.length} jobs`;
-    const legacy=matches.filter(item=>!gridStages.includes(gridStage(item))).length;
-    if(legacy&&filters.statuses.length===gridStages.length)panel.querySelector('#monday-grid-result').textContent+=` · ${legacy} with a legacy status outside the eight stages`;
+    const legacy=matches.filter(item=>!gridStageLabels.includes(gridStage(item))).length;
+    if(legacy&&filters.statuses.length===gridStageLabels.length)panel.querySelector('#monday-grid-result').textContent+=` · ${legacy} with a legacy status outside the current workflow`;
     panel.querySelector('#monday-grid-page').textContent=`${filters.page} / ${pages}`;
     panel.querySelector('#monday-grid-prev').disabled=filters.page===1;
     panel.querySelector('#monday-grid-next').disabled=filters.page===pages;
@@ -182,7 +180,7 @@ function showRegister(panel,{board,items},completed){
   toolbar.onsubmit=e=>{
     e.preventDefault();
     const data=new FormData(toolbar);
-    Object.assign(filters,{query:data.get('query'),years:data.getAll('years'),months:data.getAll('months'),statuses:data.has('statuses')?data.getAll('statuses'):['New Order'],page:1});
+    Object.assign(filters,{query:data.get('query'),years:data.getAll('years'),months:data.getAll('months'),statuses:data.has('statuses')?data.getAll('statuses'):['Order Arrives'],page:1});
     syncStatuses();
     closeMenus();
     renderRows();
@@ -244,8 +242,8 @@ function showRecord(panel,board,item,completed){
     <div class="monday-grid-detail-layout">
       ${section('Grid approval',approval)}
       <section class="monday-grid-card"><h3>Installation and approval</h3>
-        <form class="grid-extra-form"><label>Grid Status<select name="stage"><option value="">Use source status (${esc(gridStage({...item,workflow:{}}))})</option>${gridStages.map(stage=>`<option ${stage===item.workflow?.stage?'selected':''}>${stage}</option>`).join('')}</select></label><label>Approval Type<select name="approvalType"><option value="">Not given</option>${['Standard','Complex'].map(type=>`<option ${type===item.workflow?.approvalType?'selected':''}>${type}</option>`).join('')}</select></label>
-        <small>Complex approvals require additional information.</small>
+        <form class="grid-extra-form"><label>Grid Status<select name="stage"><option value="">Use source status (${esc(gridStage({...item,workflow:{}}))})</option>${gridStageLabels.map((stage,i)=>`<option value="${gridStages[i]}" ${item.workflow?.stage&&stage===gridStage(item)?'selected':''}>${stage}</option>`).join('')}</select></label><label>Work Type<select name="approvalType"><option value="">Not given</option>${['Standard','Complex'].map(type=>`<option ${type===item.workflow?.approvalType?'selected':''}>${type}</option>`).join('')}</select></label>
+        <small>Complex work requires additional information. Urgent applications must be handled in Australia.</small>
         <label>Install Date<input type="date" name="installDate" value="${esc(item.workflow?.installDate)}"></label>
         <button class="sales-button" type="submit">Save</button><span role="status"></span></form></section>
       ${item.workflow?.installDate?section('Net meter',meter):'<section class="monday-grid-card"><h3>Net meter</h3><p>Enter the install date to open this section.</p></section>'}

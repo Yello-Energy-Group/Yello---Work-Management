@@ -77,3 +77,4 @@
 .grid-app-totals strong{font-size:18px}
 .mg-register-tools.monday-grid-filters{display:grid;grid-template-columns:minmax(150px,2fr) repeat(2,minmax(100px,1fr)) auto auto;align-items:end}
 @media(max-width:850px){.mg-register-tools.monday-grid-filters{grid-template-columns:repeat(2,minmax(0,1fr))}.grid-app-totals{margin-inline-start:0}}
+.monday-grid-filters .mg-filter-field{position:relative;z-index:6}.monday-grid-filters summary span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.monday-grid-filters .mg-filter-options label{display:flex;align-items:center}

@@ -5,7 +5,7 @@ const route='#grid-management';
 const monday='https://yelloenergy.monday.com';
 const workspaceHref=`${route}/workspace`;
 const esc=value=>String(value??'').replace(/[&<>"']/g,char=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[char]));
-const emptyFilters=()=>({query:'',statuses:['New Order'],months:[],years:[],page:1});
+const emptyFilters=()=>({search:{},statuses:['New Order'],months:[],years:[],page:1});
 const pageSize=20;
 
 function plain(value){
@@ -102,6 +102,13 @@ function renderKanban(board,rows){
     ${jobs.map(job=>`<a href="${route}/monday/${encodeURIComponent(job.id)}"><strong title="${esc(job.name)}">${esc(job.name)}</strong><small>${esc(plain(job.column_values.dropdown_mkzdf6rq)||'Provider not given')}</small></a>`).join('')||'<small>No jobs</small>'}</section>`).join('');
 }
 
+const gridSearchFields=[
+  ['client','Client Name or Email'],
+  ['dropdown_mkzdf6rq','Grid Provider'],
+  ['text_mm99a7ws','NMI'],
+  ['text_mkm18srn','Approval Number']
+];
+
 function showRegister(panel,{board,items},completed){
   const year=new Intl.DateTimeFormat('en-AU',{timeZone:'Australia/Sydney',year:'numeric'}).format(new Date());
   const filters=emptyFilters();
@@ -114,11 +121,11 @@ function showRegister(panel,{board,items},completed){
   document.querySelector('#page-description').textContent='Grid and net meter applications';
   const yearChoices=completed?[...new Set(current.map(item=>appliedMonth(item).slice(0,4)).filter(Boolean))].sort().reverse().map(y=>[y,y]):[];
   panel.innerHTML=`${navigation(completed,completed?undefined:items)}${completed?'':`<section class="grid-kpis"><h2>Grid status · ${year}</h2><div class="grid-kpi-layout"><aside><strong>Admin Work</strong><span>Total Outstanding Applications</span><strong>${current.filter(item=>!isCompletedOrder(item)).length}</strong></aside><div class="grid-stage-cards"></div></div></section>`}
-    <form class="mg-register-tools monday-grid-filters"><label>Search<input type="search" name="query" placeholder="Client, provider, NMI or approval number" value="${esc(filters.query)}"></label>
+    <form class="mg-register-tools monday-grid-filters" aria-label="Grid application search"><div class="grid-search-actions"><button class="sales-button primary" type="submit">Submit</button><button class="sales-button" type="button" id="monday-grid-clear">Clear</button></div>
       ${completed?checkboxFilter('years','Year','All Years',yearChoices,filters.years):''}
       ${checkboxFilter('months','Month','All Months',monthChoices,filters.months)}
       ${checkboxFilter('statuses','Grid Status','All Statuses',gridStageLabels.map(stage=>[stage,stage]),filters.statuses)}
-      <button class="sales-button primary" type="submit">Submit</button><button class="sales-button" type="button" id="monday-grid-clear">Clear</button></form>
+      ${gridSearchFields.map(([key,label])=>`<label>${label}<input type="search" name="${key}"></label>`).join('')}</form>
     ${completed?'':`<div class="grid-view-switch" role="group" aria-label="Grid application view"><button class="sales-button" data-view="register" aria-pressed="true">Register</button><button class="sales-button" data-view="kanban" aria-pressed="false">Kanban</button></div><div class="grid-kanban" aria-label="Grid application Kanban" role="region" hidden></div>`}
     <p id="monday-grid-result" aria-live="polite"></p>
     <div class="grid-register-scroll" tabindex="0" role="region" aria-label="Grid and net approvals register"><table class="grid-register monday-grid-table current-grid-table"><thead><tr>${ids.map(id=>`<th scope="col">${esc(columns.get(id).title)}</th>`).join('')}</tr></thead><tbody></tbody></table></div>
@@ -177,10 +184,10 @@ function showRegister(panel,{board,items},completed){
   };
   refreshSummaries();
   function renderRows(){
-    const query=filters.query.trim().toLowerCase();
+    const terms=Object.entries(filters.search);
     const candidates=view==='kanban'?current.filter(item=>!isCompletedOrder(item)):current;
     const matches=candidates.filter(item=>(!filters.years.length||filters.years.includes(appliedMonth(item).slice(0,4)))&&(!filters.months.length||filters.months.includes(appliedMonth(item).slice(5)))&&
-      [item.name,...['dropdown_mkzdf6rq','text_mm99a7ws','text_mkm18srn','email4'].map(id=>plain(item.column_values[id]))].some(v=>String(v).toLowerCase().includes(query)));
+      terms.every(([key,term])=>{const value=key==='client'?[item.name,plain(item.column_values.email4)].join(' '):plain(item.column_values[key]);return String(value).toLowerCase().includes(term);}));
     if(!completed){
       const counts=new Map();
       for(const item of matches)counts.set(gridStage(item),(counts.get(gridStage(item))||0)+1);
@@ -215,14 +222,14 @@ function showRegister(panel,{board,items},completed){
   toolbar.onsubmit=e=>{
     e.preventDefault();
     const data=new FormData(toolbar);
-    Object.assign(filters,{query:data.get('query'),years:data.getAll('years'),months:data.getAll('months'),statuses:data.has('statuses')?data.getAll('statuses'):['New Order'],page:1});
+    Object.assign(filters,{search:Object.fromEntries(gridSearchFields.map(([key])=>[key,data.get(key).trim().toLowerCase()]).filter(([,term])=>term)),years:data.getAll('years'),months:data.getAll('months'),statuses:data.has('statuses')?data.getAll('statuses'):['New Order'],page:1});
     syncStatuses();
     closeMenus();
     renderRows();
   };
   toolbar.querySelector('#monday-grid-clear').onclick=()=>{
     Object.assign(filters,emptyFilters());
-    toolbar.elements.query.value='';
+    toolbar.querySelectorAll('input[type=search]').forEach(input=>input.value='');
     toolbar.querySelectorAll('input[type=checkbox]').forEach(input=>input.checked=false);
     syncStatuses();
     closeMenus();

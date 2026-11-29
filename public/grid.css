@@ -93,12 +93,14 @@
 .grid-app-totals{margin-inline-start:auto;display:flex;gap:8px;flex-wrap:wrap}
 .grid-app-totals span{display:grid;gap:2px;padding:6px 12px;background:#12365a;color:white;border-radius:6px;font-size:12px}
 .grid-app-totals strong{font-size:18px;text-align:center}
-.mg-register-tools.monday-grid-filters{display:grid;grid-template-columns:minmax(150px,2fr) repeat(2,minmax(100px,1fr)) auto auto;align-items:end}
+.mg-register-tools.monday-grid-filters{display:grid;grid-template-columns:auto repeat(6,minmax(0,1fr));align-items:end}
 @media(max-width:850px){.mg-register-tools.monday-grid-filters{grid-template-columns:repeat(2,minmax(0,1fr))}.grid-app-totals{margin-inline-start:0}}
 .monday-grid-filters .mg-filter-field{position:relative;z-index:6}.monday-grid-filters summary span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.monday-grid-filters .mg-filter-options label{display:flex;align-items:center}
-@media(min-width:851px){.monday-grid-filters:has(#grid-years-label){grid-template-columns:minmax(150px,2fr) repeat(3,minmax(100px,1fr)) auto auto}}
+@media(min-width:851px){.monday-grid-filters:has(#grid-years-label){grid-template-columns:auto repeat(7,minmax(0,1fr))}}
 
 .grid-stage-cards button span,.grid-kanban h3{background:#e9e4f1;color:#493559;border:1px solid #cec4dc;border-radius:5px}
 .grid-stage-cards button span{box-sizing:border-box;width:100%;padding:4px 2px}
 
 .grid-kanban h3{background:#493559;color:#fff;border:1px solid #493559;border-radius:0}
+
+.grid-search-actions{display:flex;gap:6px}.monday-grid-filters>label{min-width:0}.monday-grid-filters input[type=search]{min-width:0;width:100%}@media(max-width:850px){.grid-search-actions{grid-column:1/-1}}

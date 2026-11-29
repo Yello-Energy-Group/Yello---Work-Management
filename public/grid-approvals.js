@@ -113,7 +113,7 @@ function showRegister(panel,{board,items},completed){
 
   document.querySelector('#page-description').textContent='Grid and net meter applications';
   const yearChoices=completed?[...new Set(current.map(item=>appliedMonth(item).slice(0,4)).filter(Boolean))].sort().reverse().map(y=>[y,y]):[];
-  panel.innerHTML=`${navigation(completed,completed?undefined:items)}${completed?'':`<section class="grid-kpis"><h2>Grid status · ${year}</h2><div class="grid-kpi-layout"><aside><strong>Admin Work</strong><span>Complete Grid Applications</span></aside><div class="grid-stage-cards"></div></div></section>`}
+  panel.innerHTML=`${navigation(completed,completed?undefined:items)}${completed?'':`<section class="grid-kpis"><h2>Grid status · ${year}</h2><div class="grid-kpi-layout"><aside><strong>Admin Work</strong><span>Total Outstanding Applications</span><strong>${current.filter(item=>!isCompletedOrder(item)).length}</strong></aside><div class="grid-stage-cards"></div></div></section>`}
     <form class="mg-register-tools monday-grid-filters"><label>Search<input type="search" name="query" placeholder="Client, provider, NMI or approval number" value="${esc(filters.query)}"></label>
       ${completed?checkboxFilter('years','Year','All Years',yearChoices,filters.years):''}
       ${checkboxFilter('months','Month','All Months',monthChoices,filters.months)}

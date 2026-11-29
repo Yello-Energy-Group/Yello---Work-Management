@@ -87,6 +87,17 @@ function checkboxFilter(name,label,all,choices,selected){
     </div></fieldset></details></div>`;
 }
 
+function renderKanban(board,rows){
+  const lanes=new Map(gridStageLabels.map(stage=>[stage,[]]));
+  for(const item of rows){
+    const stage=gridStage(item);
+    if(!lanes.has(stage))lanes.set(stage,[]);
+    lanes.get(stage).push(item);
+  }
+  board.innerHTML=[...lanes].map(([stage,jobs])=>`<section><h3>${esc(stage)} <span>${jobs.length}</span></h3>
+    ${jobs.map(job=>`<a href="${route}/monday/${encodeURIComponent(job.id)}"><strong>${esc(job.name)}</strong><small>${esc(plain(job.column_values.dropdown_mkzdf6rq)||'Provider not given')}</small></a>`).join('')||'<small>No jobs</small>'}</section>`).join('');
+}
+
 function showRegister(panel,{board,items},completed){
   const year=new Intl.DateTimeFormat('en-AU',{timeZone:'Australia/Sydney',year:'numeric'}).format(new Date());
   const filters=emptyFilters();
@@ -104,11 +115,29 @@ function showRegister(panel,{board,items},completed){
       ${checkboxFilter('months','Month','All Months',monthChoices,filters.months)}
       ${checkboxFilter('statuses','Grid Status','All Statuses',gridStageLabels.map(stage=>[stage,stage]),filters.statuses)}
       <button class="sales-button primary" type="submit">Submit</button><button class="sales-button" type="button" id="monday-grid-clear">Clear</button></form>
+    ${completed?'':`<div class="grid-view-switch" role="group" aria-label="Grid application view"><button class="sales-button" data-view="register" aria-pressed="true">Register</button><button class="sales-button" data-view="kanban" aria-pressed="false">Kanban</button></div><div class="grid-kanban" aria-label="Grid application Kanban" role="region" hidden></div>`}
     <p id="monday-grid-result" aria-live="polite"></p>
     <div class="grid-register-scroll" tabindex="0" role="region" aria-label="Grid and net approvals register"><table class="grid-register monday-grid-table current-grid-table"><thead><tr>${ids.map(id=>`<th scope="col">${esc(columns.get(id).title)}</th>`).join('')}</tr></thead><tbody></tbody></table></div>
     <div class="mg-pagination"><span>20 records per page</span><div><button class="sales-button" id="monday-grid-prev">← Previous</button><span id="monday-grid-page"></span><button class="sales-button" id="monday-grid-next">Next →</button></div></div>
     <a class="sales-button" href="${workspaceHref}">Local workflow</a>`;
   const toolbar=panel.querySelector('.monday-grid-filters');
+  const kanban=panel.querySelector('.grid-kanban');
+  let view='register';
+  const viewStatuses={register:filters.statuses,kanban:[...gridStageLabels]};
+  if(kanban)panel.querySelector('.grid-view-switch').onclick=e=>{
+    const button=e.target.closest('[data-view]');
+    if(!button||button.dataset.view===view)return;
+    viewStatuses[view]=filters.statuses;
+    view=button.dataset.view;
+    filters.statuses=viewStatuses[view];
+    filters.page=1;
+    for(const toggle of button.parentElement.children)toggle.setAttribute('aria-pressed',String(toggle===button));
+    kanban.hidden=view!=='kanban';
+    panel.querySelector('.grid-register-scroll').hidden=!kanban.hidden;
+    panel.querySelector('.mg-pagination').hidden=!kanban.hidden;
+    syncStatuses();
+    renderRows();
+  };
   function refreshSummaries(){
     for(const menu of toolbar.querySelectorAll('details')){
       const summary=menu.querySelector('[data-all]');
@@ -154,6 +183,7 @@ function showRegister(panel,{board,items},completed){
       panel.querySelector('.grid-stage-cards').innerHTML=cards.map(([key,count])=>`<button type="button" data-grid-status="${esc(key)}" aria-pressed="${filters.statuses.length===1&&filters.statuses[0]===key}"><span>${esc(key)}</span><strong>${count}</strong></button>`).join('');
     }
     const rows=filters.statuses.length===gridStageLabels.length?matches:matches.filter(item=>filters.statuses.includes(gridStage(item)));
+    if(view==='kanban')renderKanban(kanban,rows);
     const pages=Math.max(1,Math.ceil(rows.length/pageSize));
     filters.page=Math.min(filters.page,pages);
     const start=(filters.page-1)*pageSize;

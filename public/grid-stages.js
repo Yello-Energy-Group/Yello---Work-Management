@@ -1,5 +1,5 @@
 const stages = [
-  ['New Order', 'Order Arrives'],
+  ['New Order', 'New Order'],
   ['Urgent', 'Urgent'],
   ['Grid Applied', 'Grid Applied'],
   ['Install Approved', 'Install Done'],
@@ -23,6 +23,6 @@ export function gridStage(item) {
   if (meter === 'Completed' || meter === 'Meter Approved') return 'Meter Done';
   if (meter === 'Applied' || source === 'Meter-Applied Email') return 'Meter Applied';
   if (['Grid - Applied','Grid Approved','Grid Approved - BAT E'].includes(source)) return 'Grid Applied';
-  if (!source || source === 'Grid Waiting') return 'Order Arrives';
+  if (!source || source === 'Grid Waiting') return 'New Order';
   return typeof source === 'string' ? source : 'Unclassified';
 }

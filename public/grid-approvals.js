@@ -5,7 +5,7 @@ const route='#grid-management';
 const monday='https://yelloenergy.monday.com';
 const workspaceHref=`${route}/workspace`;
 const esc=value=>String(value??'').replace(/[&<>"']/g,char=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[char]));
-const emptyFilters=()=>({query:'',statuses:['Order Arrives'],months:[],years:[],page:1});
+const emptyFilters=()=>({query:'',statuses:['New Order'],months:[],years:[],page:1});
 const pageSize=20;
 
 function plain(value){
@@ -210,7 +210,7 @@ function showRegister(panel,{board,items},completed){
   toolbar.onsubmit=e=>{
     e.preventDefault();
     const data=new FormData(toolbar);
-    Object.assign(filters,{query:data.get('query'),years:data.getAll('years'),months:data.getAll('months'),statuses:data.has('statuses')?data.getAll('statuses'):['Order Arrives'],page:1});
+    Object.assign(filters,{query:data.get('query'),years:data.getAll('years'),months:data.getAll('months'),statuses:data.has('statuses')?data.getAll('statuses'):['New Order'],page:1});
     syncStatuses();
     closeMenus();
     renderRows();

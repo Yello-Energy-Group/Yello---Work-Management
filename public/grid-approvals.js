@@ -5,8 +5,7 @@ const route='#grid-management';
 const monday='https://yelloenergy.monday.com';
 const workspaceHref=`${route}/workspace`;
 const esc=value=>String(value??'').replace(/[&<>"']/g,char=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[char]));
-const emptyFilters=()=>({query:'',status:'',statuses:[],months:[],page:1});
-const registerFilters=[emptyFilters(),emptyFilters()];
+const emptyFilters=()=>({query:'',statuses:['New Order'],months:[],page:1});
 const pageSize=20;
 
 function plain(value){
@@ -83,13 +82,14 @@ function checkboxFilter(name,label,all,choices,selected){
   return `<div class="mg-filter-field"><span id="grid-${name}-label">${label}</span>
     <details name="grid-register-filter"><summary aria-labelledby="grid-${name}-label grid-${name}-summary"><span id="grid-${name}-summary" data-all="${all}"></span></summary>
     <fieldset><legend class="mg-visually-hidden">${label}</legend><div class="mg-filter-options">
+    ${name==='statuses'?'<label><input type="checkbox" data-select-all>Select All</label>':''}
     ${choices.map(([value,text])=>`<label><input type="checkbox" name="${name}" value="${esc(value)}" ${selected.includes(value)?'checked':''}>${esc(text)}</label>`).join('')}
     </div></fieldset></details></div>`;
 }
 
 function showRegister(panel,{board,items},completed){
   const year=new Intl.DateTimeFormat('en-AU',{timeZone:'Australia/Sydney',year:'numeric'}).format(new Date());
-  const filters=registerFilters[Number(completed)];
+  const filters=emptyFilters();
   const current=completed?items.filter(item=>item.group?.title==='Completed'||gridStage(item)==='Meter Approved'||item.column_values.status==='Completed'):items.filter(item=>String(plain(item.column_values.status_1_mkmcbsks))===year);
   const first=['name','status','dropdown_mkzdf6rq','text_mm99a7ws','approvalType','installDate'];
   const excluded=new Set([...first,'email4','status_1_mkmcbsks','connect_boards_mkm196vf']);
@@ -102,7 +102,7 @@ function showRegister(panel,{board,items},completed){
   panel.innerHTML=`${navigation(completed,items)}<section class="grid-kpis"><h2>Grid status · ${completed?'Completed Orders':year}</h2><div class="grid-kpi-layout"><aside><strong>Admin Work</strong><span>Complete Grid Applications</span></aside><div class="grid-stage-cards"></div></div></section>
     <form class="mg-register-tools monday-grid-filters"><label>Search<input type="search" name="query" placeholder="Client, provider, NMI or approval number" value="${esc(filters.query)}"></label>
       ${checkboxFilter('months','Month','All Months',monthChoices,filters.months)}
-      ${checkboxFilter('statuses','Status','All Statuses',gridStages.map(stage=>[stage,stage]),filters.statuses)}
+      ${checkboxFilter('statuses','Grid Status','All Statuses',gridStages.map(stage=>[stage,stage]),filters.statuses)}
       <button class="sales-button primary" type="submit">Submit</button><button class="sales-button" type="button" id="monday-grid-clear">Clear</button></form>
     <p id="monday-grid-result" aria-live="polite"></p>
     <div class="grid-register-scroll" tabindex="0" role="region" aria-label="Grid and net approvals register"><table class="grid-register monday-grid-table current-grid-table"><thead><tr>${ids.map(id=>`<th scope="col">${esc(columns.get(id).title)}</th>`).join('')}</tr></thead><tbody></tbody></table></div>
@@ -112,13 +112,31 @@ function showRegister(panel,{board,items},completed){
   function refreshSummaries(){
     for(const menu of toolbar.querySelectorAll('details')){
       const summary=menu.querySelector('[data-all]');
-      const checked=[...menu.querySelectorAll('input:checked')];
+      const checked=[...menu.querySelectorAll('input[name]:checked')];
       summary.textContent=checked.map(input=>input.parentElement.textContent.trim()).join(', ')||summary.dataset.all;
+      const all=menu.querySelector('[data-select-all]');
+      if(all){
+        all.checked=checked.length===gridStages.length;
+        all.indeterminate=checked.length>0&&!all.checked;
+        if(all.checked)summary.textContent=summary.dataset.all;
+        if(!checked.length)summary.textContent='Choose statuses';
+      }
       summary.title=summary.textContent;
     }
   }
   function closeMenus(){toolbar.querySelectorAll('details[open]').forEach(menu=>menu.open=false);}
-  toolbar.onchange=refreshSummaries;
+  function syncStatuses(){
+    for(const input of toolbar.querySelectorAll('[name=statuses]')){
+      input.checked=filters.statuses.includes(input.value);
+    }
+    refreshSummaries();
+  }
+  toolbar.onchange=e=>{
+    if(e.target.matches('[data-select-all]')){
+      for(const input of toolbar.querySelectorAll('[name=statuses]'))input.checked=e.target.checked;
+    }
+    refreshSummaries();
+  };
   toolbar.onfocusout=e=>{if(!toolbar.contains(e.relatedTarget))closeMenus();};
   toolbar.onkeydown=e=>{
     const menu=e.target.closest('details[open]');
@@ -127,13 +145,13 @@ function showRegister(panel,{board,items},completed){
   refreshSummaries();
   function renderRows(){
     const query=filters.query.trim().toLowerCase();
-    const matches=current.filter(item=>(!filters.months.length||filters.months.includes(appliedMonth(item).slice(5)))&&(!filters.statuses.length||filters.statuses.includes(gridStage(item)))&&
+    const matches=current.filter(item=>(!filters.months.length||filters.months.includes(appliedMonth(item).slice(5)))&&
       [item.name,...['dropdown_mkzdf6rq','text_mm99a7ws','text_mkm18srn','email4'].map(id=>plain(item.column_values[id]))].some(v=>String(v).toLowerCase().includes(query)));
     const counts=new Map();
     for(const item of matches)counts.set(gridStage(item),(counts.get(gridStage(item))||0)+1);
     const cards=gridStages.map(stage=>[stage,counts.get(stage)||0]);
-    panel.querySelector('.grid-stage-cards').innerHTML=cards.map(([key,count])=>`<button type="button" data-grid-status="${esc(key)}" aria-pressed="${key===filters.status}"><span>${esc(key)}</span><strong>${count}</strong></button>`).join('');
-    const rows=matches.filter(item=>!filters.status||gridStage(item)===filters.status);
+    panel.querySelector('.grid-stage-cards').innerHTML=cards.map(([key,count])=>`<button type="button" data-grid-status="${esc(key)}" aria-pressed="${filters.statuses.length===1&&filters.statuses[0]===key}"><span>${esc(key)}</span><strong>${count}</strong></button>`).join('');
+    const rows=filters.statuses.length===gridStages.length?matches:matches.filter(item=>filters.statuses.includes(gridStage(item)));
     const pages=Math.max(1,Math.ceil(rows.length/pageSize));
     filters.page=Math.min(filters.page,pages);
     const start=(filters.page-1)*pageSize;
@@ -151,16 +169,17 @@ function showRegister(panel,{board,items},completed){
     }).join('')||`<tr><td colspan="${ids.length}">No matching jobs.</td></tr>`;
     panel.querySelector('#monday-grid-result').textContent=`${rows.length} jobs`;
     const legacy=matches.filter(item=>!gridStages.includes(gridStage(item))).length;
-    if(legacy&&!filters.status)panel.querySelector('#monday-grid-result').textContent+=` · ${legacy} with a legacy status outside the eight stages`;
+    if(legacy&&filters.statuses.length===gridStages.length)panel.querySelector('#monday-grid-result').textContent+=` · ${legacy} with a legacy status outside the eight stages`;
     panel.querySelector('#monday-grid-page').textContent=`${filters.page} / ${pages}`;
     panel.querySelector('#monday-grid-prev').disabled=filters.page===1;
     panel.querySelector('#monday-grid-next').disabled=filters.page===pages;
   }
-  panel.querySelector('.grid-kpis').onclick=e=>{const b=e.target.closest('[data-grid-status]');if(b){filters.status=filters.status===b.dataset.gridStatus?'':b.dataset.gridStatus;filters.page=1;renderRows();}};
+  panel.querySelector('.grid-kpis').onclick=e=>{const b=e.target.closest('[data-grid-status]');if(b){filters.statuses=[b.dataset.gridStatus];syncStatuses();filters.page=1;renderRows();}};
   toolbar.onsubmit=e=>{
     e.preventDefault();
     const data=new FormData(toolbar);
-    Object.assign(filters,{query:data.get('query'),months:data.getAll('months'),statuses:data.getAll('statuses'),status:'',page:1});
+    Object.assign(filters,{query:data.get('query'),months:data.getAll('months'),statuses:data.has('statuses')?data.getAll('statuses'):['New Order'],page:1});
+    syncStatuses();
     closeMenus();
     renderRows();
   };
@@ -168,7 +187,7 @@ function showRegister(panel,{board,items},completed){
     Object.assign(filters,emptyFilters());
     toolbar.elements.query.value='';
     toolbar.querySelectorAll('input[type=checkbox]').forEach(input=>input.checked=false);
-    refreshSummaries();
+    syncStatuses();
     closeMenus();
     renderRows();
   };

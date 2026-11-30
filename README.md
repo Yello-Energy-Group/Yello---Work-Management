@@ -10,10 +10,10 @@ Updated 12 November 2026: crossover client records now use one source-document r
 
 ## Run
 
-Node.js 22 or later; no package installation is required.
+Node.js 22.13 or later; no package installation is required.
 
 ```sh
-node scripts/serve.mjs
+WORK_CRM_REVIEW_USER_ID=nivaa node scripts/serve.mjs
 ```
 
 Open http://127.0.0.1:3114. Set `PORT` to select another port.
@@ -60,7 +60,13 @@ This dependency-free HTML/CSS/JavaScript review application uses a local Node AP
 
 ### Local data and access
 
-Node 22 or later is required. Run `node scripts/serve.mjs` and open `http://127.0.0.1:3114`. The server binds to loopback and starts with sample client records. The review role defaults to Management. Set `WORK_CRM_REVIEW_ROLE=rep` and `WORK_CRM_REVIEW_REP` to test assigned-rep access. To test receipt verification or senior escalation, set `WORK_CRM_PAYMENT_REVIEW_AUTHORITY` to `accountant` or `senior-management` for the Management instance.
+Task 9 uses a server-selected local staff identity. In PowerShell, run `$env:WORK_CRM_REVIEW_USER_ID = "nivaa"`, then `npm start`. Open `http://127.0.0.1:3114`. Restart with a different staff ID to switch reviewer. With no identity the app shows an access message. Use synthetic data on loopback. A named review instance represents one person for all requests to that process.
+
+The initial Company dashboard and report are available to `vick`, `vinita`, `nivaa` and `nidhi`. Projects (`reginald`, `sam`) and Finance (`daniel`) have their own views. Each permitted dashboard or report lists jobs from its local workflow without filtering by rep. Dashboard access is independent of the underlying workspace actions. Rectification opens its existing Monday board, where Monday controls editing. Job Management access is deferred for named staff.
+
+Vick initially has the Permissions sidebar entry. It saves grants and delegated Super Admin authority in a local SQLite database inside `WORK_CRM_REVIEW_DATA_DIR`. Confirmed full-access reviewers start with edit access to editable workflows. Other staff start with view access to their assigned workspaces. Separate receipt and escalation checks continue to apply. Local prototype configuration still supplies `WORK_CRM_PAYMENT_REVIEW_AUTHORITY` for those checks. Real sign-in and production identity provisioning are separate work.
+
+The earlier workflow regression harness runs with `WORK_CRM_LEGACY_REVIEW=1` and an empty staff ID. Use `npm run check:permissions` for named Task 9 permissions.
 
 The optional environment variables below point to authorised local JSON exports. Keep real exports, customer documents and local review state outside Git.
 

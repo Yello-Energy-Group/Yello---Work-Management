@@ -48,12 +48,12 @@ export async function mountManagement(panel,route){
     if(panel.dataset.managementMount!==token)return;
     context=session;
     if(id){
-      const {record}=await api(`${historical?'/api/completed-projects':'/api/clients'}/${encodeURIComponent(decodeURIComponent(id))}`);
+      const {record}=await api(`${historical?'/api/completed-projects':'/api/sales-orders'}/${encodeURIComponent(decodeURIComponent(id))}`);
       if(panel.dataset.managementMount===token)recordPage(panel,record,slugs.includes(page)?page:'client',completed,new URLSearchParams(query).get('version'));
       return;
     }
     const [{records},archive]=await Promise.all([
-      api('/api/clients'),
+      api('/api/sales-orders'),
       session.role==='management'?api('/api/completed-projects'):{records:[]},
     ]);
     if(panel.dataset.managementMount!==token)return;
@@ -304,7 +304,7 @@ function register(panel,records,completed,state){
     const visible=filtered.slice((state.page-1)*20,state.page*20);
     registerBody.innerHTML=visible.map(r=>{
       const f=r.fields,status=registerStatus(r),clientHref=recordHref(r,completed),sold=signedSaleMeasures(r);
-      const statusCell=context.role==='management'&&!r.archive
+      const statusCell=context.legacyReview&&context.role==='management'&&!r.archive
         ?`<select class="mg-order-status" data-order-id="${esc(r.id)}" aria-label="Order status for ${esc(f['Preferred Name'])}" ${pending.has(r.id)?'disabled':''}>${statuses.includes(status)?'':'<option value="" selected disabled>—</option>'}${statuses.map(option=>`<option value="${option}" ${option===status?'selected':''}>${orderStatusLabel(option)}</option>`).join('')}</select>`
         :`<span class="mg-register-value">${esc(completed?stateLabel(r):orderStatusLabel(status))}</span>`;
       const values=[
@@ -490,7 +490,7 @@ function recordPage(panel,r,page,completed,requestedVersion) {
   const snapshot=current?.snapshot;
   const f=snapshot?{...snapshot.client,'Sale ID':snapshot.saleId,'Client ID':r.fields['Client ID'],'Lead ID':r.fields['Lead ID']}:r.fields;
   const returnHref=completed?archiveHref:registerHref;
-  const endpoint=`${r.archive?'/api/completed-projects':'/api/clients'}/${encodeURIComponent(r.id)}`;
+  const endpoint=`${r.archive?'/api/completed-projects':'/api/sales-orders'}/${encodeURIComponent(r.id)}`;
   const ids=[f['Lead ID'],f['Client ID'],f['Sale ID']].filter(Boolean).join(' · ');
   const versionHref=(target,key)=>`${recordHref(r,completed,target)}${key?`?version=${encodeURIComponent(key)}`:''}`;
   const summary=history.map(entry=>`<li><a href="${versionHref(page,entry.key)}" ${entry===current?'aria-current="true"':''}>${esc(entry.label)}</a>

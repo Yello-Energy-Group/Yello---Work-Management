@@ -1,3 +1,4 @@
+import {openPermissions,staffName,centralArea,requireGrant,authorizeWorkflow,failure} from './work-permissions.mjs';
 import {gridStages} from '../public/grid-stages.js';
 import { mkdir,readFile,writeFile,rename } from 'node:fs/promises';
 import {randomUUID} from 'node:crypto';
@@ -21,7 +22,7 @@ const statePath=path.join(directory,'clients.json');
 // Local review identity is configured by the server, never by a browser field.
 // Replace this adapter with authenticated Sales CRM identity before production.
 const role=process.env.WORK_CRM_REVIEW_ROLE||'management';
-const context={role,actor:process.env.WORK_CRM_REVIEW_ACTOR||(role==='rep'?'Local Rep Reviewer':'Local Management Reviewer'),rep:process.env.WORK_CRM_REVIEW_REP||'Jack'};
+const context={role,actor:staffName(process.env.WORK_CRM_REVIEW_USER_ID?.trim().toLowerCase()) || process.env.WORK_CRM_REVIEW_ACTOR||(role==='rep'?'Local Rep Reviewer':'Local Management Reviewer'),rep:process.env.WORK_CRM_REVIEW_REP||'Jack'};
 const jobContext={...context,userId:process.env.WORK_CRM_REVIEW_USER_ID?.trim().toLowerCase()};
 const paymentRole=process.env.WORK_CRM_PAYMENT_REVIEW_AUTHORITY;
 const paymentContext={...context,paymentAuthority:role==='management'&&['accountant','senior-management'].includes(paymentRole)?paymentRole:''};
@@ -29,6 +30,55 @@ const paymentExamples=role==='management'?await readPaymentExamples(process.env.
 let records;
 let queue=Promise.resolve();
 await mkdir(directory,{recursive:true});
+const userId = jobContext.userId;
+const legacyReview = !userId && process.env.WORK_CRM_LEGACY_REVIEW === '1';
+const permissions = userId ? await openPermissions(directory) : null;
+
+function installRecord(r) {
+  return {id:r.id, revision:r.revision, fields:{'Preferred Name':r.fields['Preferred Name'],'Sale ID':r.fields['Sale ID']},
+    crossover:{submission:r.crossover?.submission}, jobSchedule:r.jobSchedule, installBooking:r.installBooking, projectCompletion:r.projectCompletion};
+}
+
+function salesRecord(r) {
+  const {id,fields,contracts,revision,orderStatus,completedAt,submissionHistory,saleSubmissions,saleSubmissionCorrections}=r;
+  const versions=[...(saleSubmissions ?? []),...(saleSubmissionCorrections ?? [])];
+  const fileIds=new Set(versions.flatMap(snapshot=>(snapshot.documents ?? []).map(file=>file.id)));
+  const documents=r.documents.filter(file=>fileIds.has(file.id));
+  return {id,fields,contracts,revision,orderStatus,completedAt,submissionHistory,saleSubmissions,saleSubmissionCorrections,documents};
+}
+
+function viewClient(r,view,access,sales=false) {
+  const result = project(r,view);
+  if (!result) return result;
+  if (sales) return salesRecord(result);
+  if (!access) return result;
+  // Return workflow data separately from the deferred Job Management conversations.
+  for (const key of ['jobInstructions','jobConversation','jobSignOff']) delete result[key];
+  if (!access.grants['activity-logs']) result.events = [];
+  if (!access.grants['admin-management']) {
+    for (const key of ['gridReview','documentReview','reviewCorrections','revisionShares','crossover','paymentHandoff']) delete result[key];
+  }
+  return result;
+}
+
+async function overviewJobs(area) {
+  const selected = records.filter(r => {
+    if (area === 'projects') return jobVisible(r);
+    if (area === 'finance') return r.installBooking || r.payment || r.crossover?.packingSlip;
+    return r.contracts.length || jobVisible(r) || (area === 'admin' && r.gridReview);
+  });
+  const rows = selected.map(r => ({client:r.fields['Preferred Name'], sale:r.fields['Sale ID']}));
+  if (area === 'admin' || area === 'company') {
+    const grid = await readGridApprovals();
+    for (const item of grid?.items ?? []) rows.push({client:item.name, sale:'',source:'Grid register'});
+  }
+  if (area === 'company') {
+    const archive = await readCompletedProjects();
+    for (const item of archive?.items ?? []) rows.push({client:item.name,sale:'',source:'Completed Sales'});
+  }
+  return rows;
+}
+
 try{records=JSON.parse(await readFile(statePath,'utf8'));}catch{
   records=createClients();
   for(const record of records)if(record.contracts.length){const id=randomUUID();const content=Buffer.from(`FICTIONAL SIGNED CONTRACT EXAMPLE\n${record.fields['Sale ID']}\nFor layout review only. Not a real signed agreement.`);await writeFile(path.join(directory,id),content);record.documents.push({id,label:'Signed Contract',name:'Sample signed contract.txt',type:'text/plain',bytes:content.length,at:record.fields['Last Activity']});}
@@ -72,7 +122,7 @@ await runCrossoverTimers();
 const reminderTimer=setInterval(()=>{runCrossoverTimers().catch(error=>console.error('Crossover reminder persistence failed:',error.message));},60000);
 reminderTimer.unref();
 function json(response,status,value){response.writeHead(status,{'Content-Type':'application/json; charset=utf-8','Cache-Control':'no-store','X-Content-Type-Options':'nosniff'});response.end(JSON.stringify(value));}
-async function readBody(request){let result='',length=0;for await(const chunk of request){length+=chunk.length;if(length>12*1024*1024)throw Error('Request too large. Limit files to 8 MB.');result+=chunk;}return JSON.parse(result||'{}');}
+async function readBody(request){if(Object.hasOwn(request,'workBody'))return request.workBody;let result='',length=0;for await(const chunk of request){length+=chunk.length;if(length>12*1024*1024)throw Error('Request too large. Limit files to 8 MB.');result+=chunk;}return request.workBody=JSON.parse(result||'{}');}
 function readAttachment(body,labels=DOCUMENT_LABELS){
   if(!labels.includes(body.label))throw Error('Choose an approved document label.');
   if(typeof body.content!=='string'||!/^[A-Za-z0-9+/]*={0,2}$/.test(body.content))throw Error('Invalid file content.');
@@ -108,7 +158,45 @@ export async function handleClients(request,response,url){
   if(!url.pathname.startsWith('/api/'))return false;
   try{
     if(!['management','rep'].includes(context.role)){json(response,403,{error:'No authorised review role configured.'});return true;}
+    if(!/^(127\.0\.0\.1|localhost)(:\d+)?$/i.test(request.headers.host||'')){json(response,403,{error:'Local review only.'});return true;}
     if(request.headers.origin&&request.headers.origin!==`http://${request.headers.host}`){json(response,403,{error:'Cross-origin requests are not allowed.'});return true;}
+    const access = permissions?.get(userId);
+    const [, , resource, target, extra] = url.pathname.split('/');
+    const write = request.method !== 'GET';
+    if (url.pathname === '/api/session' && !write) {
+      json(response,200,{...context,userId,access:access ?? null,legacyReview,mode:'Local review identity'});
+      return true;
+    }
+    if (resource === 'permissions') {
+      if (!access?.superAdmin) throw failure(403,'Super Admin permission required.');
+      if (!target && !write) json(response,200,{people:permissions.list(),editable:permissions.editable});
+      else if (target && !extra && request.method==='PUT' && request.headers['content-type']?.startsWith('application/json')) {
+        json(response,200,permissions.save(userId,target,await readBody(request)));
+      } else throw failure(405,'Method not allowed.');
+      return true;
+    }
+    if (resource === 'dashboards' || resource === 'reports') {
+      const area = centralArea(resource,target);
+      if (!area || extra || write) throw failure(404,'View unavailable.');
+      requireGrant(access ?? {grants:{}},resource+'/'+area);
+      json(response,200,{jobs:await overviewJobs(area)});
+      return true;
+    }
+    if (!legacyReview) {
+      if (!access) throw failure(403,'Select a named local review identity on the server.');
+      let action;
+      if (write) {
+        if (request.method !== 'POST' || !request.headers['content-type']?.startsWith('application/json')) throw failure(405,'Method not allowed.');
+        action = (await readBody(request))?.action;
+      }
+      authorizeWorkflow(access,resource,write,action,extra==='documents');
+      if (resource==='inventory-summary' && !write) {
+        json(response,200,{jobs:records.filter(r=>r.contracts.length).map(r=>({
+          client:r.fields['Preferred Name'],sale:r.fields['Sale ID'],packingSlip:r.crossover?.packingSlip?.id ?? ''
+        }))});
+        return true;
+      }
+    }
     const activityRoute=url.pathname.match(/^\/api\/activity(?:\/([\w-]+))?$/);
     if(activityRoute){
       if(context.role!=='management'){json(response,403,{error:'Management permission is required.'});return true;}
@@ -171,7 +259,7 @@ export async function handleClients(request,response,url){
           event(next,context,'Project Completion','Full project completion recorded.',at);
         }else next=updatePayment(current,body,paymentContext,event);
         await persist(records.map(record=>record.id===id?next:record));
-        return paymentView(next);
+        return access && body.action==='full-completion' && !documents ? {revision:next.revision} : paymentView(next);
       });
       queue=job.catch(()=>{});json(response,200,{record:await job,authority:paymentContext.paymentAuthority});return true;
     }
@@ -258,7 +346,6 @@ export async function handleClients(request,response,url){
       queue=job.catch(()=>{});json(response,200,{record:await job});return true;
     }
     await runCrossoverTimers();
-    if(url.pathname==='/api/session'){json(response,200,{...context,mode:'Local sample review — production identity and Sales CRM connection pending'});return true;}
     const workspaceRoute=url.pathname.match(/^\/api\/job-workspace(?:\/([\w-]+))?$/);
     if(workspaceRoute){
       const id=workspaceRoute[1];
@@ -281,7 +368,7 @@ export async function handleClients(request,response,url){
         if(!record)throw Error('Job not found.');
         const next=updateJobWorkspace(record,body,jobContext,event);
         await persist(records.map(r=>r.id===id?next:r));
-        return detail(next);
+        return access && body.action==='schedule' ? {revision:next.revision} : detail(next);
       });
       queue=task.catch(()=>{});json(response,200,{job:await task});return true;
     }
@@ -298,24 +385,27 @@ export async function handleClients(request,response,url){
         const next=bookInstall(current,body,context,event);
         queueBookingDrafts(next);
         await persist(records.map(r=>r.id===id?next:r));
-        return project(next,context);
+        return access ? installRecord(next) : project(next,context);
       });
       queue=job.catch(()=>{});json(response,200,{record:await job});return true;
     }
     if(url.pathname==='/api/job-management'){
       if(context.role!=='management'){json(response,403,{error:'Management permission is required.'});return true;}
       if(request.method!=='GET'){json(response,405,{error:'Read-only job inbox.'});return true;}
-      json(response,200,{records:records.filter(submitted).map(r=>project(r,context))});return true;
+      json(response,200,{records:records.filter(submitted).map(r=>access ? installRecord(r) : project(r,context))});return true;
     }
-    const match=url.pathname.match(/^\/api\/(clients|rep-clients)(?:\/([^/]+))?(?:\/documents(?:\/([^/]+))?)?$/);
+    const match=url.pathname.match(/^\/api\/(clients|rep-clients|sales-orders)(?:\/([^/]+))?(?:\/documents(?:\/([^/]+))?)?$/);
     if(!match){json(response,404,{error:'Not found.'});return true;}
     const [,kind,id,docId]=match;
+    const salesEndpoint=kind==='sales-orders';
+    if(salesEndpoint && write) throw failure(405,'Sales orders are read-only.');
     let view=kind==='rep-clients'?{...context,role:'rep'}:context;
-    if(!id){if(request.method!=='GET'){json(response,405,{error:'Client creation is only allowed through lead generation.'});return true;}json(response,200,{records:records.map(r=>project(r,view)).filter(Boolean)});return true;}
+    if(!id){if(request.method!=='GET'){json(response,405,{error:'Client creation is only allowed through lead generation.'});return true;}json(response,200,{records:records.map(r=>viewClient(r,view,access,salesEndpoint)).filter(Boolean)});return true;}
     const record=records.find(r=>r.id===id);
     if(context.role==='management'&&url.searchParams.get('view')==='rep'&&record&&request.method==='GET')view={...context,role:'rep',rep:record.fields['Rep Name']};
     if(!record||!canAccess(record,view)){json(response,404,{error:'Client not found or outside your permitted records.'});return true;}
     if(request.method==='GET'){
+      if(docId && salesEndpoint && !salesRecord(record).documents.some(file=>file.id===docId)) throw failure(404,'File unavailable.');
       if(docId&&view.role==='rep'&&!repDocuments(record).some(d=>d.id===docId)){json(response,404,{error:'File not available in the rep view.'});return true;}
       if(docId&&url.searchParams.has('preview')){
         const document=record.documents.find(d=>d.id===docId);if(!document||document.type!=='application/pdf')throw Error('Choose an attached PDF.');
@@ -326,7 +416,7 @@ export async function handleClients(request,response,url){
         if(mode==='info')json(response,200,preview);else{response.writeHead(200,{'Content-Type':'image/png','Cache-Control':'no-store','X-Content-Type-Options':'nosniff'});response.end(preview);}return true;
       }
       if(docId){const document=record.documents.find(d=>d.id===docId);if(!document){json(response,404,{error:'File not found.'});return true;}await sendAttachment(response,directory,document);return true;}
-      json(response,200,{record:project(record,view)});return true;
+      json(response,200,{record:viewClient(record,view,access,salesEndpoint)});return true;
     }
     if(request.method!=='POST'||kind==='rep-clients'){json(response,405,{error:'This endpoint is read-only.'});return true;}
     if(!request.headers['content-type']?.startsWith('application/json')){json(response,415,{error:'JSON is required.'});return true;}
@@ -350,7 +440,7 @@ export async function handleClients(request,response,url){
       ensurePayment(updated);
       await persist(records.map(r=>r.id===id?updated:r));return updated;
     });
-    queue=job.catch(()=>{});const updated=await job;json(response,200,{record:project(updated,view)});
-  }catch(error){json(response,400,{error:error.message});}
+    queue=job.catch(()=>{});const updated=await job;json(response,200,{record:viewClient(updated,view,access)});
+  }catch(error){json(response,error.status || 400,{error:error.message});}
   return true;
 }

@@ -1,3 +1,7 @@
+import {canOpen,showJobList,showPermissions,protectReadOnlyControls} from './work-permissions.js';
+const permissionsPage={id:'permissions',title:'Permissions',icon:'approvals',description:'Manage staff access to Work Management.'};
+let session;
+const allowed=(id,tab)=>canOpen(session,id,tab) || (id==='project-management' && canOpen(session,'rectification-workmode'));
 import {mountCrossover as mountJobCrossover,mountJobInbox} from './crossover.js';
 import { mountGrid } from './grid.js';
 import { mountManagement } from './management.js';
@@ -80,8 +84,8 @@ function routeFromHash() {
   }
   const legacyInstall={'book-jobs-with-client':'job-booking','book-job-with-teams':'job-scheduling'};
   if(sectionId==='job-management'&&Object.hasOwn(legacyInstall,tabId)){sectionId='install-management';tabId=legacyInstall[tabId];}
-  const section = [...centralSections,...workflowSections,...workflowGroups,completedSales,jobWorkspace].find(item => item.id === sectionId) || sections[0];
-  const tab = section.tabs?.find(item => item.id === tabId) || section.tabs?.[section.id==='payment-management'?1:0];
+  const section = [...centralSections,...workflowSections,...workflowGroups,completedSales,jobWorkspace,permissionsPage].find(item => item.id === sectionId) || (sectionId ? sections[0] : [...centralSections,...sections,permissionsPage].find(item=>allowed(item.id)) || sections[0]);
+  const tab = section.tabs?.find(item => item.id === tabId) || (section.id==='payment-management' ? section.tabs[1] : section.tabs?.find(item=>allowed(section.id,item.id)));
   return { section, tab };
 }
 function render() {
@@ -101,14 +105,16 @@ function render() {
   const submenu=(item,expanded,links)=>`<div id="sidebar-${item.id}" class="job-sidebar-children"${expanded?'':' hidden'}>${links}</div>`;
   const tabNav = item => {
     const expanded = item === section;
-    const links = item.tabs.map(entry =>
+    if (!allowed(item.id)) return '';
+    const links = item.tabs.filter(entry=>allowed(item.id,entry.id)).map(entry =>
       navItem({ id: `${item.id}/${entry.id}`, title: entry.title, icon: item.icon }, '', expanded && entry === tab)
     ).join('');
     return navItem(item, '', false, expanded) + submenu(item, expanded, links);
   };
   const approvalsItem = `<span class="nav-item" role="link" aria-disabled="true">${icon('approvals')}<span>Approvals</span></span>`;
   const groupNav=group=>{
-    const childItems=group.children.map(workflowSection);
+    const childItems=group.children.filter(id=>allowed(id)).map(workflowSection);
+    if (!allowed(group.id) && !childItems.length) return '';
     const expanded=group===section||childItems.includes(section);
     const children=childItems.map(item=>item.id==='install-management'?tabNav(item):navItem(item,'')).join('');
     return navItem(group,'',group===section,expanded)+submenu(group,expanded,children);
@@ -123,10 +129,26 @@ function render() {
     <span class="nav-group-label">CENTRAL VIEW</span>
     ${centralSections.map(tabNav).join('')}
     <span class="nav-group-label">START MODE</span>
-    ${salesNav}${jobNav}
+    ${allowed('sales-management') ? salesNav : ''}${allowed('job-management') ? jobNav : ''}
     <span class="nav-group-label">JOB WORKFLOW</span>
     ${workflowGroups.map(groupNav).join('')}
+    ${allowed('permissions') ? navItem(permissionsPage,'') : ''}
   `;
+  const panelNode=document.querySelector('#module-panel');
+  panelNode._stopReadOnly?.();
+  panelNode._crossoverCleanup?.();
+  for (const key of ['managementMount','gridMount','crossoverMount']) delete panelNode.dataset[key];
+  panelNode.replaceWith(panelNode.cloneNode(false));
+  const rawTab=location.hash.slice(1).split('/')[1];
+  const centralView=section.id==='reports'||section.id==='dashboards';
+  if (!allowed(section.id,centralView ? rawTab || tab?.id : undefined)) {
+    document.querySelector('#page-title').textContent='Page unavailable';
+    document.querySelector('#breadcrumb-current').textContent='Work Management';
+    document.querySelector('#page-description').textContent=session?.userId || session?.legacyReview ? 'You do not have access to this workspace.' : 'Choose a staff review identity on the local server.';
+    document.querySelector('#page-eyebrow').textContent='';
+    for (const selector of ['.journey','#module-tabs','#next-section']) document.querySelector(selector).hidden=true;
+    return;
+  }
   document.querySelector('#page-eyebrow').textContent = section===completedSales?'WORK MANAGEMENT':isCentral?'CENTRAL / WORK MANAGEMENT':`${number} / WORK MANAGEMENT`;
   document.querySelector('#page-title').textContent = section.title;
   document.querySelector('#page-description').textContent = section.description;
@@ -134,32 +156,44 @@ function render() {
   document.querySelector('#section-number').textContent = number;
   document.querySelector('#journey-position').textContent = `Stage ${index + 1} of ${sections.length}`;
   document.querySelector('.journey').hidden = isCentral || section.id==='payment-management';
-  document.querySelector('#journey-steps').innerHTML = sections.map((item, i) => `<a href="#${item.id}" class="journey-step${item === section ? ' current' : ''}"${item === section ? ' aria-current="step"' : ''} aria-label="${i + 1}. ${item.title}"><span>${String(i + 1).padStart(2, '0')}</span><strong>${item.short}</strong></a>`).join('');
+  document.querySelector('#journey-steps').innerHTML = sections.filter(item=>allowed(item.id)).map(item => `<a href="#${item.id}" class="journey-step${item === section ? ' current' : ''}"${item === section ? ' aria-current="step"' : ''} aria-label="${sections.indexOf(item) + 1}. ${item.title}"><span>${String(sections.indexOf(item) + 1).padStart(2, '0')}</span><strong>${item.short}</strong></a>`).join('');
   const tabList = document.querySelector('#module-tabs');
   const showModuleTabs = Boolean(section.tabs) && section.id !== 'activity-logs';
   tabList.hidden = !showModuleTabs;
-  tabList.innerHTML = showModuleTabs ? section.tabs.map(item => `<button id="tab-${item.id}" class="module-tab" type="button" role="tab" aria-selected="${item === tab}" aria-controls="module-panel" tabindex="${item === tab ? '0' : '-1'}" data-route="${section.id}/${item.id}">${item.title}</button>`).join('') : '';
+  tabList.innerHTML = showModuleTabs ? section.tabs.filter(item=>allowed(section.id,item.id)).map(item => `<button id="tab-${item.id}" class="module-tab" type="button" role="tab" aria-selected="${item === tab}" aria-controls="module-panel" tabindex="${item === tab ? '0' : '-1'}" data-route="${section.id}/${item.id}">${item.title}</button>`).join('') : '';
   const panel = document.querySelector('#module-panel');
   if (showModuleTabs) { panel.setAttribute('role', 'tabpanel'); panel.setAttribute('aria-labelledby', `tab-${tab.id}`); } else { panel.removeAttribute('role'); panel.removeAttribute('aria-labelledby'); }
   panel.innerHTML = content.headline?`<div class="module-banner"><div><span class="banner-label">${content.label}</span><h2>${content.headline}</h2><p>${content.detail}</p></div><div class="banner-icon">${icon(section.icon)}</div></div><div class="section-title"><h2>${content.area}</h2><span class="not-connected">Awaiting Setup</span></div><div class="empty-state"><div class="empty-icon">${icon(section.icon)}</div><h3>${content.empty}</h3><p>${content.emptyDetail}</p></div><aside class="context-note"><span class="note-mark" aria-hidden="true">i</span><div><h3>${content.noteTitle}</h3><p>${content.note}</p></div></aside>`:'';
   const next = isCentral ? null : sections[index + 1];
   const nextLink = document.querySelector('#next-section');
-  nextLink.hidden = !next;
+  nextLink.hidden = !next || !allowed(next.id);
   if (next) { nextLink.href = `#${next.id}`; nextLink.innerHTML = `${next.title} <span aria-hidden="true">→</span>`; }
   // Invalidate any pending management response when navigation changes.
   panel._crossoverCleanup?.();panel._crossoverCleanup=null;
   delete panel.dataset.managementMount;
   delete panel.dataset.gridMount;
   delete panel.dataset.crossoverMount;
+  panel._stopReadOnly=protectReadOnlyControls(panel,session,section.id);
   if(section.id==='job-crossover-check') mountJobCrossover(panel,location.hash.slice(1));
   const workspaceIds = tab?.links || section.children;
   if (workspaceIds) {
     const destinations = [...workflowSections, ...centralSections, ...workflowGroups, completedSales, jobWorkspace];
-    const links = workspaceIds.map(id => destinations.find(item => item.id === id)).map(item =>
+    const links = workspaceIds.filter(id=>allowed(id)).map(id => destinations.find(item => item.id === id)).map(item =>
       `<a href="#${item.id}">${icon(item.icon)}<strong>${item.title}</strong><span>${item.description}</span></a>`);
     panel.innerHTML = `<div class="job-register">${links.join('')}</div>`;
   }
   if(section===inventoryWorkspace)panel.innerHTML=`<div class="job-register"><a href="#job-crossover-check">${icon('offload')}<strong>Open Job Crossover Check</strong><span>Open an order and select Inventory to check quantities, record readiness or view its packing slip.</span></a></div>`;
+  if (centralView || (section===inventoryWorkspace && !session.legacyReview)) {
+    const inventory=section===inventoryWorkspace;
+    if (inventory) panel.replaceChildren();
+    const host=document.createElement('section');
+    panel.append(host);
+    showJobList(host,inventory?'/api/inventory-summary':'/api/'+section.id+'/'+tab.id,inventory);
+  }
+  if(section===permissionsPage) {
+    panel.classList.add('permission-editor');
+    showPermissions(panel,session.userId);
+  } else panel.classList.remove('permission-editor');
   if(section===rectificationWorkspace)panel.innerHTML=`<div class="job-register"><a href="https://yelloenergy.monday.com/boards/9328981859" target="_blank" rel="noopener noreferrer">${icon('completion')}<strong>Open Issue Rectification in Monday.com</strong><span>View and manage existing post-sale complaints and rectification jobs.</span></a></div>`;
   if(section.id==='install-management'){
     if(tab.id==='installation') mountFullCompletion(panel);
@@ -173,8 +207,24 @@ function render() {
 }
 
 if (typeof document !== 'undefined') {
-  render();
-  window.addEventListener('hashchange', render);
+  let requestNumber=0;
+  let renderedHash;
+  async function refreshAccess(event) {
+    const number=++requestNumber;
+    let current=null;
+    try {
+      const response=await fetch('/api/session',{cache:'no-store'});
+      if(response.ok) current=await response.json();
+    } catch {}
+    if(number!==requestNumber) return;
+    if(event?.type==='focus' && renderedHash===location.hash && JSON.stringify(current)===JSON.stringify(session)) return;
+    session=current;
+    renderedHash=location.hash;
+    render();
+  }
+  refreshAccess();
+  window.addEventListener('hashchange',refreshAccess);
+  window.addEventListener('focus',refreshAccess);
   document.querySelector('#workspace-navigation').addEventListener('click',event=>{
     const link=event.target.closest('[data-sidebar-menu]');
     if(!link||event.button!==0||event.ctrlKey||event.metaKey||event.shiftKey||event.altKey)return;

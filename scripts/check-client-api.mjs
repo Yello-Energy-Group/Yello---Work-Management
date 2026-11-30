@@ -9,7 +9,7 @@ import {event} from './client-model.mjs';
 import {updateJobWorkspace} from './job-workspace.mjs';
 const base='http://127.0.0.1:3115';
 const directory=path.resolve('output',`api-test-${Date.now()}`);
-const child=spawn(process.execPath,['scripts/serve.mjs'],{env:{...process.env,PORT:'3115',WORK_CRM_REVIEW_DATA_DIR:directory,WORK_CRM_PAYMENT_REVIEW_AUTHORITY:'senior-management'},stdio:'pipe',windowsHide:true});
+const child=spawn(process.execPath,['scripts/serve.mjs'],{env:{...process.env,WORK_CRM_REVIEW_USER_ID:'',WORK_CRM_LEGACY_REVIEW:'1',PORT:'3115',WORK_CRM_REVIEW_DATA_DIR:directory,WORK_CRM_PAYMENT_REVIEW_AUTHORITY:'senior-management'},stdio:'pipe',windowsHide:true});
 let bootOutput='';child.stdout.on('data',chunk=>bootOutput+=chunk);child.stderr.on('data',chunk=>bootOutput+=chunk);
 try{
   let ready=false;for(let i=0;i<100;i++){try{ready=(await fetch(base+'/api/session')).ok;if(ready)break;}catch{}await new Promise(r=>setTimeout(r,100));}assert.ok(ready,'API did not start: '+bootOutput);
@@ -61,7 +61,7 @@ try{
   const dueJob=structuredClone(job);dueJob.crossover.readyWindow.readyAt=new Date(Date.now()-25*3600000).toISOString();dueJob.crossover.readyWindow.dueAt=new Date(Date.now()-3600000).toISOString();
   await writeFile(path.join(timerDirectory,'clients.json'),JSON.stringify([dueJob]));
   for(let boot=0;boot<2;boot++){
-    const timerChild=spawn(process.execPath,['scripts/serve.mjs'],{env:{...process.env,PORT:'3117',WORK_CRM_REVIEW_DATA_DIR:timerDirectory},stdio:'pipe',windowsHide:true});
+    const timerChild=spawn(process.execPath,['scripts/serve.mjs'],{env:{...process.env,WORK_CRM_REVIEW_USER_ID:'',WORK_CRM_LEGACY_REVIEW:'1',PORT:'3117',WORK_CRM_REVIEW_DATA_DIR:timerDirectory},stdio:'pipe',windowsHide:true});
     try{
       let result;for(let i=0;i<40;i++){try{const response=await fetch('http://127.0.0.1:3117/api/clients/preview-18');if(response.ok){result=await response.json();break;}}catch{}await new Promise(r=>setTimeout(r,100));}
       assert.ok(result,'Reminder test server did not start');assert.equal(result.record.crossover.interactions.length,2,'Restart must not duplicate overdue reminders');assert.ok(result.record.crossover.interactions.every(i=>i.kind==='submission-reminder'&&i.status.startsWith('Queued')));
@@ -150,7 +150,7 @@ try{
   let correctionResult=await request('/api/clients/preview-13',{revision:revisionJob.revision,action:'review-start'});assert.equal(correctionResult.status,200);revisionJob=correctionResult.value.record;
   correctionResult=await request('/api/clients/preview-13',{revision:revisionJob.revision,action:'correction-create',confirmed:true,itemId:'field-Roof Type',request:'Confirm the roof against the source.',assignedTo:'Rep'});assert.equal(correctionResult.status,200);revisionJob=correctionResult.value.record;const correctionId=revisionJob.reviewCorrections[0].id;
   correctionResult=await request('/api/clients/preview-13',{revision:revisionJob.revision,action:'correction-message',correctionId,message:'Please confirm the roof using the site file.',waitingFor:'Rep'});assert.equal(correctionResult.status,200);revisionJob=correctionResult.value.record;
-  const repChild=spawn(process.execPath,['scripts/serve.mjs'],{env:{...process.env,PORT:'3117',WORK_CRM_REVIEW_DATA_DIR:directory,WORK_CRM_REVIEW_ROLE:'rep'},stdio:'pipe',windowsHide:true});
+  const repChild=spawn(process.execPath,['scripts/serve.mjs'],{env:{...process.env,WORK_CRM_REVIEW_USER_ID:'',WORK_CRM_LEGACY_REVIEW:'1',PORT:'3117',WORK_CRM_REVIEW_DATA_DIR:directory,WORK_CRM_REVIEW_ROLE:'rep'},stdio:'pipe',windowsHide:true});
   try{
     const repBase='http://127.0.0.1:3117';let repReady=false;for(let i=0;i<40;i++){try{repReady=(await fetch(repBase+'/api/session')).ok;if(repReady)break;}catch{}await new Promise(r=>setTimeout(r,100));}assert.ok(repReady);
     const repList=await(await fetch(repBase+'/api/clients')).json();assert.ok(repList.records.length<25);assert.ok(repList.records.every(r=>r.fields['Rep Name']==='Jack'));

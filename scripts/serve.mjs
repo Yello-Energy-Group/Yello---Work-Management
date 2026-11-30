@@ -24,4 +24,4 @@ const server = http.createServer(async (request, response) => {
     response.end(error.code === 'ENOENT' ? 'Not found' : 'Bad request');
   }
 });
-server.listen(port, '127.0.0.1', () => console.log(`Work Management: http://127.0.0.1:${port}`));
+server.listen(port, '127.0.0.1', () => console.log(`Work Management: http://127.0.0.1:${server.address().port}`));

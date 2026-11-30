@@ -1,7 +1,10 @@
 import {randomUUID} from 'node:crypto';
 import {submitted} from '../public/crossover-policy.js';
 
-export const jobVisible=record=>Boolean(submitted(record)||record.installBooking||record.projectCompletion||
+import {interactionTypes, milestones} from '../public/job-journey.js';
+
+const latestSale=record=>record.saleSubmissions?.at(-1) ?? record.submissionHistory?.at(-1);
+export const jobVisible=record=>Boolean(latestSale(record)||submitted(record)||record.installBooking||record.projectCompletion||
   record.crossover?.submissions?.length||record.jobSchedule||record.jobConversation?.length||record.jobInstructions?.length);
 export const currentSchedule=record=>submitted(record)&&record.jobSchedule?.submissionId===record.crossover.submission.id
   ?record.jobSchedule:null;
@@ -42,9 +45,41 @@ export function jobHistory(record,role='management'){
   ].sort((a,b)=>Date.parse(b.at)-Date.parse(a.at));
 }
 
+export function jobMilestones(record){
+  const sale=latestSale(record), grid=record.gridReview?.fields ?? {};
+  const schedule=currentSchedule(record), booking=record.installBooking;
+  const meter=grid['Meter Applied'], payment=record.payment;
+  const receipts=(payment?.receipts ?? []).filter(receipt=>receipt.kind==='client');
+  const amounts=payment?.invoice?.amounts;
+  const total=Number.isFinite(amounts?.base)&&Number.isFinite(amounts?.extra)?amounts.base+amounts.extra:0;
+  const paid=payment?.sent && total>0 && receipts.reduce((sum,r)=>sum+r.amount,0)>=total;
+  const evidence={
+    sales: sale?.path==='Approved Submission' && [sale.at, sale.person],
+    grid: grid['Grid Status']==='Grid Approved' && grid['Approval Number'] && [grid['Approval Date']],
+    crossover: record.crossover?.submission && submitted(record) && [record.crossover.submission.at, record.crossover.submission.by],
+    scheduled: schedule && [schedule.at, schedule.date],
+    booked: booking && [booking.at, booking.date],
+    partial: record.partialCompletion && [record.partialCompletion.at, record.partialCompletion.by],
+    installed: record.projectCompletion && [record.projectCompletion.at, record.projectCompletion.by],
+    invoice: payment?.sent && [payment.sent.date || payment.sent.at],
+    paid: paid && [receipts.map(r=>r.paidOn || r.at).sort().at(-1)],
+    meter: ['Applied','Completed'].includes(meter) && [grid['Meter Date + Time']],
+    confirmed: meter==='Completed' && [grid['Meter Ins Date']]
+  };
+  return milestones.map(([id,label,source])=>{
+    const [at,detail]=evidence[id] || [];
+    let status=at?'Complete':'Awaiting record';
+    if(!at && ['meter','confirmed'].includes(id) && meter==='Not Required')status='Not required';
+    if(id==='crossover' && !at && record.crossover?.submissions?.length)status='Recheck required';
+    if(id==='partial' && !at && record.projectCompletion)status='No partial completion recorded';
+    return {id,label,source,status,at:at||null,detail:detail||null};
+  });
+}
+
 export function jobSummary(record){
   const fields=record.fields;
   return {id:record.id,revision:record.revision,client:fields['Preferred Name'],sale:fields['Sale ID'],rep:fields['Rep Name'],
+    milestones:jobMilestones(record),attention:(record.jobConversation??[]).filter(m=>m.requestRep && !record.jobConversation.some(reply=>reply.replyTo===m.id)).length,
     released:submitted(record),schedule:currentSchedule(record),booking:record.installBooking,
     completedAt:record.projectCompletion?.at,signOff:record.jobSignOff};
 }
@@ -80,8 +115,19 @@ export function updateJobWorkspace(record,body,context,event){
       (next.jobInstructions??=[]).push({...entry,text});
       event(next,context,'Job Management','Current job instructions updated.',at);
     }else{
-      (next.jobConversation??=[]).push({...entry,text});
-      event(next,context,'Job Management','Internal job message added.',at);
+      const category=body.category ?? 'Job Interaction';
+      if(!interactionTypes.includes(category))throw Error('Choose a valid interaction type.');
+      const milestone=body.milestone || null;
+      if(milestone && !milestones.some(([id])=>id===milestone))throw Error('Choose a valid milestone.');
+      const messages=next.jobConversation??=[];
+      const replyTo=body.replyTo || null;
+      const requestRep=body.requestRep===true;
+      if(requestRep && (context.role!=='management' || replyTo))throw Error('Only management can request a rep response.');
+      const request=replyTo && messages.find(m=>m.id===replyTo && m.requestRep);
+      if(replyTo && (context.role!=='rep' || !request || messages.some(m=>m.replyTo===replyTo)))throw Error('Select an open request for your response.');
+      const message={...entry,text,category:request?.category||category,milestone:request?.milestone||milestone,requestRep,replyTo};
+      messages.push(message);
+      event(next,context,'Job Management',message.category+' — '+(requestRep?'Rep response requested':replyTo?'Rep responded':'Internal message added'),at);
     }
   }
   return next;

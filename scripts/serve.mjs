@@ -24,7 +24,21 @@ const server = http.createServer(async (request, response) => {
           const rows=await result.json();
           const escape=value=>String(value??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
           response.writeHead(200,{'Content-Type':'text/html; charset=utf-8'});
-          response.end('<!doctype html><title>Assigned leads | Work Management</title><main><h1>Assigned leads</h1><ul>'+rows.map(r=>'<li>'+[r.lead_id,r.client_display_name,r.lead_status,r.next_action].map(escape).join(' · ')+'</li>').join('')+'</ul><form method="post" action="/auth/logout"><button>Sign out</button></form></main>');return;
+          response.end('<!doctype html><title>Assigned leads | Work Management</title><main><h1>Assigned leads</h1><a href="/qa/jobs">My Jobs</a><ul>'+rows.map(r=>'<li>'+[r.lead_id,r.client_display_name,r.lead_status,r.next_action].map(escape).join(' · ')+'</li>').join('')+'</ul><form method="post" action="/auth/logout"><button>Sign out</button></form></main>');return;
+        }
+        if(identity.role==='rep' && apiUrl.pathname==='/qa/jobs' && request.method==='GET'){
+          response.writeHead(200,{'Content-Type':'text/html; charset=utf-8','Content-Security-Policy':"default-src 'self'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'"});
+          response.end(await readFile(path.join(root,'rep-jobs.html')));return;
+        }
+        if(identity.role==='rep' && /^\/api\/job-workspace(?:\/[\w-]+)?$/.test(apiUrl.pathname)){
+          const headers={apikey:process.env.SUPABASE_PUBLISHABLE_KEY,Authorization:'Bearer '+identity.token};
+          let assigned;
+          try{
+            const result=await fetch('https://bbkgwqoigmznxirztkii.supabase.co/rest/v1/yello_rep_leads?select=lead_id&order=lead_id.asc',{headers,cache:'no-store',redirect:'error',signal:AbortSignal.timeout(8000)});
+            if(!result.ok)throw Error();
+            assigned=new Set((await result.json()).map(row=>row.lead_id).filter(id=>typeof id==='string'&&id));
+          }catch{json(503,{error:'Assigned jobs unavailable.'});return;}
+          await handleClients(request,response,apiUrl,{role:'rep',actor:identity.actor,assigned});return;
         }
         if(identity.role==='management' && await handleClients(request,response,apiUrl,{actor:identity.actor,role:'management',rep:''}))return;
         const pay=apiUrl.pathname.match(/^\/api\/payments(?:\/([\w-]+))?$/);

@@ -103,8 +103,13 @@ try{
     const out=await request(paymentPath+suffix,{revision:payment.revision,...body});
     assert.equal(out.status,200,out.value.error);payment=out.value.record;
   };
-  await pay({action:'full-completion',evidence:'Sample completion reference'});assert.equal(payment.status,'Missing Data');
+  await pay({action:'partial-completion',evidence:'First installation visit'});
+  const partial=(await request(workspacePath)).value.job.milestones;
+  assert.equal(partial.find(step=>step.id==='partial').status,'Complete');
+  assert.equal(partial.find(step=>step.id==='installed').status,'Awaiting record');
+  await pay({action:'full-completion',evidence:'Sample completion reference',installDate:currentDay});assert.equal(payment.status,'Missing Data');
   const completedJob=(await request('/api/clients/preview-18')).value.record;
+  assert.equal(completedJob.projectCompletion.installDate,currentDay);
   const signOff={action:'sign-off',revision:completedJob.revision,confirmed:true,text:'Excellent handover. Use the photo checklist for training.'};
   const denied=await request(workspacePath,{...signOff,userId:'vick'});
   assert.equal(denied.status,400);assert.match(denied.value.error,/Only Vick or Nidhi/);
@@ -127,11 +132,13 @@ try{
   await pay({action:'record-invoice-sent',sentDate:currentDay,reference:'Sample delivery reference',confirm:true});assert.equal(payment.status,'Invoice Sent');
   await pay({action:'receipt',kind:'stc',amount:'300',reference:'STC1',paidOn:currentDay});assert.equal(payment.balance,125050);assert.equal(payment.netMeterReadyAt,undefined);
   await pay({action:'receipt',kind:'client',amount:'500',reference:'PARTIAL1',paidOn:currentDay});assert.equal(payment.balance,75050);
+  assert.equal((await request(workspacePath)).value.job.milestones.find(step=>step.id==='paid').status,'Awaiting record');
   await pay({action:'objection',reason:'Sample payment objection'});assert.equal(payment.status,'Payment Objection');
   await pay({action:'escalate',owner:'Sample Manager',reason:'Route to manager',nextDate:currentDay});
   await pay({action:'escalate',owner:'Sample Manager',reason:'Record authorised decision',nextDate:currentDay,decision:'Higher management follow-up'});assert.equal(payment.escalations.length,2);
   await pay({action:'follow-up',channel:'Phone',outcome:'Spoke with the client',nextDate:currentDay});
   await pay({action:'receipt',kind:'client',amount:'750.50',reference:'FINAL1',paidOn:currentDay});assert.equal(payment.status,'Client Paid');
+  assert.equal((await request(workspacePath)).value.job.milestones.find(step=>step.id==='paid').status,'Complete');
   job=(await request('/api/clients/preview-18')).value.record;
   assert.equal(job.paymentHandoff.at,payment.netMeterReadyAt);
   assert.equal((await request('/api/job-management')).value.records.length,1,'Payment metadata must not invalidate crossover');

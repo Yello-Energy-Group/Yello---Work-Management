@@ -85,6 +85,7 @@ function routeFromHash() {
   return { section, tab };
 }
 function render() {
+  document.querySelector('#module-panel')._jobStepperCleanup?.();
   document.querySelector('main').classList.remove('sales-page','grid-page','management-page','crossover-page');
   document.querySelector('#module-panel')._gridCleanup?.();
   document.querySelector('#module-panel')._gridCleanup=null;
@@ -165,7 +166,12 @@ function render() {
     if(tab.id==='installation') mountFullCompletion(panel);
     else mountJobInbox(panel,tab.id==='job-booking');
   }
-  if(section===jobWorkspace) mountJobWorkspace(panel,location.hash.split('/')[1]);
+  if(section===jobWorkspace){
+    document.querySelector('main').classList.add('grid-page');
+    const parts=location.hash.split('/').slice(1);
+    if(parts[0]==='lab'){location.replace('#job-management');return;}
+    mountJobWorkspace(panel,parts);
+  }
   if(section.id==='payment-management') mountPayments(panel,tab.id,location.hash.split('/')[2]);
   if(section.id==='sales-management'||section===completedSales) mountManagement(panel,location.hash.slice(1));
   if(section.id==='grid-management') mountGrid(panel,location.hash.slice(1));

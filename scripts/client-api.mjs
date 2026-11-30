@@ -187,17 +187,23 @@ export async function handleClients(request,response,url,identity){
           next=structuredClone(current);next.payment.documents.push(document);
           next.payment.history.push({at:document.at,actor:context.actor,action:`${document.label} attached`});
           event(next,context,'Payment Management',`${document.label} attached.`,document.at);
-        }else if(body.action==='full-completion'){
+        }else if(['partial-completion','full-completion'].includes(body.action)){
           if(current.revision!==body.revision||!submitted(current)||current.projectCompletion)throw Error('Only a current released job can be marked complete. Refresh before trying again.');
           const evidence=typeof body.evidence==='string'?body.evidence.trim().slice(0,1000):'';
           if(!evidence)throw Error('Completion evidence or reference is required.');
           next=structuredClone(current);
           const at=new Date().toISOString();
-          const installDate=body.installDate;
-          if(installDate && (!/^\d{4}-\d{2}-\d{2}$/.test(installDate)||new Date(installDate).toJSON()?.slice(0,10)!==installDate||installDate>new Intl.DateTimeFormat('en-CA',{timeZone:'Australia/Sydney'}).format(new Date(at))))throw Error('Enter the completed installation date, today or earlier.');
-          next.projectCompletion={at,by:context.actor,evidence,installDate};
-          next.payment.history.push({at,actor:context.actor,action:'Full project completion recorded'});
-          event(next,context,'Project Completion','Full project completion recorded.',at);
+          const partial=body.action==='partial-completion';
+          if(partial && (!current.installBooking || current.partialCompletion))throw Error('A booked job without a previous partial completion is required.');
+          if(partial)next.partialCompletion={at,by:context.actor,evidence};
+          else{
+            const installDate=body.installDate;
+            if(installDate && (!/^\d{4}-\d{2}-\d{2}$/.test(installDate)||new Date(installDate).toJSON()?.slice(0,10)!==installDate||installDate>new Intl.DateTimeFormat('en-CA',{timeZone:'Australia/Sydney'}).format(new Date(at))))throw Error('Enter the completed installation date, today or earlier.');
+            next.projectCompletion={at,by:context.actor,evidence,installDate};
+          }
+          const action=partial?'Partial installation completion recorded':'Full project completion recorded';
+          next.payment.history.push({at,actor:context.actor,action});
+          event(next,context,'Project Completion',action+'.',at);
         }else next=updatePayment(current,body,paymentContext,event);
         await persist(records.map(record=>record.id===id?next:record));
         return paymentView(next);
@@ -337,7 +343,9 @@ export async function handleClients(request,response,url,identity){
     const workspaceRoute=url.pathname.match(/^\/api\/job-workspace(?:\/([\w-]+))?$/);
     if(workspaceRoute){
       const id=workspaceRoute[1];
-      const accessible=r=>jobVisible(r)&&canAccess(r,context);
+      const accessible=r=>jobVisible(r)&&(context.assigned
+        ?context.assigned.has(r.fields['Lead ID'])
+        :canAccess(r,context));
       if(!id){
         if(request.method!=='GET'){json(response,405,{error:'Method not allowed.'});return true;}
         json(response,200,{jobs:records.filter(accessible).map(jobSummary),role:context.role});return true;

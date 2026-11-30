@@ -14,6 +14,7 @@ import {setTimeout as pause} from 'node:timers/promises';
 import {canRespond,repDocuments} from './review-corrections.mjs';
 import {readCompletedProjects,readProjectEdits,saveProjectEdit,mapProjectRecord,projectDocumentsPath} from './completed-projects.mjs';
 import {readGridApprovals} from './grid-approvals.mjs';
+import {settledPaymentDate} from '../public/payment-date.js';
 import {bookInstall,ensurePayment,paymentView,updatePayment,PAYMENT_FILES} from './payment-model.mjs';
 import {readPaymentExamples} from './payment-examples.mjs';
 import {currentSchedule,jobHistory,jobSummary,jobVisible,queueBookingDrafts,signOffReviewer,updateJobWorkspace} from './job-workspace.mjs';
@@ -25,7 +26,11 @@ const statePath=path.join(directory,'clients.json');
 const role=process.env.WORK_CRM_REVIEW_ROLE||'management';
 const context={role,actor:process.env.WORK_CRM_REVIEW_ACTOR||(role==='rep'?'Local Rep Reviewer':'Local Management Reviewer'),rep:process.env.WORK_CRM_REVIEW_REP||'Jack'};
 const paymentRole=process.env.WORK_CRM_PAYMENT_REVIEW_AUTHORITY;
-const paymentExamples=role==='management'?await readPaymentExamples(process.env.WORK_CRM_PAYMENT_EXAMPLES_PATH):[];
+const paymentFile=process.env.WORK_CRM_PAYMENT_EXAMPLES_PATH||path.join(directory,'payment-register.json');
+const paymentExamples=role==='management'?await readPaymentExamples(paymentFile).catch(error=>{
+  if(error.code==='ENOENT'&&!process.env.WORK_CRM_PAYMENT_EXAMPLES_PATH)return [];
+  throw error;
+}):[];
 let records;
 let queue=Promise.resolve();
 await mkdir(directory,{recursive:true});
@@ -36,6 +41,7 @@ try{records=JSON.parse(await readFile(statePath,'utf8'));}catch{
   await writeFile(statePath,JSON.stringify(records));
 }
 async function persist(next){
+  for(const record of next)ensurePayment(record);
   const temp=statePath+'.tmp';await writeFile(temp,JSON.stringify(next));
   for(let attempt=0;;attempt++){
     try{await rename(temp,statePath);break;}
@@ -157,10 +163,10 @@ export async function handleClients(request,response,url,identity){
       const [,id,childRoute,docId]=payRoute;
       const documents=childRoute?.startsWith('/documents');
       if(request.method==='GET'){
-        if(!id){json(response,200,{records:records.filter(r=>r.installBooking||r.projectCompletion||r.payment?.sent||r.payment?.receipts?.length).map(paymentView).filter(Boolean),examples:paymentExamples,emailConfigured:emailConfigured(),authority:paymentContext.paymentAuthority,missingRecords:records.filter(r=>!r.payment&&r.installBooking&&submitted(r)).length});return true;}
+        if(!id){json(response,200,{records:records.map(paymentView).filter(Boolean),examples:paymentExamples,emailConfigured:emailConfigured(),authority:paymentContext.paymentAuthority,missingRecords:records.filter(r=>!r.payment&&r.installBooking&&submitted(r)).length});return true;}
         const example=paymentExamples.find(r=>r.id===id);
         if(example&&!childRoute){json(response,200,{record:example});return true;}
-        const record=records.find(r=>r.id===id&&r.payment&&(r.installBooking||r.projectCompletion||r.payment.sent||r.payment.receipts.length));
+        const record=records.find(r=>r.id===id&&r.payment);
         if(!record){json(response,404,{error:'Payment record not found.'});return true;}
         if(childRoute==='/invoice-email'){
           if(!record.payment.invoice||!submitted(record)||paymentView(record).missing.length){json(response,409,{error:'A current prepared package and handover are required.'});return true;}
@@ -177,7 +183,7 @@ export async function handleClients(request,response,url,identity){
       const body=await readBody(request);
       const job=queue.then(async()=>{
         const current=records.find(r=>r.id===id);
-        if(!current?.payment||!(current.installBooking||current.projectCompletion||current.payment.sent||current.payment.receipts.length))throw Error('Payment record not found.');
+        if(!current?.payment)throw Error('Payment record not found.');
         let next;
         if(documents){
           if(body.revision!==current.revision)throw Error('The record changed. Refresh before attaching a file.');
@@ -223,11 +229,8 @@ export async function handleClients(request,response,url,identity){
       const sourceDates=item=>{
         const linked=linkedRecords(item);
         if(linked.length!==1)return {};
-        const record=linked[0], account=paymentView(record);
-        const receipts=account?.receipts.filter(r=>r.kind==='client').sort((a,b)=>a.paidOn.localeCompare(b.paidOn))??[];
-        let paid=0;
-        const settled=account?.sent&&account.totalInvoice>0&&receipts.find(r=>(paid+=r.amount)>=account.totalInvoice);
-        return {installDate:record.projectCompletion?.installDate,paymentDate:settled?.paidOn};
+        const record=linked[0];
+        return {installDate:record.projectCompletion?.installDate,paymentDate:settledPaymentDate(record.payment)};
       };
       const submittedDocuments=item=>{
         const linked=linkedRecords(item);

@@ -1,4 +1,5 @@
 import {randomUUID} from 'node:crypto';
+import {settledPaymentDate} from '../public/payment-date.js';
 import {submitted} from '../public/crossover-policy.js';
 
 import {interactionTypes, milestones} from '../public/job-journey.js';
@@ -49,10 +50,7 @@ export function jobMilestones(record){
   const sale=latestSale(record), grid=record.gridReview?.fields ?? {};
   const schedule=currentSchedule(record), booking=record.installBooking;
   const meter=grid['Meter Applied'], payment=record.payment;
-  const receipts=(payment?.receipts ?? []).filter(receipt=>receipt.kind==='client');
-  const amounts=payment?.invoice?.amounts;
-  const total=Number.isFinite(amounts?.base)&&Number.isFinite(amounts?.extra)?amounts.base+amounts.extra:0;
-  const paid=payment?.sent && total>0 && receipts.reduce((sum,r)=>sum+r.amount,0)>=total;
+  const paymentDate=settledPaymentDate(payment);
   const evidence={
     sales: sale?.path==='Approved Submission' && [sale.at, sale.person],
     grid: grid['Grid Status']==='Grid Approved' && grid['Approval Number'] && [grid['Approval Date']],
@@ -62,7 +60,7 @@ export function jobMilestones(record){
     partial: record.partialCompletion && [record.partialCompletion.at, record.partialCompletion.by],
     installed: record.projectCompletion && [record.projectCompletion.at, record.projectCompletion.by],
     invoice: payment?.sent && [payment.sent.date || payment.sent.at],
-    paid: paid && [receipts.map(r=>r.paidOn || r.at).sort().at(-1)],
+    paid: paymentDate && [paymentDate],
     meter: ['Applied','Completed'].includes(meter) && [grid['Meter Date + Time']],
     confirmed: meter==='Completed' && [grid['Meter Ins Date']]
   };

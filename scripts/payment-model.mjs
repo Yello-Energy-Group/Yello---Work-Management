@@ -19,10 +19,13 @@ function cents(value){
 }
 
 export function ensurePayment(record){
-  if(record.payment||!record.installBooking||!submitted(record))return false;
-  const price=record.contracts.at(-1)?.price;
+  if(record.payment||record.archive)return false;
+  const approval=record.saleSubmissions?.find(s=>s.path==='Approved Submission');
+  const legacy=record.submissionHistory?.find(s=>s.path==='Approved Submission');
+  if(!approval&&!legacy&&record.fields['Sale Submission Path']!=='Approved Submission')return false;
+  const price=record.contracts.at(-1)?.price??approval?.price;
   const signedAmount=key=>Number.isFinite(price?.[key])&&price[key]>=0?Math.round(price[key]*100):null;
-  record.payment={createdAt:record.installBooking.at,details:{base:signedAmount('OFP Balance'),extra:signedAmount('Extra Balance'),stc:signedAmount('STC Value')},documents:[],receipts:[],history:[],followUps:[],escalations:[]};
+  record.payment={createdAt:approval?.at||legacy?.at||record.fields['Sales Date']||new Date().toISOString(),details:{base:signedAmount('OFP Balance'),extra:signedAmount('Extra Balance'),stc:signedAmount('STC Value')},documents:[],receipts:[],history:[],followUps:[],escalations:[]};
   return true;
 }
 
@@ -41,7 +44,7 @@ export function bookInstall(record,body,context,event){
 export function paymentView(record){
   const p=record.payment;
   if(!p)return null;
-  const details=p.details,invoice=p.invoice, amounts=p.sent?invoice.amounts:details;
+  const details=p.details,invoice=p.invoice, amounts=p.sent?{...invoice.amounts,...p.adjustedAmounts}:details;
   const totalInvoice=amounts.base==null||amounts.extra==null?null:amounts.base+amounts.extra;
   const total=totalInvoice==null||amounts.stc==null?null:totalInvoice+amounts.stc;
   const paid=p.receipts.filter(r=>r.kind==='client').reduce((total,r)=>total+r.amount,0);
@@ -62,7 +65,7 @@ export function paymentView(record){
   const overdue=!!(p.sent&&balance>0&&invoice.amounts.dueDate<now);
   const settled=complete&&!!p.sent&&totalInvoice>0&&balance<=0;
   const stuck=!!(!settled&&(overdue||p.objection||p.escalations.length));
-  const status=!complete?'Install Scheduled':missing.length?'Missing Data':settled?'Client Paid':p.objection||overdue||p.escalations.length?'Payment Objection':p.sent?'Invoice Sent':'Invoice to Send';
+  const status=!complete?(record.installBooking?'Install Scheduled':'New Client'):missing.length?'Missing Data':settled?'Client Paid':p.objection||overdue||p.escalations.length?'Payment Objection':p.sent?'Invoice Sent':'Invoice to Send';
   const flags=[...missing];
   if(!released)flags.push('Crossover handover needs review');
   if(complete&&!p.sent)flags.push('Invoice not sent');
@@ -75,6 +78,8 @@ export function paymentView(record){
   const view={id:record.id,revision:record.revision,name:f['Preferred Name'],saleId:f['Sale ID'],phone:f['Contact 1'],email:f['Email 1'],address:[f.Location,f.Suburb].filter(Boolean).join(', '),
     bookedDate:record.installBooking?.date,complete,released,missing,status,stuck,flags,totalInvoice,total,paid,balance,stcPaid,stcBalance,amounts,...p};
   view.paymentMethod=signed?.price?.['OFP Pay Mode'];
+  view.clientId=f['Client ID'];
+  view.completedDate=record.projectCompletion?.at?.slice(0,10);
   view.financeProvider=signed?.finance?.['Finance Provider'];
   view.signedExtras=(signed?.extras||[]).map(e=>e.name).filter(Boolean).join(', ');
   view.collectionPlan=collectionPlan(record,view);
@@ -90,6 +95,29 @@ export function updatePayment(record,body,context,event){
   const at=new Date().toISOString();
   let description;
   switch(body.action){
+    case 'step-note':{
+      const step=Number(body.step);
+      if(!Number.isInteger(step)||step<1||step>7)throw Error('Choose a payment step.');
+      (p.stepNotes??=[]).push({step,note:required(body.note,'Note'),at,by:context.actor});
+      description='Note saved for payment step '+step;break;
+    }
+    case 'adjust-payment':{
+      if(!context.paymentAuthority)throw Error('Payment authority is required.');
+      const key=body.category;
+      if(!['base','stc','extra'].includes(key))throw Error('Choose a payment category.');
+      const amount=cents(body.amount),before=view.amounts[key],reason=required(body.reason,'Reason');
+      if(amount===before)throw Error('Enter a changed amount.');
+      if(p.invoice&&!p.sent){
+        (p.cancelledInvoices??=[]).push({...p.invoice,cancelledAt:at,cancelledBy:context.actor});
+        delete p.invoice;
+      }
+      if(p.sent)(p.adjustedAmounts??={})[key]=amount;
+      p.details[key]=amount;
+      const label={base:'OFP',stc:'STC',extra:'Extra'}[key];
+      description=label+' amount changed from '+(before==null?'unrecorded':'$'+(before/100).toFixed(2))+' to $'+(amount/100).toFixed(2)+' — '+reason;
+      if(paymentView(next).balance>0)delete p.netMeterReadyAt;
+      break;
+    }
     case 'collection-decision':{
       const kind=body.kind;
       if(!['Conclusion recorded','Extension agreed','Contact on hold'].includes(kind))throw Error('Select a collection outcome.');

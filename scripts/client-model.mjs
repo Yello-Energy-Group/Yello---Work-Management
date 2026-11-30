@@ -1,3 +1,4 @@
+import {settledPaymentDate} from '../public/payment-date.js';
 import { randomUUID } from 'node:crypto';
 import {updateCrossover,reconcileRelease} from './crossover-model.mjs';
 import {updateOrderReview,validSourceDate} from './order-review-model.mjs';
@@ -50,7 +51,7 @@ export function project(record,context){
   if(!canAccess(record,context))return null;
   const result=structuredClone(record);delete result.draftContract;
   delete result.payment;
-  if(context.role==='management'&&record.payment?.netMeterReadyAt&&record.payment.invoice?.orderVersion===record.contracts.at(-1)?.version&&submitted(record))result.paymentHandoff={at:record.payment.netMeterReadyAt};
+  if(context.role==='management'&&record.payment?.netMeterReadyAt&&record.payment.invoice?.orderVersion===record.contracts.at(-1)?.version&&submitted(record))result.paymentHandoff={at:record.payment.netMeterReadyAt,paymentDate:settledPaymentDate(record.payment)};
   if(context.role!=='management'){delete result.projectCompletion;delete result.installBooking;}
   if(context.role!=='management')result.changes=result.changes.filter(c=>c.status==='Approved');
   if(context.role!=='management'){delete result.crossover;delete result.gridReview;}

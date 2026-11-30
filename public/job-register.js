@@ -45,7 +45,7 @@ export function renderJobRegister(panel,jobs,closed){
       <label>Client Name or Sale ID<input type="search" name="client"></label>
       ${closed?'':filterMenu('stages','Current Stage',stageNames,'All Stages')}${filterMenu('reps','Sales Rep',reps,'All Reps')}
       <label>Rep Response<select name="attention"><option value="">All Jobs</option><option value="waiting">Awaiting response</option></select></label></form>
-    ${closed?'':`<div class="grid-view-switch" role="group" aria-label="Job view"><button class="sales-button" data-view="register" aria-pressed="true">Register</button><button class="sales-button" data-view="kanban" aria-pressed="false">Kanban</button></div><div class="grid-kanban" role="region" aria-label="Job Kanban" hidden></div>`}
+    ${closed?'':`<div class="grid-view-switch" role="group" aria-label="Job view"><button class="sales-button" data-view="register" aria-pressed="true">Register</button><button class="sales-button" data-view="kanban" aria-pressed="false">Kanban</button><button class="sales-button" data-view="journey" aria-pressed="false">Client Journey</button></div><div class="grid-kanban" role="region" aria-label="Job Kanban" hidden></div>`}
     <p data-results aria-live="polite"></p>
     <div class="grid-register-scroll" tabindex="0" role="region" aria-label="Job register"><table class="grid-register monday-grid-table current-grid-table job-table">
       <thead><tr>${headers.map(h=>`<th scope="col">${h}</th>`).join('')}</tr></thead><tbody></tbody></table></div>
@@ -77,15 +77,23 @@ export function renderJobRegister(panel,jobs,closed){
         const count=base.filter(row=>row.stage===stage).length;
         return `<button type="button" data-stage="${esc(stage)}" title="${esc(stage)}" aria-pressed="${filters.stages.includes(stage)}"><span>${esc(progressLabels.get(stage)??stage)}</span><strong>${count}</strong></button>`;
       }).join('');
-      board.hidden=view!=='kanban';
-      if(!board.hidden)board.innerHTML=stageNames.filter(stage=>!filters.stages.length||filters.stages.includes(stage)).map(stage=>{
+      board.hidden=view==='register';
+      board.setAttribute('aria-label',view==='journey'?'Client Journey':'Job Kanban');
+      if(view==='kanban')board.innerHTML=stageNames.filter(stage=>!filters.stages.length||filters.stages.includes(stage)).map(stage=>{
         const lane=filtered.filter(row=>row.stage===stage);
         return `<section><h3>${esc(stage)} <span>${lane.length}</span></h3>${lane.map(({job,link})=>`<a href="${link}"><strong>${esc(job.client)}</strong><small>${esc([job.sale,job.rep].filter(Boolean).join(' · '))}</small></a>`).join('')||'<small>No jobs</small>'}</section>`;
       }).join('');
     }
+    if(view==='journey'){
+      board.innerHTML=filtered.map(({job,stage,link})=>{
+        const progress=completionCount(job);
+        const steps=job.milestones.map(step=>`<li data-status="${esc(step.status)}"><strong>${esc(step.label)}</strong><small>${esc(step.status)}${step.at?' · '+esc(formatCrmDate(step.at)):''}</small></li>`).join('');
+        return `<section><h3><a href="${link}">${esc(job.client)}</a></h3><p>${esc(stage)} · ${progress.done}/${progress.total} complete</p><ol class="job-journey-list">${steps}</ol></section>`;
+      }).join('')||'<p>No matching jobs.</p>';
+    }
     panel.querySelector('[data-results]').textContent=filtered.length+' matching job'+(filtered.length===1?'':'s');
-    panel.querySelector('.grid-register-scroll').hidden=view==='kanban';
-    panel.querySelector('.mg-pagination').hidden=view==='kanban';
+    panel.querySelector('.grid-register-scroll').hidden=view!=='register';
+    panel.querySelector('.mg-pagination').hidden=view!=='register';
     panel.querySelector('tbody').innerHTML=filtered.slice((page-1)*20,page*20).map(({job,stage,link})=>{
       return `<tr><td><div class="grid-register-name"><a href="${link}">${esc(job.client)}</a></div></td>
         ${[job.sale,job.rep,stage,formatCrmDate(job.booking?.date,'—'),job.attention?'Awaiting response':'—'].map(value=>`<td><span class="grid-register-chip">${esc(value||'—')}</span></td>`).join('')}</tr>`;

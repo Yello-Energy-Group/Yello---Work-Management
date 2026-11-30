@@ -27,3 +27,8 @@ Grid Approval Work records the grid submission screenshot and Admin's approval c
 Existing PV defaults to exemption once Admin selects Yes. Admin can proceed with meter work only for an analog-to-smart upgrade or a single-to-three-phase meter board upgrade. Attach the meter submission screenshot before recording the application. Closing a metering job requires the confirmed meter installation date, retailer contact or platform update, and supporting notes. For exempt jobs, the preview records retailer or platform confirmation of the exemption instead of a meter installation date.
 
 Job detail shows available linked submission documents and uploaded evidence. Admin notes, confirmations and attachments appear in the job activity history. Saved changes use the local review API, with revision checks on concurrent saves. External applications are submitted on the provider platform. Run `node scripts/check-grid-completion.mjs` against isolated fictional jobs to check the gates.
+## Payment date from Accounts · 30 November 2026
+
+On a uniquely linked sale, Confirmation reads the date of the verified client receipt that settled the OFP and Extra amount due. Payment Management shows the same date under Net Meter Request. STC receipts are tracked separately. A partial client payment leaves the confirmation date pending. Use the receipt's payment date even when Accounts records it later.
+
+Projects supplies the completed installation date. Both source dates and Admin acknowledgement are required before meter work can proceed. Payment settlement alone does not submit a meter application.

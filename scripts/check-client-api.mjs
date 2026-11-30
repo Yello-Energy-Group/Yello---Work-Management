@@ -76,7 +76,7 @@ try{
   assert.equal((await request('/api/clients/preview-18',{revision:job.revision,action:'crossover-submit',token,confirmed:true})).status,400);
   const paymentPath='/api/payments/preview-18';
   const currentDay=inputDate(new Date().toISOString()).slice(0,10);
-  assert.equal((await request(paymentPath)).status,404,'Crossover alone must not create a payment record');
+  assert.equal((await request(paymentPath)).value.record.status,'New Client','Approved order appears before booking');
   const bookingPath='/api/job-management/preview-18/booking';
   const workspacePath='/api/job-workspace/preview-18';
   assert.equal((await request(bookingPath,{revision:job.revision,date:currentDay})).status,400,'A new booking must follow scheduling');
@@ -98,7 +98,7 @@ try{
   assert.equal((await request(bookingPath,{revision:job.revision,date:currentDay})).status,400,'Stale booking must not change the job');
   let payment=(await request(paymentPath)).value.record;
   assert.equal(payment.status,'Install Scheduled');assert.equal(payment.bookedDate,currentDay);
-  assert.equal((await request('/api/payments')).value.records.length,1);
+  assert.equal((await request('/api/payments')).value.records.filter(r=>r.id===job.id).length,1);
   const pay=async(body,suffix='')=>{
     const out=await request(paymentPath+suffix,{revision:payment.revision,...body});
     assert.equal(out.status,200,out.value.error);payment=out.value.record;
@@ -137,10 +137,17 @@ try{
   await pay({action:'escalate',owner:'Sample Manager',reason:'Route to manager',nextDate:currentDay});
   await pay({action:'escalate',owner:'Sample Manager',reason:'Record authorised decision',nextDate:currentDay,decision:'Higher management follow-up'});assert.equal(payment.escalations.length,2);
   await pay({action:'follow-up',channel:'Phone',outcome:'Spoke with the client',nextDate:currentDay});
+  const originalExtra=payment.amounts.extra;
+  await pay({action:'adjust-payment',category:'extra',amount:((originalExtra+1000)/100).toFixed(2),reason:'Updated extra charge'});
+  assert.equal(payment.balance,76050);
+  assert.equal(payment.invoice.amounts.extra,originalExtra);
+  await pay({action:'adjust-payment',category:'extra',amount:(originalExtra/100).toFixed(2),reason:'Extra charge waived'});
+  assert.equal(payment.balance,75050);
   await pay({action:'receipt',kind:'client',amount:'750.50',reference:'FINAL1',paidOn:currentDay});assert.equal(payment.status,'Client Paid');
   assert.equal((await request(workspacePath)).value.job.milestones.find(step=>step.id==='paid').status,'Complete');
   job=(await request('/api/clients/preview-18')).value.record;
   assert.equal(job.paymentHandoff.at,payment.netMeterReadyAt);
+  assert.equal(job.paymentHandoff.paymentDate,currentDay);
   assert.equal((await request('/api/job-management')).value.records.length,1,'Payment metadata must not invalidate crossover');
   await changeJob('correction-create',{confirmed:true,itemId:'field-Height',request:'Confirm updated height.',assignedTo:'Rep',requiresSignedChange:true});const updateCorrectionId=job.reviewCorrections.at(-1).id;
   await changeJob('review-request-change',{itemId:'field-Height',value:'Double',reason:'Accepted signed height correction.'});const updateChangeId=job.changes.at(-1).id,originalSnapshot=structuredClone(job.contracts[0]);

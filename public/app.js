@@ -28,9 +28,11 @@ export const sections = [
     { id: 'job-booking', title: 'Job Booking' },
     { id: 'installation', title: 'Installation' }
   ] },
-  { id: 'payment-management', title: 'Payment Management', short: 'Payments', icon: 'payment', description: 'Track payments and follow up from the day an installation is booked.', tabs: [
-    { id: 'stc-payment', title: 'STC Payment', label: 'STC PAYMENT', headline: 'Keep STC Payments in View.', detail: 'A dedicated place for the job’s STC payment information.', area: 'STC Payments', empty: 'No STC Payment Records', emptyDetail: 'Payment records will appear once the payment source and tracking requirements are agreed.', noteTitle: 'STC Payment Workspace', note: 'Payment fields, reconciliation and status rules are pending. No payments are processed by this shell.' },
-    { id: 'ofp-payments', title: 'OFP Payments', label: 'OFP PAYMENTS', headline: 'Keep OFP Payments Together.', detail: 'A separate workspace for the job’s OFP payment information.', area: 'OFP Payments', empty: 'No OFP Payment Records', emptyDetail: 'OFP payment records will appear here once the required process is defined.', noteTitle: 'OFP Payment Workspace', note: 'The OFP fields, payment source and tracking requirements will be agreed before this section is connected.' }
+  { id: 'payment-management', title: 'Payment Management', short: 'Payments', icon: 'payment', description: 'Track payments and follow up from order approval through payment completion.', tabs: [
+    { id: 'new-clients', title: 'New Clients' },
+    { id: 'client-ready', title: 'Client Ready' },
+    { id: 'completed-clients', title: 'Completed Clients' },
+    { id: 'previous-years', title: 'Previous Years' }
   ] }
 ];
 
@@ -81,7 +83,7 @@ function routeFromHash() {
   const legacyInstall={'book-jobs-with-client':'job-booking','book-job-with-teams':'job-scheduling'};
   if(sectionId==='job-management'&&Object.hasOwn(legacyInstall,tabId)){sectionId='install-management';tabId=legacyInstall[tabId];}
   const section = [...centralSections,...workflowSections,...workflowGroups,completedSales,jobWorkspace].find(item => item.id === sectionId) || sections[0];
-  const tab = section.tabs?.find(item => item.id === tabId) || section.tabs?.[section.id==='payment-management'?1:0];
+  const tab = section.tabs?.find(item => item.id === tabId) || section.tabs?.[0];
   return { section, tab };
 }
 function render() {

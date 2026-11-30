@@ -6,7 +6,7 @@ assert.deepEqual(workflowGroups.map(group=>group.children), [['grid-management',
 assert.deepEqual(sections.filter(section => section.tabs).map(section => [section.title, section.tabs.map(tab => tab.title)]), [
   ['Grid Management', ['Apply Grid Application', 'Apply Net Meter']],
   ['Install Management', ['Job Scheduling', 'Job Booking', 'Installation']],
-  ['Payment Management', ['STC Payment', 'OFP Payments']]
+  ['Payment Management', ['New Clients', 'Client Ready', 'Completed Clients', 'Previous Years']]
 ]);
 assert.equal(new Set(sections.map(section => section.id)).size, sections.length);
 assert.deepEqual(centralSections.map(section => section.title), ['Dashboards', 'Reports', 'Activity Logs']);
@@ -17,6 +17,10 @@ assert.deepEqual(centralSections.filter(section=>section.tabs).map(section=>sect
 ]);
 assert.equal(new Set([...centralSections, ...sections].map(section => section.id)).size, 8);
 for (const section of [...centralSections, ...sections].filter(section=>section.id!=='install-management')) for (const view of section.tabs || [section]) {
+  if(section.id==='payment-management'){
+    assert.equal(view.id,view.title.toLowerCase().replaceAll(' ','-'));
+    continue;
+  }
   if (view.links) {
     assert.ok(view.links.length, `${section.id}/${view.id}: no workspace links`);
     continue;

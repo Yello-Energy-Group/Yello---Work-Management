@@ -103,3 +103,8 @@
 .job-close-panel textarea{min-height:80px;border:1px solid var(--line);border-radius:8px;padding:8px;font:inherit}
 .job-close-panel form>.job-sign-off-confirm{display:flex;align-items:baseline;gap:8px}
 .job-sign-off-notes{white-space:pre-wrap;overflow-wrap:anywhere}
+.job-board .grid-kanban[aria-label="Client Journey"] h3 a{display:block;color:inherit;background:transparent;border:0;padding:0;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+.job-journey-list{list-style:none;padding:0;margin:0;display:grid;gap:4px}
+.job-journey-list li{background:white;border:1px solid #ccdae7;border-radius:4px;padding:8px}
+.job-journey-list li[data-status="Complete"]{background:#eaf3f9;border-left:3px solid #276298}
+.job-journey-list small{display:block}

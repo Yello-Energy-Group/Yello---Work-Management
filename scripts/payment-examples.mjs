@@ -1,7 +1,7 @@
 import {readFile} from 'node:fs/promises';
 
 const board='https://yelloenergy.monday.com/boards/18272932592';
-const cents=value=>/^\d+(?:\.\d{1,2})?$/.test(value??'')?Math.round(Number(value)*100):null;
+const cents=value=>/^-?\d+(?:\.\d{1,2})?$/.test(value??'')?Math.round(Number(value)*100):null;
 const date=value=>/^\d{4}-\d{2}-\d{2}(?: |$)/.test(value??'')?value.slice(0,10):'';
 
 export async function readPaymentExamples(path){
@@ -22,6 +22,10 @@ export async function readPaymentExamples(path){
       flags.length?'Review Payment':sentDate?'Invoice Sent':'Missing Data';
     return {id:`monday-${row.id}`,sourceUrl:`${board}/pulses/${row.id}`,name:row.name,saleId:'',bookedDate,sentDate,paidDate,
       sourceStatus:row.status,sourcePaymentType:row.type,sourceInvoiceNo:row.invoiceNo,status,flags,
+      phone:row.phone,email:row.email,address:row.address,clientId:row.clientId,
+      panelDate:date(row.panelDate),batteryDate:date(row.batteryDate),paymentDone,
+      cashSplit:cents(row.cashSplit),bankSplit:cents(row.bankSplit),
+      boardRow:{group:row.group,chase:row.chase,invoice,paid,balance:/^-?\d+(?:\.\d{1,2})?$/.test(row.balance??'')?Math.round(Number(row.balance)*100):null},
       amounts:{base:stcOnly?null:cents(row.base),extra:stcOnly?null:cents(row.extra),stc:stcOnly?invoice:null},
       totalInvoice:stcOnly?null:invoice,total:stcOnly?invoice:null,paid:stcOnly?null:paid,balance:stcOnly?null:balance,
       stcPaid:stcOnly?paid:null,stcBalance:stcOnly?balance:null,

@@ -122,7 +122,7 @@ function detail(panel,record,section,notice=''){
   panel.querySelectorAll('[data-download]').forEach(button=>button.addEventListener('click',async()=>{try{const file=record.files.find(v=>v.id===button.dataset.download);const blob=file.sample?new Blob([`FICTIONAL SAMPLE DOCUMENT\n${f['Sale ID']}\n${file.name}\nNot evidence of a real approval or payment.`],{type:'text/plain'}):await getFile(file.id);if(!blob)throw Error('This attachment is unavailable in this browser. Please attach it again.');const url=URL.createObjectURL(blob);const a=document.createElement('a');a.href=url;a.download=file.name;a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);}catch(error){panel.querySelector('#grid-form-error').textContent=error.message;}}));
   if(record.paymentHandoff&&f['Meter Applied']!=='Not Required'){
     const text=statusFor(record)==='Ready to Apply Net Meter'?'Ready to Apply Net Meter':'Client payment verified';
-    panel.querySelector('#grid-detail-form').insertAdjacentHTML('beforebegin',`<p class="grid-demo" role="status"><strong>${text}</strong> · Payment confirmed ${formatDate(record.paymentHandoff.at)}.</p>`);
+    panel.querySelector('#grid-detail-form').insertAdjacentHTML('beforebegin',`<p class="grid-demo" role="status"><strong>${text}</strong> · Payment date ${formatDate(record.paymentHandoff.paymentDate)}.</p>`);
   }
   panel.querySelector('#grid-detail-form').addEventListener('submit',async e=>{
     e.preventDefault();const form=e.currentTarget,button=form.querySelector('button[type=submit]'),errorBox=panel.querySelector('#grid-form-error');errorBox.textContent='';button.disabled=true;

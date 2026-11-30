@@ -1,5 +1,16 @@
 # Work Management CRM
 
+## Handoff for 29 November 2026 — Grid Management
+
+Reviewed against Patrick’s shared branch `patrick-handoff/work-management` through [df0baf9](https://github.com/Yello-Energy-Group/Yello---Work-Management/commit/df0baf9). Grid Management review is paused here.
+
+- **Workflow.** New Order → Urgent → Grid Applied → Install Done → Payment Done → Meter Applied → Meter Done. Urgent identifies applications requiring Australian handling. Work Type is Standard or Complex. The meter section opens once an install date is supplied.
+- **Current Year.** The register opens on New Order. The horizontal progress bar shows clickable stage counts. The Admin Work tile counts outstanding applications for the year using the Kanban eligibility rule. Monthly and yearly application totals use Grid Applied Date.
+- **Kanban.** Show working clients only, across the six stages through Meter Applied. Meter Done and historical Completed records leave the board and remain available in Completed Orders. Keep square, solid borders and blue lane headings with white text. Client names stay on one line in Kanban and the register, with the full name available on hover.
+- **Register and search.** Keep Client Name first in the compact sticky column with contact shortcuts, followed by Grid Status, Grid Provider, NMI and Work Type. Submit and Clear are on the left. Month and Grid Status support multiple selections. Search fields cover client name or email, grid provider, NMI and approval number. Clear restores New Order in the register.
+- **Completed Orders.** Use the register with a multi-select Year filter based on Grid Applied Date. The progress bar, Kanban and application-total tiles belong on Current Year.
+- **Sales order detail.** Always show NMI under Grid Details. Display “Not given” when the submission has no NMI.
+
 ## Register column order
 
 - Across Work Management, every register that lists clients or their jobs must show Client Name first. Keep the client link and contact shortcuts in that column. In Grid Management, place Grid Status immediately after Client Name.

@@ -1,3 +1,4 @@
+import {collectionPlan} from './payment-collections.mjs';
 import {randomUUID} from 'node:crypto';
 import {submitted} from '../public/crossover-policy.js';
 import {inputDate} from '../public/grid-model.js';
@@ -70,8 +71,14 @@ export function paymentView(record){
   if(balance<0)flags.push('Client overpayment to reconcile');
   if(stcBalance<0)flags.push('STC overpayment to reconcile');
   const f=record.fields;
-  return {id:record.id,revision:record.revision,name:f['Preferred Name'],saleId:f['Sale ID'],phone:f['Contact 1'],email:f['Email 1'],address:[f.Location,f.Suburb].filter(Boolean).join(', '),
+  const signed=record.contracts.at(-1);
+  const view={id:record.id,revision:record.revision,name:f['Preferred Name'],saleId:f['Sale ID'],phone:f['Contact 1'],email:f['Email 1'],address:[f.Location,f.Suburb].filter(Boolean).join(', '),
     bookedDate:record.installBooking?.date,complete,released,missing,status,stuck,flags,totalInvoice,total,paid,balance,stcPaid,stcBalance,amounts,...p};
+  view.paymentMethod=signed?.price?.['OFP Pay Mode'];
+  view.financeProvider=signed?.finance?.['Finance Provider'];
+  view.signedExtras=(signed?.extras||[]).map(e=>e.name).filter(Boolean).join(', ');
+  view.collectionPlan=collectionPlan(record,view);
+  return view;
 }
 
 function history(payment,actor,action,at){payment.history.push({at,actor,action});}
@@ -83,10 +90,27 @@ export function updatePayment(record,body,context,event){
   const at=new Date().toISOString();
   let description;
   switch(body.action){
+    case 'collection-decision':{
+      const kind=body.kind;
+      if(!['Conclusion recorded','Extension agreed','Contact on hold'].includes(kind))throw Error('Select a collection outcome.');
+      const reason=required(body.reason,'Reason or agreed terms');
+      const until=kind==='Extension agreed'?dateOnly(body.until,'extension date'):'';
+      if(until && until<today())throw Error('Choose today or a later extension date.');
+      p.collectionDecision={kind,reason,until,at,by:context.actor};
+      description=kind+' — '+reason+(until?' (through '+until+')':'');
+      break;
+    }
+    case 'stc-paperwork':{
+      const state=body.state;
+      if(!['Awaiting documents','Rectification required','Paperwork complete'].includes(state))throw Error('Choose a paperwork status.');
+      p.stcPaperwork={state,reference:required(body.reference,'Evidence or outstanding issue'),at,by:context.actor};
+      description='STC paperwork: '+state+' — '+p.stcPaperwork.reference;
+      break;
+    }
     case 'save-details':{
       if(p.invoice)throw Error('Invoice details are locked to the prepared package.');
       if(!balanceTypes.includes(body.balanceType))throw Error('Select a Balance Type.');
-      p.details={base:cents(body.base),extra:cents(body.extra),stc:cents(body.stc),balanceType:body.balanceType,dueDate:dateOnly(body.dueDate,'invoice due date'),extrasConfirmed:body.extrasConfirmed===true,stcSignature:clean(body.stcSignature)};
+      p.details={invoiceNo:clean(body.invoiceNo??p.details.invoiceNo,100),addOnDescription:clean(body.addOnDescription??p.details.addOnDescription),base:cents(body.base),extra:cents(body.extra),stc:cents(body.stc),balanceType:body.balanceType,dueDate:dateOnly(body.dueDate,'invoice due date'),extrasConfirmed:body.extrasConfirmed===true,stcSignature:clean(body.stcSignature)};
       description='Invoice details saved';break;
     }
     case 'prepare-invoice':{

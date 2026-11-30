@@ -3,7 +3,7 @@ import {inputDate} from './grid-model.js';
 
 const base='#payment-management';
 const statusTabs=['All','Install Scheduled','Missing Data','Invoice to Send','Invoice Sent','Payment Objection','Client Paid'];
-const columns=['Client Name','Contact','Invoice Amount','Extra Amount','Total Invoice Amount','STC Amount','Total Amount','Paid','Balance','Balance Type','Status'];
+const columns=['Client Name','Contact','Invoice No','Debt collection','Invoice Amount','Extra Amount','Total Invoice Amount','STC Amount','Total Amount','Paid','Balance','Balance Type','Status'];
 const stcColumns=['Client Name','Contact','STC Amount','Paid','Balance','Status'];
 const files=['CCEW','Owner Manual','Invoice'];
 const esc=value=>String(value??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -52,23 +52,29 @@ export async function mountPayments(panel,tab,id){
   try{
     const data=await api(id?`/api/payments/${encodeURIComponent(id)}`:'/api/payments');
     if(!pending.isConnected)return;
-    if(id&&data.record.sourceUrl)exampleDetail(panel,tab,data.record);
+    if(id&&data.record.snapshot){
+      const r=data.record;
+      panel.innerHTML=`<div class="pm-workspace"><a class="sales-button" href="${base}/${tab}">Payment Register</a><h2>${esc(r.name)}</h2><div class="pm-card pm-form">${field('Sale ID',r.saleId)}${field('Invoice No',r.amounts.invoiceNo)}${field('Installation completed',formatCrmDate(r.completedDate))}${field('Due date',formatCrmDate(r.amounts.dueDate))}${field('Invoice amount',money(r.totalInvoice))}${field('Paid',money(r.paid))}${field('Balance',money(r.balance))}</div></div>`;
+    }else if(id&&data.record.sourceUrl)exampleDetail(panel,tab,data.record);
     else if(id)record(panel,tab,data.record,data.authority);
     else register(panel,tab,data);
   }catch(error){if(pending.isConnected)panel.innerHTML=`<p class="mg-error" role="alert">${esc(error.message)}</p>`;}
 }
 
 
-function register(panel,tab,{records,examples=[],missingRecords}){
+function register(panel,tab,{records,examples=[],missingRecords,emailConfigured,readOnly=false}){
   const stc=tab==='stc-payment', headings=stc?stcColumns:columns;
+  if(readOnly) filters.source='crm';
   filters.source||=examples.length?'examples':'crm';
   const exampleMode=filters.source==='examples', source=exampleMode?examples:records;
-  const activityDates=r=>[r.bookedDate,r.sent?.date||r.sentDate,r.paidDate,...r.receipts.map(p=>p.paidOn)].filter(Boolean);
+  const activityDates=r=>[r.bookedDate,r.completedDate,r.sent?.date||r.sentDate,r.paidDate,...r.receipts.map(p=>p.paidOn)].filter(Boolean);
   const years=[...new Set([today().slice(0,4),...source.flatMap(activityDates).map(d=>d.slice(0,4))])].sort().reverse();
   const paymentTypes=['OFP','STC','EXTRA'];
   panel.innerHTML=`<div class="pm-workspace"><div class="pm-register-head"><h2>${stc?'STC Payment':'Payment Register'}</h2>
     ${examples.length?`<div class="pm-segment" role="group" aria-label="Payment data source">${[['examples','Monday examples'],['crm','CRM records']].map(([value,label])=>`<button type="button" class="sales-button" data-source="${value}" aria-pressed="${value===filters.source}">${label}</button>`).join('')}</div>`:''}</div>
+    ${readOnly?'<p class="pm-source-note">Read-only Finance QA payments from yello-crm-test.</p>':''}
     ${exampleMode?'<p class="pm-source-note">Read-only Monday examples. Amounts without a reliable payment date stay in the register for review.</p>':''}
+    ${!readOnly&&!exampleMode&&!stc?`<p class="pm-source-note"><strong>Debt collection</strong> · Up to four weekly reminders for overdue client invoices, starting 14 days after installation completion. ${emailConfigured?'Email sending enabled.':'Email sending is off in this preview.'}</p>`:''}
     <div class="pm-metrics pm-overview" aria-label="Payment dashboard"></div>
     <div class="pm-filter-panel">
       <div class="pm-toolbar">${input('Find a payment','query','search',filters.query,'placeholder="Client, Sale ID, invoice number, suburb, phone or email"')}${input('Month','month','month',filters.month)}${input('From','from','date',filters.from)}${input('To','to','date',filters.to)}<button type="button" class="sales-button" data-reset>Clear filters</button></div>
@@ -77,7 +83,7 @@ function register(panel,tab,{records,examples=[],missingRecords}){
       <p class="pm-range-note">The register matches booking, invoice or payment dates. Dashboard amounts use payment dates.</p>
       <p class="mg-error pm-date-error" role="alert" hidden>“To” must be on or after “From”.</p>
     </div>
-    <div class="pm-status-tabs pm-segment" role="group" aria-label="Payment status">${statusTabs.map(s=>`<button type="button" class="sales-button" data-status="${s}">${s}</button>`).join('')}</div>
+    <div class="pm-status-tabs pm-segment" role="group" aria-label="Payment status">${(readOnly?['All','Invoice on file']:statusTabs).map(s=>`<button type="button" class="sales-button" data-status="${s}">${s}</button>`).join('')}</div>
     <p class="pm-count" role="status"></p><div class="grid-register-scroll pm-scroll" role="region" tabindex="0" aria-label="Payment register"><table class="grid-register pm-table"><thead><tr>${headings.map(h=>`<th scope="col">${h}</th>`).join('')}</tr></thead><tbody></tbody></table></div></div>`;
   function redraw(){
     const query=filters.query.trim().toLowerCase(),digits=query.replace(/\D/g,'');
@@ -86,7 +92,7 @@ function register(panel,tab,{records,examples=[],missingRecords}){
     const dateSelected=filters.year!=='All'||filters.month||filters.from||filters.to;
     const matchesType=(r,type)=>type==='STC'?r.amounts.stc>0||r.receipts.some(p=>p.kind==='stc'):
       type==='EXTRA'?r.amounts.extra>0:r.totalInvoice>0||r.amounts.base>0||r.receipts.some(p=>p.kind==='client');
-    const includes=(r,term)=>[r.name,r.saleId,r.phone,r.email,r.address,r.sourceInvoiceNo,r.sent?.reference].some(v=>String(v??'').toLowerCase().includes(term));
+    const includes=(r,term)=>[r.name,r.saleId,r.phone,r.email,r.address,r.sourceInvoiceNo,r.amounts.invoiceNo,r.sent?.reference].some(v=>String(v??'').toLowerCase().includes(term));
     const selected=source.filter(r=>(!stc||matchesType(r,'STC')||(r.amounts.stc==null&&!exampleMode))&&
       (!filters.types.size||[...filters.types].some(type=>matchesType(r,type)))&&
       (!dateSelected||activityDates(r).some(inRange))&&
@@ -97,6 +103,7 @@ function register(panel,tab,{records,examples=[],missingRecords}){
     const needsReview=r=>r.flags.length>0||r.status==='Review Payment'||r.status==='Payment Objection';
     const reviewCount=selected.filter(needsReview).length;
     const cards=[['Total Payments',money(ofp+stcPaid)],['OFP',money(ofp)],['STC',money(stcPaid)]];
+    panel.querySelector('.pm-metrics').hidden=readOnly;
     panel.querySelector('.pm-metrics').innerHTML=cards.map(([name,value])=>`<div><span>${name}</span><strong>${value}</strong></div>`).join('')+
       `<button type="button" class="pm-review-card" data-review aria-pressed="${filters.status==='Review Payment'}"><span>Review Payment</span><strong>${reviewCount}</strong></button>`;
     const rows=selected.filter(r=>filters.status==='All'||(filters.status==='Review Payment'?needsReview(r):r.status===filters.status))
@@ -105,7 +112,7 @@ function register(panel,tab,{records,examples=[],missingRecords}){
     panel.querySelector('.pm-count').textContent=`${rows.length} ${rows.length===1?'job':'jobs'}${!exampleMode&&missingRecords?` · ${missingRecords} booked jobs without a payment record`:''}`;
     panel.querySelector('tbody').innerHTML=rows.map(r=>{
       const amounts=stc?[r.amounts.stc,r.stcPaid,r.stcBalance]:[r.amounts.base,r.amounts.extra,r.totalInvoice,r.amounts.stc,r.total,r.paid,r.balance];
-      return `<tr><td><a href="${recordUrl(tab,r.id)}">${esc(r.name)}</a><small>${esc([r.saleId,r.bookedDate?formatCrmDate(r.bookedDate):''].filter(Boolean).join(' · '))}</small></td><td>${contacts(r)}</td>${amounts.map(value=>`<td>${money(value)}</td>`).join('')}${stc?'':`<td>${esc(r.amounts.balanceType||'—')}</td>`}<td>${badge(r.status)}${r.flags.length?`<small title="${esc(r.flags.join(' · '))}">${esc(r.flags[0])}</small>`:''}</td></tr>`;
+      return `<tr><td><a href="${recordUrl(tab,r.id)}">${esc(r.name)}</a><small>${esc([r.saleId,r.bookedDate?formatCrmDate(r.bookedDate):''].filter(Boolean).join(' · '))}</small></td><td>${contacts(r)}</td>${stc?'':`<td>${esc(r.amounts.invoiceNo||r.sourceInvoiceNo||'—')}</td><td>${esc(r.collectionPlan?.state||'—')}${r.collectionPlan?.nextDate?`<small>${formatCrmDate(r.collectionPlan.nextDate)}</small>`:''}</td>`}${amounts.map(value=>`<td>${money(value)}</td>`).join('')}${stc?'':`<td>${esc(r.amounts.balanceType||'—')}</td>`}<td>${badge(r.status)}${r.flags.length?`<small title="${esc(r.flags.join(' · '))}">${esc(r.flags[0])}</small>`:''}</td></tr>`;
     }).join('')||`<tr><td colspan="${headings.length}">${source.length?'No jobs match these filters.':'Payment records appear after an installation is booked in Job Management.'}</td></tr>`;
     panel.querySelectorAll('[data-status]').forEach(b=>b.setAttribute('aria-pressed',String(filters.status===b.dataset.status)));
     panel.querySelectorAll('[data-year]').forEach(b=>b.setAttribute('aria-pressed',String(filters.year===b.dataset.year)));
@@ -132,8 +139,8 @@ function register(panel,tab,{records,examples=[],missingRecords}){
   panel.querySelector('.pm-workspace').addEventListener('click',e=>{
     const button=e.target.closest('button');
     if(!button)return;
-    if(button.dataset.source){filters.source=button.dataset.source;register(panel,tab,{records,examples,missingRecords});return;}
-    if(button.hasAttribute('data-reset')){Object.assign(filters,{query:'',year:'All',month:'',from:'',to:'',status:'All',types:new Set()});register(panel,tab,{records,examples,missingRecords});return;}
+    if(button.dataset.source){filters.source=button.dataset.source;register(panel,tab,{records,examples,missingRecords,emailConfigured,readOnly});return;}
+    if(button.hasAttribute('data-reset')){Object.assign(filters,{query:'',year:'All',month:'',from:'',to:'',status:'All',types:new Set()});register(panel,tab,{records,examples,missingRecords,emailConfigured,readOnly});return;}
     if(button.dataset.year){const year=button.dataset.year;setPeriod('');filters.year=year;}
     else if(button.hasAttribute('data-review'))filters.status=filters.status==='Review Payment'?'All':'Review Payment';
     else if(button.dataset.status)filters.status=button.dataset.status;
@@ -165,9 +172,15 @@ function record(panel,tab,r,authority,message=''){
     <p class="pm-notice" role="status">${esc(message)}</p><p class="mg-error" role="alert"></p>
     ${r.flags.length?`<section class="pm-flags"><h3>Needs attention</h3><ul>${r.flags.map(flag=>`<li>${esc(flag)}</li>`).join('')}</ul></section>`:''}
     ${r.netMeterReadyAt?`<p class="grid-demo">${r.released?'Payment verified for net metering.':'Net-meter handoff on hold pending crossover review.'} <a href="#grid-management/${encodeURIComponent(r.id)}/meter">Open Grid Management</a></p>`:''}
-    <div class="pm-detail-layout"><section class="pm-card"><h3>Invoice details</h3>${r.invoice?`<div class="pm-form">${field('Invoice Amount',money(r.amounts.base))}${field('Extra Amount',money(r.amounts.extra))}${field('Balance Type',r.amounts.balanceType)}${field('Invoice due date',formatCrmDate(r.amounts.dueDate))}</div>`:
-      `<form data-action="save-details"><div class="pm-form">${input('Invoice Amount','base','number',dollars(r.details.base),'required min="0" step="0.01"')}${input('Extra Amount','extra','number',dollars(r.details.extra),'required min="0" step="0.01"')}${input('STC Amount','stc','number',dollars(r.details.stc),'required min="0" step="0.01"')}${select('Balance Type','balanceType',['Select','Client','Finance Provider','Split'],r.details.balanceType)}${input('Invoice due date','dueDate','date',r.details.dueDate,'required')}${input('STC signature reference','stcSignature','text',r.details.stcSignature,'maxlength="1000"')}</div><label class="pm-check"><input name="extrasConfirmed" type="checkbox" ${r.details.extrasConfirmed?'checked':''}> Add-ons reviewed and confirmed</label>${button('Save invoice details')}</form>`}</section>
+    <div class="pm-detail-layout"><section class="pm-card"><h3>Invoice details</h3><div class="pm-form">${field('Signed payment method',r.paymentMethod)}${field('Finance provider',r.financeProvider)}</div>${r.invoice?`<div class="pm-form">${field('Invoice No',r.amounts.invoiceNo)}${field('Add-on description',r.amounts.addOnDescription??r.signedExtras)}${field('Invoice Amount',money(r.amounts.base))}${field('Extra Amount',money(r.amounts.extra))}${field('Balance Type',r.amounts.balanceType)}${field('Invoice due date',formatCrmDate(r.amounts.dueDate))}</div>`:
+      `<form data-action="save-details"><div class="pm-form">${input('Invoice No','invoiceNo','text',r.details.invoiceNo,'maxlength="100"')}${input('Add-on description','addOnDescription','text',r.details.addOnDescription??r.signedExtras,'maxlength="1000"')}${input('Invoice Amount','base','number',dollars(r.details.base),'required min="0" step="0.01"')}${input('Extra Amount','extra','number',dollars(r.details.extra),'required min="0" step="0.01"')}${input('STC Amount','stc','number',dollars(r.details.stc),'required min="0" step="0.01"')}${select('Balance Type','balanceType',['Select','Client','Finance Provider','Split'],r.details.balanceType)}${input('Invoice due date','dueDate','date',r.details.dueDate,'required')}${input('STC signature reference','stcSignature','text',r.details.stcSignature,'maxlength="1000"')}</div><label class="pm-check"><input name="extrasConfirmed" type="checkbox" ${r.details.extrasConfirmed?'checked':''}> Add-ons reviewed and confirmed</label>${button('Save invoice details')}</form>`}</section>
     <section class="pm-card"><h3>Send Client Invoice</h3><ul class="pm-package">${docLinks}</ul>${invoiceForm}</section>
+    <section class="pm-card"><h3>Debt collection</h3>
+      <p><strong>${esc(r.collectionPlan.state)}</strong>${r.collectionPlan.nextDate?` · Email ${r.collectionPlan.number} of 4 eligible ${formatCrmDate(r.collectionPlan.nextDate)}`:''}</p>
+      ${r.collectionDecision?`<p>${esc(r.collectionDecision.reason)} ${r.collectionDecision.until?' · Through '+formatCrmDate(r.collectionDecision.until):''}</p>`:''}
+      <form data-action="collection-decision"><div class="pm-form">${select('Stop reminders','kind',['Conclusion recorded','Extension agreed','Contact on hold'])}${input('Extension through','until','date')}</div><label>Reason or agreed terms<textarea name="reason" required maxlength="1000"></textarea></label>${button('Save and stop reminders',true)}</form>
+      <ul class="pm-history">${(r.collectionEmails||[]).map(e=>`<li>Email ${esc(e.number)} · ${esc(e.status)} · ${formatCrmDate(e.at)}<small>${esc(e.recipient)}</small></li>`).join('')}</ul></section>
+    <section class="pm-card"><h3>STC paperwork</h3><p>${esc(r.stcPaperwork?.state||'No paperwork decision recorded')} ${esc(r.stcPaperwork?.reference||'')}</p><form data-action="stc-paperwork">${select('Paperwork status','state',['Awaiting documents','Rectification required','Paperwork complete'],r.stcPaperwork?.state)}${input('Evidence or outstanding issue','reference','text','','required maxlength="1000"')}${button('Record paperwork status')}</form></section>
     <section class="pm-card"><h3>Payment conversations</h3><form data-action="follow-up"><div class="pm-form">${select('Contact method','channel',['Phone','Email','SMS','Other'])}${input('Promised payment date','promisedDate','date')}${input('Next follow-up','nextDate','date')}</div><label>Conversation outcome<textarea name="outcome" required maxlength="1000"></textarea></label>${button('Record conversation')}</form><ul class="pm-history">${[...r.followUps].reverse().map(f=>`<li><strong>${esc(f.channel)} · ${formatCrmDate(f.at)} · ${esc(f.by)}</strong><p>${esc(f.outcome)}</p>${f.promisedDate?`<small>Promised ${formatCrmDate(f.promisedDate)}</small>`:''}${f.nextDate?`<small>Next follow-up ${formatCrmDate(f.nextDate)}</small>`:''}</li>`).join('')}</ul></section>
     <section class="pm-card"><h3>Payment objection and escalation</h3>${r.objection?`<p>${esc(r.objection)}</p>`:''}${r.sent&&r.balance>0?`<form data-action="${r.objection?'resolve-objection':'objection'}">${input(r.objection?'Resolution':'Objection reason','reason','text','','required maxlength="1000"')}${button(r.objection?'Resolve objection':'Record objection')}</form>`:''}
     <ol class="pm-history">${r.escalations.map(s=>`<li><strong>Step ${s.step} · ${esc(s.owner)}</strong>${s.decision?`<p>${esc(s.decision)}</p>`:''}<p>${esc(s.reason)}</p><small>Next action ${formatCrmDate(s.nextDate)} · ${esc(s.by)}</small></li>`).join('')}</ol>

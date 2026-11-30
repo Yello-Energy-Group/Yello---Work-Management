@@ -1,4 +1,5 @@
 import http from 'node:http';
+import {createGate,readAssignedPayments} from './work-auth.mjs';
 import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -7,10 +8,39 @@ import { handleClients } from './client-api.mjs';
 const root = fileURLToPath(new URL('../public/', import.meta.url));
 const port = Number(process.env.PORT || 3114);
 const types = { '.html': 'text/html; charset=utf-8', '.css': 'text/css; charset=utf-8', '.js': 'text/javascript; charset=utf-8' };
+const signedInMode=port===3114 || Boolean(process.env.YELLO_APP_ORIGIN);
+const authorize=createGate(port);
 const server = http.createServer(async (request, response) => {
   try {
     const apiUrl=new URL(request.url,'http://localhost');
-    if(await handleClients(request,response,apiUrl))return;
+    if(signedInMode){
+      const identity=await authorize(request,response,apiUrl);
+      if(!identity)return;
+      const json=(status,data)=>{response.writeHead(status,{'Content-Type':'application/json','Cache-Control':'no-store'});response.end(JSON.stringify(data));};
+      if(apiUrl.pathname.startsWith('/api/') || apiUrl.pathname.startsWith('/qa/')){
+        if(apiUrl.pathname==='/qa/assigned-lead' && identity.role==='rep' && request.method==='GET'){
+          const result=await fetch('https://bbkgwqoigmznxirztkii.supabase.co/rest/v1/yello_rep_leads?select=lead_id,client_display_name,lead_status,next_action&order=lead_id.asc',{headers:{apikey:process.env.SUPABASE_PUBLISHABLE_KEY,Authorization:'Bearer '+identity.token},cache:'no-store',redirect:'error',signal:AbortSignal.timeout(8000)});
+          if(!result.ok){json(503,{error:'Assigned leads unavailable.'});return;}
+          const rows=await result.json();
+          const escape=value=>String(value??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+          response.writeHead(200,{'Content-Type':'text/html; charset=utf-8'});
+          response.end('<!doctype html><title>Assigned leads | Work Management</title><main><h1>Assigned leads</h1><ul>'+rows.map(r=>'<li>'+[r.lead_id,r.client_display_name,r.lead_status,r.next_action].map(escape).join(' · ')+'</li>').join('')+'</ul><form method="post" action="/auth/logout"><button>Sign out</button></form></main>');return;
+        }
+        if(identity.role==='management' && await handleClients(request,response,apiUrl,{actor:identity.actor,role:'management',rep:''}))return;
+        const pay=apiUrl.pathname.match(/^\/api\/payments(?:\/([\w-]+))?$/);
+        if(!pay || identity.role!=='finance'){json(403,{error:'Your account does not have access to this workspace.'});return;}
+        if(request.method!=='GET'){json(403,{error:'Finance QA access is read-only.'});return;}
+        try{
+          const rows=await readAssignedPayments(identity.token,process.env.SUPABASE_PUBLISHABLE_KEY,pay[1]);
+          if(!rows.length){json(pay[1]?404:403,{error:'No assigned Finance QA payment records.'});return;}
+          const records=rows.map(r=>({id:r.sale_id,saleId:r.sale_id,name:r.client_name,bookedDate:r.booked_date,
+            completedDate:r.completed_date,totalInvoice:r.invoice_cents,paid:r.paid_cents,balance:r.invoice_cents-r.paid_cents,
+            status:'Invoice on file',amounts:{invoiceNo:r.invoice_no,dueDate:r.due_date},receipts:[],flags:[],snapshot:true}));
+          json(200,pay[1]?{record:records[0]}:{records,readOnly:true});
+        }catch{json(503,{error:'Finance QA register unavailable.'});}
+        return;
+      }
+    }else if(await handleClients(request,response,apiUrl))return;
     if (!['GET', 'HEAD'].includes(request.method)) { response.writeHead(405, { Allow: 'GET, HEAD' }); response.end(); return; }
     const url = new URL(request.url, 'http://localhost');
     const pathname = decodeURIComponent(url.pathname);
@@ -18,7 +48,9 @@ const server = http.createServer(async (request, response) => {
     if (!target.startsWith(root) || !types[path.extname(target)]) { response.writeHead(404); response.end('Not found'); return; }
     const content = await readFile(target);
     response.writeHead(200, { 'Content-Type': types[path.extname(target)], 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff', 'Content-Security-Policy': "default-src 'self'; img-src 'self' data:; style-src 'self'; script-src 'self'; object-src 'none'; base-uri 'self'; frame-ancestors 'self'" });
-    response.end(request.method === 'HEAD' ? undefined : content);
+    const shell=signedInMode && target===path.join(root,'index.html');
+    const signOut='<form method="post" action="/auth/logout"><button class="sales-button" type="submit">Sign out</button></form>';
+    response.end(request.method==='HEAD'?undefined:shell?content.toString().replace('</header>',signOut+'</header>').replace('No live job data connected','Signed-in QA workspace'):content);
   } catch (error) {
     response.writeHead(error.code === 'ENOENT' ? 404 : 400);
     response.end(error.code === 'ENOENT' ? 'Not found' : 'Bad request');

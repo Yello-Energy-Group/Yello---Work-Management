@@ -1,3 +1,4 @@
+import {collectionPlan,collectionEmail,emailConfigured,submitCollectionEmail} from './payment-collections.mjs';
 import {gridStages} from '../public/grid-stages.js';
 import { mkdir,readFile,writeFile,rename } from 'node:fs/promises';
 import {randomUUID} from 'node:crypto';
@@ -22,9 +23,7 @@ const statePath=path.join(directory,'clients.json');
 // Replace this adapter with authenticated Sales CRM identity before production.
 const role=process.env.WORK_CRM_REVIEW_ROLE||'management';
 const context={role,actor:process.env.WORK_CRM_REVIEW_ACTOR||(role==='rep'?'Local Rep Reviewer':'Local Management Reviewer'),rep:process.env.WORK_CRM_REVIEW_REP||'Jack'};
-const jobContext={...context,userId:process.env.WORK_CRM_REVIEW_USER_ID?.trim().toLowerCase()};
 const paymentRole=process.env.WORK_CRM_PAYMENT_REVIEW_AUTHORITY;
-const paymentContext={...context,paymentAuthority:role==='management'&&['accountant','senior-management'].includes(paymentRole)?paymentRole:''};
 const paymentExamples=role==='management'?await readPaymentExamples(process.env.WORK_CRM_PAYMENT_EXAMPLES_PATH):[];
 let records;
 let queue=Promise.resolve();
@@ -65,6 +64,29 @@ export async function runCrossoverTimers(now=Date.now()){
     const next=structuredClone(records);let changed=false;
     for(const record of next){const revision=record.revision;processCrossoverReminders(record,reminderContext,event,now);if(record.revision!==revision)changed=true;}
     if(changed)await persist(next);
+    if(!emailConfigured())return;
+    for(const current of records){
+      if(!current.payment)continue;
+      const view=paymentView(current);
+      const plan=collectionPlan(current,view,now);
+      if(plan.state!=='Due')continue;
+      const record=structuredClone(current);
+      const message=collectionEmail(record,view,plan,now);
+      (record.payment.collectionEmails??=[]).push(message);
+      const actor={actor:'Debt collection scheduler'};
+      event(record,actor,'Payment Management','Collection email '+message.number+' submission started',message.at);
+      const save=()=>persist(records.map(r=>r.id===record.id?structuredClone(record):r));
+      await save();
+      try{
+        message.providerId=await submitCollectionEmail(message);
+        message.status='Accepted by provider';
+      }catch{
+        message.status='Check email submission';
+      }
+      event(record,actor,'Payment Management','Collection email '+message.number+' — '+message.status);
+      await save();
+      break;
+    }
   });
   queue=task.catch(()=>{});return task;
 }
@@ -104,7 +126,11 @@ async function sendInvoiceDraft(response,record){
   response.writeHead(200,{'Content-Type':'message/rfc822','Content-Disposition':'attachment; filename="client-invoice.eml"','Cache-Control':'no-store','X-Content-Type-Options':'nosniff'});
   response.end(email);
 }
-export async function handleClients(request,response,url){
+const localContext=context;
+export async function handleClients(request,response,url,identity){
+  const context=identity||localContext;
+  const jobContext=identity?context:{...context,userId:process.env.WORK_CRM_REVIEW_USER_ID?.trim().toLowerCase()};
+  const paymentContext={...context,paymentAuthority:!identity&&context.role==='management'&&['accountant','senior-management'].includes(paymentRole)?paymentRole:''};
   if(!url.pathname.startsWith('/api/'))return false;
   try{
     if(!['management','rep'].includes(context.role)){json(response,403,{error:'No authorised review role configured.'});return true;}
@@ -130,7 +156,7 @@ export async function handleClients(request,response,url){
       const [,id,childRoute,docId]=payRoute;
       const documents=childRoute?.startsWith('/documents');
       if(request.method==='GET'){
-        if(!id){json(response,200,{records:records.filter(r=>r.installBooking||r.projectCompletion||r.payment?.sent||r.payment?.receipts?.length).map(paymentView).filter(Boolean),examples:paymentExamples,authority:paymentContext.paymentAuthority,missingRecords:records.filter(r=>!r.payment&&r.installBooking&&submitted(r)).length});return true;}
+        if(!id){json(response,200,{records:records.filter(r=>r.installBooking||r.projectCompletion||r.payment?.sent||r.payment?.receipts?.length).map(paymentView).filter(Boolean),examples:paymentExamples,emailConfigured:emailConfigured(),authority:paymentContext.paymentAuthority,missingRecords:records.filter(r=>!r.payment&&r.installBooking&&submitted(r)).length});return true;}
         const example=paymentExamples.find(r=>r.id===id);
         if(example&&!childRoute){json(response,200,{record:example});return true;}
         const record=records.find(r=>r.id===id&&r.payment&&(r.installBooking||r.projectCompletion||r.payment.sent||r.payment.receipts.length));

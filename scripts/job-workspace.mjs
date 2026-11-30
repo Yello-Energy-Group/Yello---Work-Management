@@ -29,6 +29,8 @@ export function jobHistory(record,role='management'){
   }));
   if(role==='management'&&record.payment){
     const {invoice,sent,followUps=[]}=record.payment;
+    for(const email of record.payment.collectionEmails||[])communications.push({at:email.at,person:'Debt collection scheduler',source:'Payment Management',
+      channel:'Email',recipient:email.recipient,status:email.status,action:email.subject,body:email.text,href:'#payment-management/ofp-payments/'+id});
     if(invoice)communications.push({at:sent?.at||invoice.at,person:sent?.by||invoice.by,source:'Payment Management',
       channel:'Email',recipient:invoice.recipient,status:sent?'Delivery recorded':'Draft',action:'Client invoice',href:`#payment-management/ofp-payments/${id}`});
     for(const entry of followUps)communications.push({at:entry.at,person:entry.by,source:'Payment Management',

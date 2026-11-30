@@ -1,6 +1,7 @@
 import {collectionPlan,collectionEmail,emailConfigured,submitCollectionEmail} from './payment-collections.mjs';
-import {gridStages} from '../public/grid-stages.js';
-import { mkdir,readFile,writeFile,rename } from 'node:fs/promises';
+import {advanceGrid,gridDocumentLabels,sourceDocumentLabel} from '../public/grid-completion.js';
+import {gridStage} from '../public/grid-stages.js';
+import { mkdir,readFile,writeFile,rename,unlink } from 'node:fs/promises';
 import {randomUUID} from 'node:crypto';
 import {createClients,project,updateClient,canAccess,event,DOCUMENT_LABELS} from './client-model.mjs';
 import {fileURLToPath} from 'node:url';
@@ -192,7 +193,9 @@ export async function handleClients(request,response,url,identity){
           if(!evidence)throw Error('Completion evidence or reference is required.');
           next=structuredClone(current);
           const at=new Date().toISOString();
-          next.projectCompletion={at,by:context.actor,evidence};
+          const installDate=body.installDate;
+          if(installDate && (!/^\d{4}-\d{2}-\d{2}$/.test(installDate)||new Date(installDate).toJSON()?.slice(0,10)!==installDate||installDate>new Intl.DateTimeFormat('en-CA',{timeZone:'Australia/Sydney'}).format(new Date(at))))throw Error('Enter the completed installation date, today or earlier.');
+          next.projectCompletion={at,by:context.actor,evidence,installDate};
           next.payment.history.push({at,actor:context.actor,action:'Full project completion recorded'});
           event(next,context,'Project Completion','Full project completion recorded.',at);
         }else next=updatePayment(current,body,paymentContext,event);
@@ -201,36 +204,82 @@ export async function handleClients(request,response,url,identity){
       });
       queue=job.catch(()=>{});json(response,200,{record:await job,authority:paymentContext.paymentAuthority});return true;
     }
-    const gridPath=url.pathname.match(/^\/api\/grid-approvals(?:\/(\d+))?$/);
+    const gridPath=url.pathname.match(/^\/api\/grid-approvals(?:\/(\d+)(?:\/documents\/([0-9a-f-]{36}))?)?$/);
     if(gridPath){
       if(context.role!=='management'){json(response,403,{error:'Management permission is required.'});return true;}
       const snapshot=await readGridApprovals();
       if(!snapshot){json(response,404,{error:'Grid snapshot unavailable.'});return true;}
       const file=path.join(directory,'grid-register-fields.json');
+      const linkedRecords=item=>{
+        const ids=new Set([item.saleId,...(Array.isArray(item.column_values.connect_boards_mkm196vf)?item.column_values.connect_boards_mkm196vf.map(r=>String(r.id)):[])].filter(Boolean));
+        return records.filter(r=>ids.has(r.fields['Sale ID']));
+      };
+      const sourceDates=item=>{
+        const linked=linkedRecords(item);
+        if(linked.length!==1)return {};
+        const record=linked[0], account=paymentView(record);
+        const receipts=account?.receipts.filter(r=>r.kind==='client').sort((a,b)=>a.paidOn.localeCompare(b.paidOn))??[];
+        let paid=0;
+        const settled=account?.sent&&account.totalInvoice>0&&receipts.find(r=>(paid+=r.amount)>=account.totalInvoice);
+        return {installDate:record.projectCompletion?.installDate,paymentDate:settled?.paidOn};
+      };
+      const submittedDocuments=item=>{
+        const linked=linkedRecords(item);
+        return linked.flatMap(record=>(record.saleSubmissions?.at(-1)?.documents??[]).flatMap(doc=>{
+          const label=sourceDocumentLabel(doc.label)||sourceDocumentLabel(doc.name);
+          const local=record.documents.some(d=>d.id===doc.id);
+          const url=local?`/api/clients/${encodeURIComponent(record.id)}/documents/${encodeURIComponent(doc.id)}`:doc.url;
+          return label&&url&&(local||url.startsWith('https://'))?[{name:doc.name,label,url}]:[];
+        }));
+      };
       const load=async()=>{
         try{return JSON.parse(await readFile(file,'utf8'));}
         catch(error){if(error.code==='ENOENT')return {};throw error;}
       };
       if(request.method==='GET'&&!gridPath[1]){
         const entries=await load();
-        for(const item of snapshot.items)item.workflow=entries[item.id]??{};
+        for(const item of snapshot.items){item.workflow={...entries[item.id],sourceDates:sourceDates(item)};item.submittedDocuments=submittedDocuments(item);}
         json(response,200,snapshot);return true;
       }
-      if(request.method!=='POST'||!gridPath[1]){json(response,405,{error:'Method not allowed.'});return true;}
       const id=gridPath[1];
-      if(!snapshot.items.some(item=>item.id===id)){json(response,404,{error:'Unknown grid job.'});return true;}
-      if(!request.headers['content-type']?.startsWith('application/json')){json(response,415,{error:'JSON required.'});return true;}
-      const {approvalType,installDate,stage,previous}=await readBody(request);
-      if((stage!==undefined&&stage!==''&&!gridStages.includes(stage))||!['','Standard','Complex'].includes(approvalType)||typeof installDate!=='string'||(installDate&&
-        (!/^\d{4}-\d{2}-\d{2}$/.test(installDate)||!Number.isFinite(Date.parse(installDate))||new Date(installDate).toISOString().slice(0,10)!==installDate))){
-        json(response,400,{error:'Choose a valid approval type and install date.'});return true;
+      const item=snapshot.items.find(item=>item.id===id);
+      if(!item){json(response,404,{error:'Unknown grid job.'});return true;}
+      if(request.method==='GET'&&gridPath[2]){
+        const doc=(await load())[id]?.documents?.find(doc=>doc.id===gridPath[2]);
+        if(!doc){json(response,404,{error:'File unavailable.'});return true;}
+        await sendAttachment(response,directory,doc);return true;
       }
+      if(request.method!=='POST'||gridPath[2]){json(response,405,{error:'Method not allowed.'});return true;}
+      if(!request.headers['content-type']?.startsWith('application/json')){json(response,415,{error:'JSON required.'});return true;}
+      const body=await readBody(request);
       const job=queue.then(async()=>{
-        const entries=await load(),current=entries[id]??{};
-        if(current.installDate!==previous?.installDate||current.approvalType!==previous?.approvalType||current.stage!==previous?.stage)return false;
-        entries[id]={approvalType,installDate,stage:stage??current.stage};
-        await writeFile(file+'.tmp',JSON.stringify(entries),{mode:0o600});
-        await rename(file+'.tmp',file);
+        const entries=await load(),current={...entries[id],sourceDates:sourceDates(item)};
+        if(body.revision!==(current.revision??0))return false;
+        const at=new Date().toISOString();
+        if(!['attach','note'].includes(body.action)&&(item.group?.title==='Completed'||item.column_values.status==='Completed'||gridStage({...item,workflow:current})==='Meter Done'))throw Error('This Grid job has been completed.');
+        if(['urgent','normal'].includes(body.action)&&!['New Order','Urgent'].includes(gridStage({...item,workflow:current})))throw Error('Priority can only change on a new or urgent job.');
+        let upload;
+        if(body.action==='attach'||(body.action==='meterApplied'&&body.content)){
+          if(body.action==='meterApplied')body.label='Meter Work Proof';
+          if(body.label==='Net Meter Application Screenshot')body.label='Meter Work Proof';
+          upload=readAttachment(body,gridDocumentLabels);
+          const type=upload.document.type;
+          const image=type==='image/png'?upload.bytes.subarray(0,8).toString('hex')==='89504e470d0a1a0a':type==='image/jpeg'&&upload.bytes.subarray(0,3).toString('hex')==='ffd8ff';
+          if(!image&&(type!=='application/pdf'||upload.bytes.subarray(0,5).toString()!=='%PDF-'))throw Error('Choose a PDF, PNG or JPG with matching file contents.');
+          if((body.label.endsWith('Screenshot')||body.label==='Meter Work Proof')&&!image)throw Error('Choose a PNG or JPG screenshot.');
+          entries[id]={...current,documents:[...(current.documents??[]),upload.document],history:[...(current.history??[]),{actor:context.actor,at,message:'Attached '+body.label,note:upload.document.name}]};
+        }
+        if(body.action!=='attach'){
+          const labels=submittedDocuments(item).map(d=>d.label);
+          for(const match of String(item.column_values.files??'').matchAll(/https:\/\/yelloenergy\.monday\.com\/protected_static\/[^,\s]+/g))labels.push(sourceDocumentLabel(match[0].split('/').pop()));
+          entries[id]=advanceGrid(upload?entries[id]:current,body,context.actor,at,labels);
+        }
+        entries[id].revision=(current.revision??0)+1;
+        if(upload)await writeFile(path.join(directory,upload.document.id),upload.bytes,{flag:'wx',mode:0o600});
+        try{
+          await writeFile(file+'.tmp',JSON.stringify(entries),{mode:0o600});
+          await rename(file+'.tmp',file);
+        }catch(error){if(upload)await unlink(path.join(directory,upload.document.id));throw error;}
         return entries[id];
       });
       queue=job.catch(()=>{});

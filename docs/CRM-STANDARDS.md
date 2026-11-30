@@ -2,6 +2,19 @@
 
 Approved 10 November 2026. Every current and future Work Management page must use `public/crm-standards.js`; do not introduce page-specific date or year ordering.
 
+## Visual design
+
+These rules apply throughout the CRM. Use the Grid Management register as the reference for comparable controls on current and completed views.
+
+1. **Font sizes.** Use the shared type styles for page titles, section headings, filter labels, table text and KPI values. The same role uses the same size across boards. Give long values room by adjusting the layout.
+2. **Colour palette.** Use Deep Plum `#291D38` for navigation, Petrol `#102F36` for feature panels and Teal `#087B83` for primary actions. Admin uses Navy `#12365A`, Blue `#28629A` and pale blue `#E9EFF5` for register values. Keep established workflow indicator colours. Get owner approval before introducing another palette colour or changing its role.
+3. **Centred headings.** Centre section and KPI headings within their panels, filter labels above their controls and column headings over their values. Keep Client Name first and preserve the approved left-aligned client links.
+4. **Grid lines.** Use light horizontal and vertical borders to separate register cells. Carry the dividers through the header and the sticky client column.
+5. **Dark heading backgrounds.** Reserve solid dark backgrounds for headings that introduce a major group, such as Admin Work or Kanban lanes. Use the board colour and contrasting light text.
+6. **Rounded corners.** Reuse the existing radii for cards, filter panels, inputs and value boxes of the same kind. Preserve explicitly approved square elements such as the Grid Kanban lanes and Crossover check indicators.
+7. **Dropdowns.** When showing every value is meaningful, put a selectable All entry first inside the menu. Its checked state, closed label and submitted results must agree. Preserve individual and multiple selections, and verify Submit and Clear on each register that shares the control.
+8. **Dashboard and KPI cards.** Reuse one metric-card layout across dashboards: equal-sized cards, a consistent heading position, a centred value and a reserved line for supporting detail when needed. Reuse the existing counted progress bar for ordered workflow stages. Preserve approved board-specific metrics and the existing placement of KPIs on current views.
+
 ## Years
 
 Offer years through at least 2030 even when they contain no orders. Among year choices show the current Australia/Sydney year first, completed years newest to oldest next, then future years ascending. Keep All as a separate optional leading filter. Preserve all observed historical years.

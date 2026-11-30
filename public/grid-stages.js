@@ -15,6 +15,7 @@ const labels = new Map(stages);
 labels.set('Grid Approved','Grid Applied');
 
 export function gridStage(item) {
+  if(item.workflow?.closed&&item.workflow.stage==='Completed')return 'Completed';
   const override = labels.get(item.workflow?.stage);
   if (override) return override;
   const source = item.column_values.status;

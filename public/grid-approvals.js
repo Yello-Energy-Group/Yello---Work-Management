@@ -1,11 +1,13 @@
-import {gridStage,gridStages,gridStageLabels} from './grid-stages.js';
-import {formatCrmDate} from './crm-standards.js';
+import {bindCompletion,completionView} from './grid-completion-view.js';
+import {sourceDocumentLabel} from './grid-completion.js';
+import {gridStage,gridStageLabels} from './grid-stages.js';
+import {crmYear,crmYears,formatCrmDate} from './crm-standards.js';
 
 const route='#grid-management';
 const monday='https://yelloenergy.monday.com';
 const workspaceHref=`${route}/workspace`;
 const esc=value=>String(value??'').replace(/[&<>"']/g,char=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[char]));
-const emptyFilters=()=>({search:{},statuses:['New Order'],months:[],years:[],page:1});
+const emptyFilters=()=>({search:{},statuses:[],providers:[],months:[],years:[],page:1});
 const pageSize=20;
 
 function plain(value){
@@ -15,10 +17,23 @@ function plain(value){
 }
 
 function valueFor(item,column){
+  if(column.id==='date0'&&item.workflow?.meterApplication?.installDate)return item.workflow.meterDate||item.workflow.meterApplication.installDate;
+  if(column.id==='date8'&&item.workflow?.meterApplication)return item.workflow.meterApplication.appliedDate;
   if(column.id==='name')return item.name;
   if(column.id==='status')return gridStage(item);
+  const savedDate={date4:'gridApplied',date:'gridApproved',date8:'meterApplied',date0:'meterDate'}[column.id];
+  if(savedDate&&item.workflow?.[savedDate])return item.workflow[savedDate];
   if(column.type==='subtasks')return item.subitems??[];
   return item.column_values[column.id];
+}
+
+function displayGridDate(value){
+  const raw=String(plain(value));
+  // Legacy snapshot dates have a recorded clock time but no UTC offset.
+  const local=/^(\d{4}-\d{2}-\d{2})[ T](\d{2}):(\d{2})(?::\d{2})?$/.exec(raw);
+  if(!local)return formatCrmDate(raw,raw);
+  const hour=Number(local[2]);
+  return `${formatCrmDate(local[1],local[1])} ${hour%12||12}:${local[3]}${hour<12?'AM':'PM'}`;
 }
 
 function links(value){
@@ -34,7 +49,7 @@ function external(url,label){return `<a href="${esc(url)}" target="_blank" rel="
 
 const monthFormat=new Intl.DateTimeFormat('en-CA',{timeZone:'Australia/Sydney',year:'numeric',month:'2-digit'});
 function appliedMonth(item){
-  const value=String(plain(item.column_values.date4));
+  const value=String(plain(valueFor(item,{id:'date4'})));
   if(/^\d{4}-\d{2}-\d{2}T.*(?:Z|[+-]\d{2}:\d{2})$/.test(value)){
     const date=new Date(value);
     return Number.isFinite(date.getTime())?monthFormat.format(date):'';
@@ -82,13 +97,13 @@ function checkboxFilter(name,label,all,choices,selected){
   return `<div class="mg-filter-field"><span id="grid-${name}-label">${label}</span>
     <details name="grid-register-filter"><summary aria-labelledby="grid-${name}-label grid-${name}-summary"><span id="grid-${name}-summary" data-all="${all}"></span></summary>
     <fieldset><legend class="mg-visually-hidden">${label}</legend><div class="mg-filter-options">
-    ${name==='statuses'?'<label><input type="checkbox" data-select-all>Select All</label>':''}
+    <label><input type="checkbox" data-select-all>${name==='statuses'||name==='months'?all:'Select All'}</label>
     ${choices.map(([value,text])=>`<label><input type="checkbox" name="${name}" value="${esc(value)}" ${selected.includes(value)?'checked':''}>${esc(text)}</label>`).join('')}
     </div></fieldset></details></div>`;
 }
 
 function isCompletedOrder(item){
-  return item.group?.title==='Completed'||gridStage(item)==='Meter Done'||item.column_values.status==='Completed';
+  return Boolean(item.workflow?.closed)||item.group?.title==='Completed'||gridStage(item)==='Meter Done'||item.column_values.status==='Completed';
 }
 
 function renderKanban(board,rows){
@@ -102,15 +117,10 @@ function renderKanban(board,rows){
     ${jobs.map(job=>`<a href="${route}/monday/${encodeURIComponent(job.id)}"><strong title="${esc(job.name)}">${esc(job.name)}</strong><small>${esc(plain(job.column_values.dropdown_mkzdf6rq)||'Provider not given')}</small></a>`).join('')||'<small>No jobs</small>'}</section>`).join('');
 }
 
-const gridSearchFields=[
-  ['client','Client Name or Email'],
-  ['dropdown_mkzdf6rq','Grid Provider'],
-  ['text_mm99a7ws','NMI'],
-  ['text_mkm18srn','Approval Number']
-];
+const providerChoices=['Ausgrid','Endeavour Energy','Essential Energy'].map(name=>[name,name]);
 
 function showRegister(panel,{board,items},completed){
-  const year=new Intl.DateTimeFormat('en-AU',{timeZone:'Australia/Sydney',year:'numeric'}).format(new Date());
+  const year=String(crmYear());
   const filters=emptyFilters();
   const current=completed?items.filter(isCompletedOrder):items.filter(item=>String(plain(item.column_values.status_1_mkmcbsks))===year);
   const ids=['name','status','dropdown_mkzdf6rq','text_mm99a7ws','approvalType','date4','installDate','date8','date0'];
@@ -119,13 +129,15 @@ function showRegister(panel,{board,items},completed){
   columns.set('installDate',{id:'installDate',title:'Install Date'});
 
   document.querySelector('#page-description').textContent='Grid and net meter applications';
-  const yearChoices=completed?[...new Set(current.map(item=>appliedMonth(item).slice(0,4)).filter(Boolean))].sort().reverse().map(y=>[y,y]):[];
+  const yearChoices=completed?crmYears(current.map(item=>appliedMonth(item).slice(0,4))).map(y=>[y,y]):[];
   panel.innerHTML=`${navigation(completed,completed?undefined:items)}${completed?'':`<section class="grid-kpis"><h2>Grid status · ${year}</h2><div class="grid-kpi-layout"><aside><strong>Admin Work</strong><span>Total Outstanding Applications</span><strong>${current.filter(item=>!isCompletedOrder(item)).length}</strong></aside><div class="grid-stage-cards"></div></div></section>`}
     <form class="mg-register-tools monday-grid-filters" aria-label="Grid application search"><div class="grid-search-actions"><button class="sales-button primary" type="submit">Submit</button><button class="sales-button" type="button" id="monday-grid-clear">Clear</button></div>
       ${completed?checkboxFilter('years','Year','All Years',yearChoices,filters.years):''}
-      ${checkboxFilter('months','Month','All Months',monthChoices,filters.months)}
-      ${checkboxFilter('statuses','Grid Status','All Statuses',gridStageLabels.map(stage=>[stage,stage]),filters.statuses)}
-      ${gridSearchFields.map(([key,label])=>`<label>${label}<input type="search" name="${key}"></label>`).join('')}</form>
+      ${checkboxFilter('months','Month','All Month',monthChoices,filters.months)}
+      ${checkboxFilter('statuses','Grid Status','All Status',gridStageLabels.map(stage=>[stage,stage]),filters.statuses)}
+      <label>Client Name or Email<input type="search" name="client"></label>
+      ${checkboxFilter('providers','Grid Provider','All Providers',providerChoices,filters.providers)}
+      <label>NMI<input type="search" name="text_mm99a7ws"></label></form>
     ${completed?'':`<div class="grid-view-switch" role="group" aria-label="Grid application view"><button class="sales-button" data-view="register" aria-pressed="true">Register</button><button class="sales-button" data-view="kanban" aria-pressed="false">Kanban</button></div><div class="grid-kanban" aria-label="Grid application Kanban" role="region" hidden></div>`}
     <p id="monday-grid-result" aria-live="polite"></p>
     <div class="grid-register-scroll" tabindex="0" role="region" aria-label="Grid and net approvals register"><table class="grid-register monday-grid-table current-grid-table"><thead><tr>${ids.map(id=>`<th scope="col">${esc(columns.get(id).title)}</th>`).join('')}</tr></thead><tbody></tbody></table></div>
@@ -134,19 +146,15 @@ function showRegister(panel,{board,items},completed){
   const toolbar=panel.querySelector('.monday-grid-filters');
   const kanban=panel.querySelector('.grid-kanban');
   let view='register';
-  const viewStatuses={register:filters.statuses,kanban:[...gridStageLabels]};
   if(kanban)panel.querySelector('.grid-view-switch').onclick=e=>{
     const button=e.target.closest('[data-view]');
     if(!button||button.dataset.view===view)return;
-    viewStatuses[view]=filters.statuses;
     view=button.dataset.view;
-    filters.statuses=viewStatuses[view];
     filters.page=1;
     for(const toggle of button.parentElement.children)toggle.setAttribute('aria-pressed',String(toggle===button));
     kanban.hidden=view!=='kanban';
     panel.querySelector('.grid-register-scroll').hidden=!kanban.hidden;
     panel.querySelector('.mg-pagination').hidden=!kanban.hidden;
-    syncStatuses();
     renderRows();
   };
   function refreshSummaries(){
@@ -155,12 +163,7 @@ function showRegister(panel,{board,items},completed){
       const checked=[...menu.querySelectorAll('input[name]:checked')];
       summary.textContent=checked.map(input=>input.parentElement.textContent.trim()).join(', ')||summary.dataset.all;
       const all=menu.querySelector('[data-select-all]');
-      if(all){
-        all.checked=checked.length===gridStageLabels.length;
-        all.indeterminate=checked.length>0&&!all.checked;
-        if(all.checked)summary.textContent=summary.dataset.all;
-        if(!checked.length)summary.textContent='Choose statuses';
-      }
+      all.checked=checked.length===0;
       summary.title=summary.textContent;
     }
   }
@@ -173,7 +176,9 @@ function showRegister(panel,{board,items},completed){
   }
   toolbar.onchange=e=>{
     if(e.target.matches('[data-select-all]')){
-      for(const input of toolbar.querySelectorAll('[name=statuses]'))input.checked=e.target.checked;
+      for(const input of e.target.closest('details').querySelectorAll('input[name]')){
+        input.checked=false;
+      }
     }
     refreshSummaries();
   };
@@ -187,6 +192,7 @@ function showRegister(panel,{board,items},completed){
     const terms=Object.entries(filters.search);
     const candidates=view==='kanban'?current.filter(item=>!isCompletedOrder(item)):current;
     const matches=candidates.filter(item=>(!filters.years.length||filters.years.includes(appliedMonth(item).slice(0,4)))&&(!filters.months.length||filters.months.includes(appliedMonth(item).slice(5)))&&
+      (!filters.providers.length||filters.providers.includes(plain(item.column_values.dropdown_mkzdf6rq)))&&
       terms.every(([key,term])=>{const value=key==='client'?[item.name,plain(item.column_values.email4)].join(' '):plain(item.column_values[key]);return String(value).toLowerCase().includes(term);}));
     if(!completed){
       const counts=new Map();
@@ -194,7 +200,7 @@ function showRegister(panel,{board,items},completed){
       const cards=gridStageLabels.map(stage=>[stage,counts.get(stage)||0]);
       panel.querySelector('.grid-stage-cards').innerHTML=cards.map(([key,count])=>`<button type="button" data-grid-status="${esc(key)}" aria-pressed="${filters.statuses.length===1&&filters.statuses[0]===key}"><span>${esc(key)}</span><strong>${count}</strong></button>`).join('');
     }
-    const rows=filters.statuses.length===gridStageLabels.length?matches:matches.filter(item=>filters.statuses.includes(gridStage(item)));
+    const rows=!filters.statuses.length?matches:matches.filter(item=>filters.statuses.includes(gridStage(item)));
     if(view==='kanban')renderKanban(kanban,rows);
     const pages=Math.max(1,Math.ceil(rows.length/pageSize));
     filters.page=Math.min(filters.page,pages);
@@ -207,13 +213,13 @@ function showRegister(panel,{board,items},completed){
         let value=item.workflow?.[id]??valueFor(item,c);
         if(c.type==='file')return `<td><a class="grid-register-chip" href="${href}">${links(value).length} files</a></td>`;
         if(c.type==='subtasks')value=value.length;
-        if(id==='installDate'&&value)value=formatCrmDate(value,value);
+        if((id==='installDate'||c.type==='date')&&value)value=displayGridDate(value);
         return `<td><span class="grid-register-chip">${esc(plain(value)||'Not given')}</span></td>`;
       }).join('')}</tr>`;
     }).join('')||`<tr><td colspan="${ids.length}">No matching jobs.</td></tr>`;
     panel.querySelector('#monday-grid-result').textContent=`${rows.length} jobs`;
     const legacy=matches.filter(item=>!gridStageLabels.includes(gridStage(item))).length;
-    if(legacy&&filters.statuses.length===gridStageLabels.length)panel.querySelector('#monday-grid-result').textContent+=` · ${legacy} with a legacy status outside the current workflow`;
+    if(legacy&&!filters.statuses.length)panel.querySelector('#monday-grid-result').textContent+=` · ${legacy} with a legacy status outside the current workflow`;
     panel.querySelector('#monday-grid-page').textContent=`${filters.page} / ${pages}`;
     panel.querySelector('#monday-grid-prev').disabled=filters.page===1;
     panel.querySelector('#monday-grid-next').disabled=filters.page===pages;
@@ -222,7 +228,11 @@ function showRegister(panel,{board,items},completed){
   toolbar.onsubmit=e=>{
     e.preventDefault();
     const data=new FormData(toolbar);
-    Object.assign(filters,{search:Object.fromEntries(gridSearchFields.map(([key])=>[key,data.get(key).trim().toLowerCase()]).filter(([,term])=>term)),years:data.getAll('years'),months:data.getAll('months'),statuses:data.has('statuses')?data.getAll('statuses'):['New Order'],page:1});
+    for(const name of ['years','months','statuses','providers']){
+      filters[name]=data.getAll(name);
+    }
+    filters.search=Object.fromEntries(['client','text_mm99a7ws'].map(key=>[key,data.get(key).trim().toLowerCase()]).filter(([,term])=>term));
+    filters.page=1;
     syncStatuses();
     closeMenus();
     renderRows();
@@ -240,7 +250,7 @@ function showRegister(panel,{board,items},completed){
   renderRows();
 }
 
-function showRecord(panel,board,item,completed){
+function showRecord(panel,board,item,completed,selected=1,drafts={}){
   document.querySelector('#page-description').textContent=board.name;
   const columns=new Map(board.columns.map(column=>[column.id,column]));
   const empty='<span class="monday-grid-empty" aria-label="Not recorded">—</span>';
@@ -256,14 +266,14 @@ function showRecord(panel,board,item,completed){
     if(column.type==='subtasks')return referenceList(value.map(child=>esc(child.name)).filter(Boolean));
     const display=plain(value);
     if(display==='')return '';
-    if(column.type==='date'&&/^\d{4}-\d{2}-\d{2}(?:$|T.*(?:Z|[+-]\d{2}:\d{2})$)/.test(display))return esc(formatCrmDate(display,display));
+    if(column.type==='date')return esc(displayGridDate(display));
     if(column.type==='status'&&(column.id==='status'||column.id==='color_mkzcwk3t')){
       const kind=/^completed$|^grid approved/i.test(display)?' good':/cancelled|stuck|urgent/i.test(display)?' late':'';
       return `<span class="grid-badge${kind}">${esc(display)}</span>`;
     }
     return esc(display);
   };
-  const summary=['dropdown_mkzdf6rq','text_mm99a7ws','status_1_mkmcbsks','email4'];
+  const summary=['dropdown_mkzdf6rq','text_mm99a7ws','email4','status_1_mkmcbsks'];
   const approval=['status','text_mkm18srn','date4','date'];
   const meter=['color_mkzcwk3t','date8','date0'];
   const related=['connect_boards_mkm196vf','files','subitems'];
@@ -279,32 +289,16 @@ function showRecord(panel,board,item,completed){
     <div class="monday-grid-record-nav"><a class="monday-grid-back" href="${completed?route+'/completed':route}">← ${completed?'Completed Orders':'Current Year'}</a><a class="sales-button" href="${monday}/boards/${board.id}/pulses/${item.id}" target="_blank" rel="noopener noreferrer">Open in Monday ↗</a></div>
     <div class="monday-grid-overview">
       <div class="monday-grid-identity"><dl><div><dt>${esc(columns.get('name')?.title||'Client Name')}</dt><dd><h2>${esc(item.name)}</h2></dd></div></dl>${item.group?.title?`<span class="monday-grid-group">${esc(item.group.title)}</span>`:''}</div>
-      <dl class="monday-grid-summary">${fields(summary)}</dl>
+
     </div>
-    <div class="monday-grid-detail-layout">
-      ${section('Grid approval',approval)}
-      <section class="monday-grid-card"><h3>Installation and approval</h3>
-        <form class="grid-extra-form"><label>Grid Status<select name="stage"><option value="">Use source status (${esc(gridStage({...item,workflow:{}}))})</option>${gridStageLabels.map((stage,i)=>`<option value="${gridStages[i]}" ${item.workflow?.stage&&stage===gridStage(item)?'selected':''}>${stage}</option>`).join('')}</select></label><label>Work Type<select name="approvalType"><option value="">Not given</option>${['Standard','Complex'].map(type=>`<option ${type===item.workflow?.approvalType?'selected':''}>${type}</option>`).join('')}</select></label>
-        <small>Complex work requires additional information. Urgent applications must be handled in Australia.</small>
-        <label>Install Date<input type="date" name="installDate" value="${esc(item.workflow?.installDate)}"></label>
-        <button class="sales-button" type="submit">Save</button><span role="status"></span></form></section>
-      ${item.workflow?.installDate?section('Net meter',meter):'<section class="monday-grid-card"><h3>Net meter</h3><p>Enter the install date to open this section.</p></section>'}
-      ${section('Linked records and files',related,true)}
-      ${other.length?section('Other details',other,true):''}
-    </div>
+    ${completionView(item,[...links(item.column_values.files).map(file=>({url:file.url,name:file.label,label:sourceDocumentLabel(file.label)})),...(item.submittedDocuments??[])],isCompletedOrder(item),{
+      sidebar:`<section class="monday-grid-card"><h3>Job Details</h3><dl>
+        <div class="monday-grid-field"><dt>Work Type</dt><dd>${esc(item.workflow?.approvalType||item.column_values.approvalType||'Not given')}</dd></div>
+        <div class="monday-grid-field"><dt>Status</dt><dd>${esc(gridStage(item))}</dd></div>${fields(summary)}</dl></section>`,
+      1:section('Grid approval details',approval.filter(id=>id!=='status')),
+      3:item.workflow?.paymentConfirmed&&item.workflow?.installConfirmed||isCompletedOrder(item)?section('Net meter details',meter):'',
+      4:section('Linked records and files',related,true)+(other.length?section('Other details',other,true):'')
+    },selected,drafts)}
   </div>`;
-  const form=panel.querySelector('.grid-extra-form');
-  form.onsubmit=async event=>{
-    event.preventDefault();
-    const button=form.querySelector('button');
-    button.disabled=true;
-    try{
-      const data=Object.fromEntries(new FormData(form));
-      const result=await fetch('/api/grid-approvals/'+item.id,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({...data,previous:item.workflow??{}})});
-      const saved=await result.json();
-      if(!result.ok)throw Error(saved.error);
-      item.workflow=saved;
-      if(form.isConnected){showRecord(panel,board,item,completed);panel.querySelector('.grid-extra-form [role=status]').textContent='Saved';}
-    }catch(error){form.querySelector('[role=status]').textContent=error.message;button.disabled=false;}
-  };
+  bindCompletion(panel,item,(saved,active,notes)=>{item.workflow=saved;showRecord(panel,board,item,completed,active,notes);},drafts);
 }

@@ -13,7 +13,7 @@ These rules apply throughout the CRM. Use the Grid Management register as the re
 5. **Dark heading backgrounds.** Reserve solid dark backgrounds for headings that introduce a major group, such as Admin Work or Kanban lanes. Use the board colour and contrasting light text.
 6. **Rounded corners.** Reuse the existing radii for cards, filter panels, inputs and value boxes of the same kind. Preserve explicitly approved square elements such as the Grid Kanban lanes and Crossover check indicators.
 7. **Dropdowns.** When showing every value is meaningful, put a selectable All entry first inside the menu. Its checked state, closed label and submitted results must agree. Preserve individual and multiple selections, and verify Submit and Clear on each register that shares the control.
-8. **Dashboard and KPI cards.** Reuse one metric-card layout across dashboards: equal-sized cards, a consistent heading position, a centred value and a reserved line for supporting detail when needed. Reuse the existing counted progress bar for ordered workflow stages. Preserve approved board-specific metrics and the existing placement of KPIs on current views.
+8. **Dashboard and KPI cards.** Reuse one metric-card layout across dashboards: equal-sized cards, a consistent heading position, a centred value and a reserved line for supporting detail when needed. Use equal split-header cards for workflow counts. The default is a dark green header, light mint body and centred count, with a deeper green summary tile. Boards may apply their own approved colours. Preserve locked typography and sizes. Preserve approved board-specific metrics and the existing placement of KPIs on current views.
 
 ## Years
 
@@ -41,3 +41,14 @@ Use a solid 22px bright green square, #24E36F, for a current approved inside-pag
 Templates exist for Order Details, Grid, STC, Inventory, Pricing, Extras, Submission and Activity Log. They share the client, Sale ID and current approved order. STC and Inventory source integrations and the full extras catalogue remain pending. Do not describe template fields or sample attestations as a live external integration.
 
 Run `node scripts/check-crm-standards.mjs` for rollover, ordering through 2030, long date format, Sydney daylight saving and date-only validation. Crossover tests cover indicator derivation and invalidation from saved evidence.
+## Inside a register record
+
+Place the section menu first on the left, with the department’s job summary underneath. Show the selected section’s work and actions on the right. On narrow screens stack the menu before the work area. Keep ordinary dates, status selectors and values in compact boxes sized for their content. Reserve wider space for notes, evidence or acknowledgements that need it. Use the existing font and type sizes.
+
+Place a compact note editor directly below the selected section’s work. Show its saved notes beneath the editor on the same board, newest first, with author and timestamp. Keep notes linked to the client record and work section so the next person can follow earlier work.
+
+## Front registers
+
+Use the Grid register layout across management boards. Place register tabs first, followed by the applicable KPI summary, search controls and client register. Keep the client link and contact icons together in the first column. Use equal-sized value boxes, compact rows and light grid lines. Each board uses its approved background colours within this shared layout. Green is the default KPI palette.
+
+The [Work CRM project flow](WORK-CRM-PROJECT-FLOW.md) defines department ownership, stage handoffs and notification steps. [Original Work CRM document](https://docs.google.com/document/d/1udv8GMIEJw_hEhogDzw-_ZpRMwa88gT5cqnI_bd9uno/edit)

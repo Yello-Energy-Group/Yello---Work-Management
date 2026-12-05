@@ -3,7 +3,10 @@ name: CRM checks
 on:
   pull_request:
   push:
-    branches: [main]
+    branches:
+      - main
+      # Also verify the standalone permissions branch while its handoff PR has conflicts.
+      - patrick/task-9-work-permissions
 
 permissions:
   contents: read

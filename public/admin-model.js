@@ -1,5 +1,7 @@
 import {settledPaymentDate} from './payment-date.js';
+import {gridBoard} from './admin-grid.js';
 export const boards={
+  grid:gridBoard,
   order:{title:'Order Management',icon:'sales',sections:['Order review','Documents','Activity'],columns:['Sale ID','System Type','Sale Date'],statuses:['Awaiting review','Approved','Welcome sent']}
 };
 export const adminPages=()=>Object.entries(boards).map(([key,b])=>({id:key+'-management',title:b.title,icon:b.icon,description:b.description||'Review sold orders and release the approved job to Admin.'}));

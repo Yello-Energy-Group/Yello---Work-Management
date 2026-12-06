@@ -52,3 +52,20 @@ Place a compact note editor directly below the selected section’s work. Show i
 Use the Grid register layout across management boards. Place register tabs first, followed by the applicable KPI summary, search controls and client register. Keep the client link and contact icons together in the first column. Use equal-sized value boxes, compact rows and light grid lines. Each board uses its approved background colours within this shared layout. Green is the default KPI palette.
 
 The [Work CRM project flow](WORK-CRM-PROJECT-FLOW.md) defines department ownership, stage handoffs and notification steps. [Original Work CRM document](https://docs.google.com/document/d/1udv8GMIEJw_hEhogDzw-_ZpRMwa88gT5cqnI_bd9uno/edit)
+
+## Approved register layout and Admin board scope
+
+Approved 6 December 2026 for future builds. These rules take precedence over earlier descriptions of the same screens.
+
+1. Use the same sequence throughout: hero header, approved table-style KPI cards, search bar, job register, then the selected job’s detail view. Keep the approved fonts, sizes and card format. Give Admin, Projects and Accounts distinct approved theme colours. Green is the default KPI palette.
+2. Keep the search controls on one line, including on narrow screens using contained horizontal scrolling as needed. Default Month and Year to the current Australia/Sydney month and year. Provide previous and next year views on every board. Carry open December jobs forward into January using the same record and original sale date.
+3. Use compact rows, equal-sized value boxes, light grid lines and boxed category headings. Client Name with contact shortcuts comes first, immediately followed by the board’s Status. In client details, order the fields Name, Contact, Email and Address. Place remaining fields by category in the order the team uses them to make its next decision.
+4. Keep top and bottom horizontal scrollbars in sync and provide side scrolling for register rows. Inside the job, use numbered sections on the left and a bounded work panel on the right. Overflow scrolls inside the panel. Keep notes and saved history beneath the selected work.
+5. Work starts when the job is sold. Admin acts first. Order approval supplies the approved record to downstream boards using the same job identity. Each board applies its own prerequisites before work can proceed.
+
+| Admin board | Agreed purpose |
+|---|---|
+| Order Management | Check and approve the sold order. Approved data feeds the downstream boards. |
+| Grid Management | Manage Grid applications in the register. Remove meter work and the Kanban view from this board during the approved build. Agree additional fields with the owner. |
+| STC Management | Provide a front register and an inside record with approved fields arranged for Admin to copy into BridgeSelect. Review the supplied workbook before agreeing field mappings. |
+| Meter Management | Give meter work its own board. Carry forward the installation, payment and Admin acknowledgement prerequisites for submission. Agree its fields and sections during review. |

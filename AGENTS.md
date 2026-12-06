@@ -1,5 +1,13 @@
 # Work Management CRM
 
+## Admin build and field ownership · 6 December 2026
+
+Follow the [approved register layout and Admin board scope](docs/CRM-STANDARDS.md#approved-register-layout-and-admin-board-scope). Use these decisions for new builds wherever an older board description differs.
+
+Brainstorm one section at a time. Before building, walk through a sold job and a blocked case with the owner. Confirm the user, purpose, source of each fact, who can change it, stage entry and exit, evidence and downstream handoff. Wait for the owner's go-ahead. Use the supplied spreadsheet or form for field names, values and mapping. Flag missing or ambiguous definitions for review. The [owner’s STC Check workbook](https://docs.google.com/spreadsheets/d/1TXKaMBQOHumFCIDE__k9W-c3z322ECCWZKkLsIb4pPA/edit) is the reference for STC field review.
+
+GitHub branch `patrick-handoff/work-management` is the developer handoff and source of truth. Publish approved rule changes there. After every completed page, verify the implementation and rules in the remote commit before moving on. Keep private client records and evidence in authorised storage.
+
 ## Owner working agreement · 6 December 2026
 
 Focus the current build on Admin Management. Understand the staff member’s purpose, the information they need, the action they take, and what the next person needs to receive. Use the owner’s examples and approved CRM screens to carry familiar wording, layout and behaviour across pages.

@@ -3,9 +3,17 @@ import {crmYears,formatCrmDate} from './crm-standards.js';
 export const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 export const display=v=>Array.isArray(v)?v.join(', '):v??'';
 export const field=(label,v)=>'<div class="adm-field"><small>'+esc(label)+'</small><strong>'+esc(display(v)||'Not given')+'</strong></div>';
-export const select=(name,items,chosen)=>'<select name="'+esc(name)+'">'+items.map(v=>'<option '+(v===chosen?'selected':'')+'>'+esc(v)+'</option>').join('')+'</select>';
+export function select(name,items,chosen){
+  return '<select name="'+esc(name)+'">'+items.map(v=>{
+    const label=name==='month'&&v!=='All'?new Intl.DateTimeFormat('en-AU',{month:'long',timeZone:'UTC'}).format(new Date(Date.UTC(2000,Number(v)-1))):v;
+    return '<option value="'+esc(v)+'" '+(v===chosen?'selected':'')+'>'+esc(label)+'</option>';
+  }).join('')+'</select>';
+}
 export const action=(operation,label,inputs='')=>'<form data-op="'+operation+'">'+inputs+'<button>'+esc(label)+'</button></form>';
 export const confirmBox=text=>'<label><input required name="confirmed" type="checkbox" value="yes"> '+esc(text)+'</label>';
+import {stcGroups,stcSources,stcReady} from './admin-stc.js';
+import {meterReasons,meterApplicationSources,meterRequestTypes,confirmationSources,meterRequired,meterAcknowledgement} from './grid-completion.js';
+import {meterDates} from './admin-meter.js';
 const filters=new Map();
 const nameOf=r=>r.fields['Preferred Name']||r.fields['Client Name']||r.fields['Legal Name'];
 const clientFields=r=>[['Name',nameOf(r)],['Contact',r.fields['Contact 1']],['Email',r.fields['Email 1']],['Address',r.fields.Location]];
@@ -41,7 +49,31 @@ export async function mountAdmin(panel,key,id){
           else if(!w.grid?.gridApplied)content+=action('gridApplied','Record submitted application','<label>Work Type'+select('workType',['Standard','Complex'])+'</label>'+(/endeavour/i.test(record.fields['Grid Provider'])?'<label><input type="checkbox" name="australia" value="yes" required> Lodged from Australia</label>':'')+proof);
           else if(!w.grid.gridApproved)content+=action('gridApproved','Confirm Grid approval','<label>Approval Number<input name="number" maxlength="120"></label>'+proof.replace('Attach proof','Grid Approval Letter'));
           else if(!w.gridNotice)content+=action('notifyGrid','Record confirmation sent',confirmBox('The client’s Grid confirmation email and SMS have been sent.'));
-        }else content=b.detail(record,section);
+        }else if(key==='stc'){
+          content='<div class="adm-fields">'+stcGroups[section].map(label=>{
+            const v=b.value(record,label),source=stcSources[label];
+            return '<div>'+field(label,v)+'<small>'+esc(source==='What is this one?'?'Source to confirm':source)+'</small> '+(v?'<button data-copy="'+esc(display(v))+'">Copy</button>':'')+'</div>';
+          }).join('')+'</div>';
+          if(!stcReady(w))content+='<p>Waiting for Grid approval and the sent client confirmation.</p>';
+          else if(section==='Designer & Installer')content+=action('electrician','Save allocation','<label>Allocated electrician'+select('electrician',['Matthew','Shane','Scott','Other'],w.stc?.electrician)+'</label><label>Other name<input name="other" maxlength="100"></label>'+(w.stc?.reference?'<label>Proof of BridgeSelect update<input required type="file" name="proof"></label>':''));
+          else if(section==='STC Check'&&record.canEditStcAccounts&&w.stc?.reference){
+            const dates=['STC Sign Date','STC Submission Date','STC Approved Date'].map(k=>'<label>'+k+'<input type="date" name="'+k+'" value="'+esc(w.stc[k])+'"></label>').join('');
+            content+=action('accountsSTC','Save Accounts update',dates+'<label>Follow-up notes<textarea name="followUp">'+esc(w.stc.followUp)+'</textarea></label><label><input type="checkbox" name="traded" value="yes"> Confirm STC traded</label>');
+          }else if(section==='STC Progress'){
+            content+=action('createSTC','Save BridgeSelect record','<label>Application reference<input required name="reference" maxlength="150" value="'+esc(w.stc?.reference)+'"></label><label>Supporting evidence<input required type="file" name="proof" accept=".jpg,.jpeg,.png,.pdf"></label>');
+            if(w.stc?.reference&&!w.stc.notified)content+=action('notifySTC','Record client notification',confirmBox('The third client notification and SMS have been sent.'));
+          }
+        }else if(key==='meter'){
+          const d=meterDates(record),m=w.meter||{};
+          content='<div class="adm-fields">'+b.columns.map(c=>field(c,b.value(record,c))).join('')+'</div>';
+          if(!d.installDate||!d.paymentDate||!w.grid?.gridApproved)content+='<p>Waiting for Grid approval, installation completion from Projects and payment confirmation from Accounts.</p>';
+          else if(section==='Confirmation'&&!m.installConfirmed)content+=action('confirmMeter','Save acknowledgement','<label>Existing PV'+select('existingPV',['Choose','yes','no'])+'</label>'+meterReasons.map((reason,i)=>'<label><input type="checkbox" name="'+(i?'phase':'analog')+'" value="'+esc(reason)+'"> '+esc(reason)+'</label>').join('')+confirmBox(meterAcknowledgement));
+          else if(section==='Meter application'&&!m.installConfirmed)content+='<p>Complete Confirmation before recording meter work.</p>';
+          else if(section==='Meter application'&&!m.closed){
+            if(meterRequired(m)&&!m.meterApplied)content+=action('applyMeter','Record submission','<label>Meter apply date<input required type="date" name="appliedDate"></label><label>Application source'+select('applicationSource',meterApplicationSources)+'</label><label>Type of request'+select('requestType',meterRequestTypes)+'</label><label>Meter install date<input type="date" name="meterInstallDate"></label><label>Meter Work Proof<input required type="file" name="proof" accept=".png,.jpg,.jpeg,.pdf"></label>');
+            else content+=action('finishMeter','Confirm completion','<label>Confirmation source'+select('source',confirmationSources)+'</label>'+(m.meterApplied?'<label>Confirmed meter install date<input required type="date" name="meterDate"></label>':'<p>Existing PV exemption · confirm with retailer or platform.</p>')+'<label>Confirmation details<input required name="details" maxlength="1000"></label>');
+          }
+        }
         const notes=(w.notes||[]).filter(n=>n.board===key&&n.section===section).reverse();
         panel.innerHTML='<div class="adm"><a href="'+link(key)+'">← '+b.title+'</a><header class="adm-hero"><strong>'+esc(nameOf(record))+'</strong><span>'+contacts(record)+'</span></header><div class="adm-detail"><aside><nav>'+b.sections.map((s,i)=>'<button data-section="'+i+'" aria-pressed="'+(s===section)+'">'+(i+1)+'　'+esc(s)+'</button>').join('')+'</nav><h3>Job details</h3>'+field('Status',currentStatus(record,key))+clientFields(record).map(([k,v])=>field(k,v)).join('')+'</aside><article><h3>'+esc(section)+'</h3>'+content+'<section><h3>Notes</h3>'+action('note','Save note','<textarea name="note" aria-label="Section note" maxlength="3000" required></textarea>')+'<h4>Saved notes</h4>'+ (notes.map(n=>'<p>'+esc(n.note)+'<br><small>'+esc(n.actor)+' · '+esc(formatCrmDate(n.at))+'</small></p>').join('')||'No saved notes yet.')+'</section><p role="status"></p></article></div></div>';
         panel.querySelectorAll('[data-section]').forEach(btn=>btn.onclick=()=>{section=b.sections[Number(btn.dataset.section)];detail();});

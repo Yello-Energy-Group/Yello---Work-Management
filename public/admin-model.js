@@ -1,6 +1,9 @@
 import {settledPaymentDate} from './payment-date.js';
 import {gridBoard} from './admin-grid.js';
+import {stcBoard} from './admin-stc.js';
+import {meterBoard} from './admin-meter.js';
 export const boards={
+  stc:stcBoard,meter:meterBoard,
   grid:gridBoard,
   order:{title:'Order Management',icon:'sales',sections:['Order review','Documents','Activity'],columns:['Sale ID','System Type','Sale Date'],statuses:['Awaiting review','Approved','Welcome sent']}
 };

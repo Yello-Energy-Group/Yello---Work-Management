@@ -51,6 +51,10 @@ export function project(record,context){
   if(!canAccess(record,context))return null;
   const result=structuredClone(record);delete result.draftContract;
   delete result.payment;
+  if(context.role==='management'){
+    result.adminPaymentDate=settledPaymentDate(record.payment);
+    result.canEditStcAccounts=['accountant','senior-management'].includes(context.paymentAuthority);
+  }
   if(context.role==='management'&&record.payment?.netMeterReadyAt&&record.payment.invoice?.orderVersion===record.contracts.at(-1)?.version&&submitted(record))result.paymentHandoff={at:record.payment.netMeterReadyAt,paymentDate:settledPaymentDate(record.payment)};
   if(context.role!=='management'){delete result.projectCompletion;delete result.installBooking;delete result.adminWork;delete result.adminHistory;}
   if(context.role!=='management')result.changes=result.changes.filter(c=>c.status==='Approved');

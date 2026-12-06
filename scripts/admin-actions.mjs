@@ -3,6 +3,7 @@ import {event} from './client-model.mjs';
 
 export function updateAdmin(current,body,context){
   if(context.role!=='management')throw Error('Admin access is required.');
+  if(body.operation==='accountsSTC'&&!['accountant','senior-management'].includes(context.paymentAuthority))throw Error('Accounts permission is required.');
   if(current.revision!==body.revision)throw Error('This job changed. Reopen it before saving.');
   const {board,operation,section}=body;
   if(!Object.hasOwn(boards,board)||!eligible(current,board)||!boards[board].sections.includes(section))throw Error('This work is unavailable for the current order.');

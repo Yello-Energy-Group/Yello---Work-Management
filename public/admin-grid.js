@@ -5,7 +5,7 @@ export function attachEvidence(r,w,id,label){
   (w.evidence??=[]).push({id:doc.id,label});
 }
 export const gridBoard={
-  title:'Grid Management',icon:'grid',sections:['Grid application','Documents','Activity'],
+  title:'Grid Management',icon:'grid',description:'Record grid applications, approvals and client confirmations.',sections:['Grid application','Documents','Activity'],
   statuses:['Waiting for welcome','New Order','Grid Applied','Grid Approved','Client notified'],
   columns:['Grid Provider','NMI','Work Type','Grid Applied Date','Approval Number'],
   status(w){return w.gridNotice?'Client notified':w.grid?.gridApproved?'Grid Approved':w.grid?.gridApplied?'Grid Applied':w.welcome?'New Order':'Waiting for welcome';},

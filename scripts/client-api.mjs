@@ -397,7 +397,7 @@ export async function handleClients(request,response,url,identity){
     const match=url.pathname.match(/^\/api\/(clients|rep-clients)(?:\/([^/]+))?(?:\/documents(?:\/([^/]+))?)?$/);
     if(!match){json(response,404,{error:'Not found.'});return true;}
     const [,kind,id,docId]=match;
-    let view=kind==='rep-clients'?{...context,role:'rep'}:context;
+    let view=kind==='rep-clients'?{...context,role:'rep'}:paymentContext;
     if(!id){if(request.method!=='GET'){json(response,405,{error:'Client creation is only allowed through lead generation.'});return true;}json(response,200,{records:records.map(r=>project(r,view)).filter(Boolean)});return true;}
     const record=records.find(r=>r.id===id);
     if(context.role==='management'&&url.searchParams.get('view')==='rep'&&record&&request.method==='GET')view={...context,role:'rep',rep:record.fields['Rep Name']};
@@ -432,7 +432,7 @@ export async function handleClients(request,response,url,identity){
         if(repUpload)updated.documents.at(-1).responseForCorrectionId=body.correctionId;
         if(gridSource)updated.documents.at(-1).gridSourceFileId=gridSource.id;
         event(updated,context,'Document',`${document.label} attached: ${document.name}.`);
-      }else updated=body.action==='admin-work'?updateAdmin(current,body,context):updateClient(current,body,context);
+      }else updated=body.action==='admin-work'?updateAdmin(current,body,paymentContext):updateClient(current,body,context);
       reconcileRelease(updated,context,event);
       ensurePayment(updated);
       await persist(records.map(r=>r.id===id?updated:r));return updated;

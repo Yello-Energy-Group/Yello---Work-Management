@@ -13,7 +13,7 @@ const jobWorkspace={id:'job-management',title:'Job Management',icon:'activity',d
 const inventoryWorkspace={id:'inventory-management',title:'Inventory Management',icon:'inventory',description:'Find the inventory readiness check and packing slip for each order.'};
 const rectificationWorkspace={id:'rectification-workmode',title:'Rectification WorkMode',icon:'completion',description:'Open the board for post-sale complaints and rectification work.'};
 export const workflowGroups=[
-  {id:'admin-management',title:'Admin Management',icon:'approvals',description:'Prepare and release jobs for Project Management.',children:['order-management','grid-management','job-crossover-check']},
+  {id:'admin-management',title:'Admin Management',icon:'approvals',description:'Prepare and release jobs for Project Management.',children:['order-management','grid-management','stc-management','meter-management']},
   {id:'project-management',title:'Project Management',icon:'inventory',description:'Manage installations and rectification work.',children:['install-management','rectification-workmode']},
   {id:'finance-management',title:'Finance Management',icon:'payment',description:'Open the inventory and payment workspaces.',children:['inventory-management','payment-management']}
 ];
@@ -76,7 +76,11 @@ function icon(name, className = '') { return `<svg class="icon ${className}" vie
 function routeFromHash() {
   let [sectionId, tabId] = location.hash.slice(1).split('/');
   if(sectionId==='close-job')sectionId='job-management';
-  if (['stc-management','offload-job'].includes(sectionId)) { location.replace('#job-crossover-check'); sectionId='job-crossover-check'; }
+  if(sectionId==='offload-job'){location.replace('#job-crossover-check');sectionId='job-crossover-check';}
+  if(sectionId==='grid-management'&&['apply-grid-application','apply-net-meter'].includes(tabId)){
+    sectionId=tabId==='apply-net-meter'?'meter-management':'grid-management';
+    location.replace('#'+sectionId);tabId='';
+  }
   if (sectionId === 'project-completion') {
     sectionId = 'install-management';
     tabId = 'installation';
@@ -123,7 +127,7 @@ function render() {
     navItem(salesOrdersNav,'',section===sections[0])+navItem(completedOrdersNav,'',section===completedSales));
   const jobExpanded=section===jobWorkspace;
   const jobNav=navItem(jobWorkspace,'',false,jobExpanded)+submenu(jobWorkspace,jobExpanded,
-    navItem({...jobWorkspace,title:'Job Register'},'',jobExpanded)+approvalsItem);
+    navItem({...jobWorkspace,title:'Job Register'},'',jobExpanded)+approvalsItem+navItem(workflowSection('job-crossover-check'),'',false));
   document.querySelector('#workspace-navigation').innerHTML = `
     <span class="nav-group-label">CENTRAL VIEW</span>
     ${centralSections.map(tabNav).join('')}
@@ -134,7 +138,7 @@ function render() {
   `;
   document.querySelector('#page-eyebrow').textContent = section===completedSales?'WORK MANAGEMENT':isCentral?'CENTRAL / WORK MANAGEMENT':`${number} / WORK MANAGEMENT`;
   document.querySelector('#page-title').textContent = section.title;
-  document.querySelector('#page-description').textContent = section.description;
+  document.querySelector('#page-description').textContent = section.id==='grid-management'?'Record grid applications, approvals and client confirmations.':section.description;
   document.querySelector('#breadcrumb-current').textContent = section.title;
   document.querySelector('#section-number').textContent = number;
   document.querySelector('#journey-position').textContent = `Stage ${index + 1} of ${sections.length}`;

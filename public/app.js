@@ -4,6 +4,8 @@ import { mountManagement } from './management.js';
 import {mountFullCompletion,mountPayments} from './payments.js';
 import {activityLogViews,mountActivityLogs,mountJobWorkspace} from './job-workspace.js';
 
+import {adminPages,boards} from './admin-model.js';
+import {mountAdmin} from './admin-board.js';
 const completedSales={id:'completed-sales',title:'Completed Sales',icon:'completion',description:'Search historical installations and completed orders.'};
 const salesOrdersNav={id:'sales-management',title:'Current Sales Orders',icon:'sales'};
 const completedOrdersNav={id:'completed-sales',title:'Completed Sales Orders',icon:'completion'};
@@ -11,7 +13,7 @@ const jobWorkspace={id:'job-management',title:'Job Management',icon:'activity',d
 const inventoryWorkspace={id:'inventory-management',title:'Inventory Management',icon:'inventory',description:'Find the inventory readiness check and packing slip for each order.'};
 const rectificationWorkspace={id:'rectification-workmode',title:'Rectification WorkMode',icon:'completion',description:'Open the board for post-sale complaints and rectification work.'};
 export const workflowGroups=[
-  {id:'admin-management',title:'Admin Management',icon:'approvals',description:'Prepare and release jobs for Project Management.',children:['grid-management','job-crossover-check']},
+  {id:'admin-management',title:'Admin Management',icon:'approvals',description:'Prepare and release jobs for Project Management.',children:['order-management','grid-management','job-crossover-check']},
   {id:'project-management',title:'Project Management',icon:'inventory',description:'Manage installations and rectification work.',children:['install-management','rectification-workmode']},
   {id:'finance-management',title:'Finance Management',icon:'payment',description:'Open the inventory and payment workspaces.',children:['inventory-management','payment-management']}
 ];
@@ -36,7 +38,7 @@ export const sections = [
   ] }
 ];
 
-const workflowSections = [...sections, inventoryWorkspace, rectificationWorkspace];
+const workflowSections = [...sections, ...adminPages().filter(page=>!sections.some(s=>s.id===page.id)), inventoryWorkspace, rectificationWorkspace];
 const workflowSection = id => workflowSections.find(item => item.id === id);
 
 export const centralSections = [
@@ -176,7 +178,13 @@ function render() {
   }
   if(section.id==='payment-management') mountPayments(panel,tab.id,location.hash.split('/')[2]);
   if(section.id==='sales-management'||section===completedSales) mountManagement(panel,location.hash.slice(1));
-  if(section.id==='grid-management') mountGrid(panel,location.hash.slice(1));
+  const boardKey=section.id.replace(/-management$/,'');
+  const parts=location.hash.slice(1).split('/');
+  if(Object.hasOwn(boards,boardKey) && (parts.length===1||parts[1]==='job')){
+    document.querySelector('.journey').hidden=true;
+    tabList.hidden=true;
+    mountAdmin(panel,boardKey,parts[2]&&decodeURIComponent(parts[2]));
+  }else if(section.id==='grid-management') mountGrid(panel,location.hash.slice(1));
   if(section.id==='activity-logs') mountActivityLogs(panel,location.hash.split('/').slice(1));
 }
 

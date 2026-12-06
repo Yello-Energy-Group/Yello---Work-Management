@@ -15,6 +15,7 @@ import {canRespond,repDocuments} from './review-corrections.mjs';
 import {readCompletedProjects,readProjectEdits,saveProjectEdit,mapProjectRecord,projectDocumentsPath} from './completed-projects.mjs';
 import {readGridApprovals} from './grid-approvals.mjs';
 import {settledPaymentDate} from '../public/payment-date.js';
+import {updateAdmin} from './admin-actions.mjs';
 import {bookInstall,ensurePayment,paymentView,updatePayment,PAYMENT_FILES} from './payment-model.mjs';
 import {readPaymentExamples} from './payment-examples.mjs';
 import {currentSchedule,jobHistory,jobSummary,jobVisible,queueBookingDrafts,signOffReviewer,updateJobWorkspace} from './job-workspace.mjs';
@@ -431,7 +432,7 @@ export async function handleClients(request,response,url,identity){
         if(repUpload)updated.documents.at(-1).responseForCorrectionId=body.correctionId;
         if(gridSource)updated.documents.at(-1).gridSourceFileId=gridSource.id;
         event(updated,context,'Document',`${document.label} attached: ${document.name}.`);
-      }else updated=updateClient(current,body,context);
+      }else updated=body.action==='admin-work'?updateAdmin(current,body,context):updateClient(current,body,context);
       reconcileRelease(updated,context,event);
       ensurePayment(updated);
       await persist(records.map(r=>r.id===id?updated:r));return updated;

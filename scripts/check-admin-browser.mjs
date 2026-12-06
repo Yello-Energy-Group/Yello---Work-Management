@@ -33,4 +33,25 @@ try{
    await wait("document.querySelector('article').textContent.includes("+JSON.stringify(token)+")");
    console.log(board+': '+count+' rows, opened record, saved and reloaded section note');
  }
+ await evaluate("location.hash='grid-management/completed-orders'");
+ await wait("document.querySelector('.adm-register-tabs a[aria-current=page]')?.hash==='#grid-management/completed-orders' && document.querySelector('.adm-scroll tbody tr a')");
+ assert.equal(await evaluate("Boolean(document.querySelector('.adm-kpis'))"),false);
+ await evaluate("document.querySelector('.adm-scroll tbody tr a').click()");
+ await wait("document.querySelector('.adm-statusbar')?.textContent.includes('Client notified')");
+ assert.equal(await evaluate("document.querySelector('.adm>a').hash"),'#grid-management/completed-orders');
+ await evaluate("location.hash='grid-management'");
+ await wait("Array.from(document.querySelectorAll('.adm tbody tr')).some(r=>r.cells[1].textContent==='New Order')");
+ await evaluate("Array.from(document.querySelectorAll('.adm tbody tr')).find(r=>r.cells[1].textContent==='New Order').querySelector('a').click()");
+ await wait("document.querySelector('form[data-op=gridApplied]')");
+ await evaluate(`(()=>{
+   const form=document.querySelector('form[data-op=gridApplied]'),files=new DataTransfer();
+   files.items.add(new File(['Sample only'],'sample.png',{type:'image/png'}));form.elements.proof.files=files.files;
+   form.requestSubmit();
+ })()`);
+ await wait("document.querySelector('dialog[open]')");
+ await evaluate("document.querySelector('dialog button[value=cancel]').click()");
+ await wait("!document.querySelector('dialog')");
+ assert(await evaluate("document.querySelector('.adm-statusbar').textContent.includes('New Order')"));
+ assert(await evaluate("document.querySelector('[name=proof]').files.length===1"));
+ console.log('Completed Grid return route and cancelled status change verified.');
 }finally{ws.close();}

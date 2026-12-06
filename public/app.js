@@ -186,11 +186,11 @@ function render() {
   if(section.id==='sales-management'||section===completedSales) mountManagement(panel,location.hash.slice(1));
   const boardKey=section.id.replace(/-management$/,'');
   const parts=location.hash.slice(1).split('/');
-  if(Object.hasOwn(boards,boardKey) && (parts.length===1||parts[1]==='job')){
-    document.querySelector('main').classList.toggle('admin-register-page',parts.length===1);
+  if(Object.hasOwn(boards,boardKey) && (parts.length===1||parts[1]==='job'||(boardKey==='grid'&&parts[1]==='completed-orders'))){
+    document.querySelector('main').classList.toggle('admin-register-page',parts[1]!=='job');
     document.querySelector('.journey').hidden=true;
     tabList.hidden=true;
-    mountAdmin(panel,boardKey,parts[2]&&decodeURIComponent(parts[2]));
+    mountAdmin(panel,boardKey,parts[2]&&decodeURIComponent(parts[2]),boardKey==='grid'&&parts.at(-1)==='completed-orders');
   }else if(section.id==='grid-management') mountGrid(panel,location.hash.slice(1));
   if(section.id==='activity-logs') mountActivityLogs(panel,location.hash.split('/').slice(1));
 }

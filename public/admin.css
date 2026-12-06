@@ -7,6 +7,12 @@
 .adm-hero { display:flex; align-items:center; justify-content:space-between; gap:12px; padding:14px 16px; margin:10px 0 16px; font-size:18px; }
 .adm h3 { padding:8px 12px; font-size:16px; text-align:center; }
 .adm h4 { margin-top:14px; font-size:13px; text-align:center; }
+.adm-register-tabs,.adm-statusbar { display:flex; align-items:center; gap:8px; border:1px solid #c6d8e9; padding:8px; margin-bottom:12px; border-radius:8px; background:#edf2f6; }
+.adm-register-tabs a { padding:7px 12px; border-radius:6px; color:#12365a; font-size:13px; font-weight:650; text-decoration:none; }
+.adm-register-tabs a[aria-current=page],.adm-statusbar { background:#12365a; color:white; }
+.adm-confirm { margin:auto; max-width:min(90vw,360px); padding:16px; border:1px solid #c6d8e9; border-radius:8px; }
+.adm-confirm::backdrop { background:#17203766; }
+.adm-confirm form { display:flex; gap:8px; justify-content:end; }
 .adm :is(button,select,input,textarea) { font-family:var(--font); }
 .adm button,.adm select,.adm input:not([type=checkbox]),.adm textarea { border:1px solid #c5d6e3; border-radius:7px; background:white; padding:7px 10px; color:var(--ink); font-size:13px; }
 .adm button { cursor:pointer; color:#12365a; font-weight:650; }

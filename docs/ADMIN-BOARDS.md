@@ -1,5 +1,7 @@
 # Admin Management
 
+Grid has separate working and Completed Orders registers. Recording the sent Grid confirmation finishes Grid's work and unlocks eligible STC work. The completed register filters by the Sydney completion period and omits the working KPI strip. Review the proposed Grid status change and confirm before evidence or the change is saved. Cancel retains the form and the current status.
+
 The register has one navy hero and equal-height green KPI table cards. Total outstanding excludes the board’s terminal status. The active KPI reflects the submitted status selection. Year, Month and Status offer Select All and multiple choices. Grid also has Provider and NMI. Clear restores the current Sydney period. On narrow screens the search row scrolls horizontally. Register labels and data use the reference 11px type. Data boxes measure 140 × 32px. Category headers and Client Name stay visible as the register scrolls.
 
 The four Admin boards use Client Name then Status, single-line search, current Sydney month and year, horizontal scrolling above and below the register, and a bounded detail panel. Choose All months to see other sale months in the same year. Open work from previous years carries forward. Historical Grid URLs and the Crossover workspace remain available. The four-board register uses sold records with signed contracts and saved sales-submission evidence. Historical Monday items without that identity require reconciliation before entering this approval flow.

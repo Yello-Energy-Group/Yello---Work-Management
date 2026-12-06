@@ -10,6 +10,17 @@ export function select(name,items,chosen){
   }).join('')+'</select>';
 }
 export const action=(operation,label,inputs='')=>'<form data-op="'+operation+'">'+inputs+'<button>'+esc(label)+'</button></form>';
+function confirmGridChange(form,current,next){
+  const dialog=document.createElement('dialog');
+  dialog.className='adm-confirm';
+  dialog.setAttribute('aria-label','Review Grid status change');
+  dialog.innerHTML='<h3>Review Grid status change</h3><p>'+esc(current)+' → <strong>'+esc(next)+'</strong></p><form method="dialog"><button value="cancel" autofocus>Cancel</button><button value="confirm">Confirm change</button></form>';
+  form.after(dialog);
+  return new Promise(resolve=>{
+    dialog.addEventListener('close',()=>{const ok=dialog.returnValue==='confirm';dialog.remove();resolve(ok);},{once:true});
+    dialog.showModal();
+  });
+}
 export const confirmBox=text=>'<label><input required name="confirmed" type="checkbox" value="yes"> '+esc(text)+'</label>';
 import {stcGroups,stcSources,stcReady} from './admin-stc.js';
 import {meterReasons,meterApplicationSources,meterRequestTypes,confirmationSources,meterRequired,meterAcknowledgement} from './grid-completion.js';
@@ -20,7 +31,7 @@ const registerGroups={
   stc:[['STC check',['Status','Year','Install Date']],['STC progress',['STC Sign Date','STC Submission Date','STC Approved Date','STC Points']]],
   meter:[['Confirmation',['Status','Install Date','Payment Date']],['Meter application',['Meter Apply Date','Meter Install Date','Application Source']]]
 };
-function registerTable(key,board,rows){
+function registerTable(key,board,rows,archive){
   const groups=registerGroups[key];
   const cols=groups.flatMap(([,columns])=>columns);
   const headers=groups.map(([label,columns])=>'<th scope="colgroup" colspan="'+columns.length+'">'+esc(label)+'</th>').join('');
@@ -32,7 +43,7 @@ function registerTable(key,board,rows){
       const label=String(display(v))||'Not given';
       return '<td><span title="'+esc(label)+'">'+esc(label)+'</span></td>';
     });
-    return '<tr><td><div><a href="'+link(key,r.id)+'" title="'+esc(name)+'">'+esc(name)+'</a><span>'+contacts(r)+'</span></div></td>'+cells.join('')+'</tr>';
+    return '<tr><td><div><a href="'+(link(key,r.id)+(archive?'/completed-orders':''))+'" title="'+esc(name)+'">'+esc(name)+'</a><span>'+contacts(r)+'</span></div></td>'+cells.join('')+'</tr>';
   }).join('');
   return '<table><colgroup><col></colgroup>'+groups.map(([,c])=>'<colgroup span="'+c.length+'"></colgroup>').join('')+
     '<thead><tr><th scope="colgroup">Client details</th>'+headers+'</tr><tr><th scope="col">Client Name</th>'+cols.map(c=>'<th scope="col">'+esc(c)+'</th>').join('')+'</tr></thead><tbody>'+body+'</tbody></table>';
@@ -81,7 +92,7 @@ async function api(url,body){
   const response=await fetch(url,body?{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)}:{});
   const result=await response.json();if(!response.ok)throw Error(result.error||'Could not load the job.');return result;
 }
-export async function mountAdmin(panel,key,id){
+export async function mountAdmin(panel,key,id,archive=false){
   const route=location.hash,b=boards[key],alive=()=>location.hash===route;
   panel.innerHTML='<p>Loading '+b.title+'…</p>';
   try{
@@ -128,10 +139,17 @@ export async function mountAdmin(panel,key,id){
           }
         }
         const notes=(w.notes||[]).filter(n=>n.board===key&&n.section===section).reverse();
-        panel.innerHTML='<div class="adm"><a href="'+link(key)+'">← '+b.title+'</a><header class="adm-hero"><strong>'+esc(nameOf(record))+'</strong><span>'+contacts(record)+'</span></header><div class="adm-detail"><aside><nav>'+b.sections.map((s,i)=>'<button data-section="'+i+'" aria-pressed="'+(s===section)+'">'+(i+1)+'　'+esc(s)+'</button>').join('')+'</nav><h3>Job details</h3>'+field('Status',currentStatus(record,key))+(key==='grid'?field('Work Type',b.value(record,'Work Type')):'')+'<h3>Client details</h3>'+clientFields(record).map(([k,v])=>field(k,v)).join('')+'</aside><article><h3>'+esc(section)+'</h3>'+content+'<section><h3>Notes</h3>'+action('note','Save note','<textarea name="note" aria-label="Section note" maxlength="3000" required></textarea>')+'<h4>Saved notes</h4>'+ (notes.map(n=>'<p>'+esc(n.note)+'<br><small>'+esc(n.actor)+' · '+esc(formatCrmDate(n.at))+'</small></p>').join('')||'No saved notes yet.')+'</section><p role="status"></p></article></div></div>';
+        panel.innerHTML='<div class="adm"><a href="'+(archive?'#grid-management/completed-orders':link(key))+'">← '+(archive?'Completed Orders':b.title)+'</a><header class="adm-hero"><strong>'+esc(nameOf(record))+'</strong><span>'+contacts(record)+'</span></header>'+ (key==='grid'?'<div class="adm-statusbar"><strong>Grid Status</strong> '+esc(currentStatus(record,key))+'</div>':'')+'<div class="adm-detail"><aside><nav>'+b.sections.map((s,i)=>'<button data-section="'+i+'" aria-pressed="'+(s===section)+'">'+(i+1)+'　'+esc(s)+'</button>').join('')+'</nav><h3>Job details</h3>'+field('Status',currentStatus(record,key))+(key==='grid'?field('Work Type',b.value(record,'Work Type')):'')+'<h3>Client details</h3>'+clientFields(record).map(([k,v])=>field(k,v)).join('')+'</aside><article><h3>'+esc(section)+'</h3>'+content+'<section><h3>Notes</h3>'+action('note','Save note','<textarea name="note" aria-label="Section note" maxlength="3000" required></textarea>')+'<h4>Saved notes</h4>'+ (notes.map(n=>'<p>'+esc(n.note)+'<br><small>'+esc(n.actor)+' · '+esc(formatCrmDate(n.at))+'</small></p>').join('')||'No saved notes yet.')+'</section><p role="status"></p></article></div></div>';
         panel.querySelectorAll('[data-section]').forEach(btn=>btn.onclick=()=>{section=b.sections[Number(btn.dataset.section)];detail();});
+        const nextStatus={gridApplied:'Grid Applied',gridApproved:'Grid Approved',notifyGrid:'Client notified'};
+        for(const form of panel.querySelectorAll('[data-op]')){
+          if(key==='grid'&&nextStatus[form.dataset.op])form.querySelector('button').textContent='Review status change';
+        }
         panel.querySelectorAll('[data-op]').forEach(form=>form.onsubmit=async e=>{
-          e.preventDefault();const button=form.querySelector('button');button.disabled=true;
+          e.preventDefault();const button=form.querySelector('button');
+          const target=key==='grid'&&nextStatus[form.dataset.op];
+          if(target&&!await confirmGridChange(form,currentStatus(record,key),target))return;
+          button.disabled=true;
           try{
             const data=Object.fromEntries(new FormData(form));
             if(data.proof instanceof File && data.proof.size){
@@ -149,12 +167,18 @@ export async function mountAdmin(panel,key,id){
       detail();return;
     }
     const {records}=await api('/api/clients');if(!alive())return;
-    const rows=records.filter(r=>eligible(r,key));
+    const rows=records.filter(r=>eligible(r,key)&&(key!=='grid'||Boolean(work(r).finished?.grid)===archive));
+    const viewKey=archive?key+'-completed':key;
     function register(){
-      const f=filters.get(key)||defaults(),options=['All',...b.statuses];
+      const f=filters.get(viewKey)||defaults(),options=['All',...b.statuses];
       const providerValues=multiValues(f.provider||'All');
       const matches=rows.filter(r=>{
-        const periodMatches=multiValues(f.year).some(y=>multiValues(f.month).some(m=>inPeriod(r,key,y,m)));
+        const end=work(r).finished?.grid;
+        const periodMatches=multiValues(f.year).some(y=>multiValues(f.month).some(m=>{
+          if(!archive)return inPeriod(r,key,y,m);
+          const parts=new Intl.DateTimeFormat('en-CA',{timeZone:'Australia/Sydney',year:'numeric',month:'2-digit'}).formatToParts(new Date(end));
+          return (y==='All'||parts.find(p=>p.type==='year').value===y)&&(m==='All'||parts.find(p=>p.type==='month').value===m);
+        }));
         const clientMatches=[nameOf(r),r.fields['Sale ID'],r.fields['Email 1']].some(v=>String(v||'').toLowerCase().includes(f.search.toLowerCase()));
         const provider=String(r.fields['Grid Provider']||'').replace(/^Endeavour$/i,'Endeavour Energy').replace(/^Essential$/i,'Essential Energy');
         return periodMatches&&clientMatches&&(key!=='grid'||((providerValues.includes('All')||providerValues.includes(provider))&&String(r.fields.NMI||'').includes(f.nmi||'')));
@@ -163,20 +187,21 @@ export async function mountAdmin(panel,key,id){
       const visible=matches.filter(r=>statuses.includes('All')||statuses.includes(currentStatus(r,key)));
       const kpis=b.statuses.map(s=>'<button type="button" data-status="'+esc(s)+'" aria-pressed="'+((!statuses.includes('All')&&statuses.includes(s)))+'"><span>'+esc(s)+'</span><strong>'+matches.filter(r=>currentStatus(r,key)===s).length+'</strong></button>').join('');
       const outstanding=matches.filter(r=>currentStatus(r,key)!==b.statuses.at(-1)).length;
-      panel.innerHTML='<div class="adm"><section class="adm-kpis" aria-label="Status totals"><div class="adm-total"><span>Total outstanding</span><strong>'+outstanding+'</strong></div>'+kpis+'</section>'+
+      const tabs=key==='grid'?'<nav class="adm-register-tabs" aria-label="Grid registers"><a href="#grid-management" '+(!archive?'aria-current="page"':'')+'>Current Year</a><a href="#grid-management/completed-orders" '+(archive?'aria-current="page"':'')+'>Completed Orders</a></nav>':'';
+      panel.innerHTML='<div class="adm">'+tabs+(archive?'':'<section class="adm-kpis" aria-label="Status totals"><div class="adm-total"><span>Total outstanding</span><strong>'+outstanding+'</strong></div>'+kpis+'</section>')+
         '<form class="adm-search"><div class="adm-search-actions"><button>Submit</button><button type="button" data-clear>Clear</button></div>'+
         filterMenu('year','Year',['All',...crmYears(rows.map(r=>String(value(r,'Sale Date')).slice(0,4)))],f.year)+
         filterMenu('month','Month',['All',...Array.from({length:12},(_,i)=>String(i+1).padStart(2,'0'))],f.month)+
         filterMenu('status','Status',options,f.status)+'<label>Client name, email or sale ID<input type="search" name="search" value="'+esc(f.search)+'"></label>'+
         (key==='grid'?filterMenu('provider','Provider',['All','Ausgrid','Endeavour Energy','Essential Energy'],providerValues)+'<label>NMI<input type="text" name="nmi" value="'+esc(f.nmi)+'"></label>':'')+'</form>'+
         '<p>'+visible.length+' jobs</p><div class="adm-top" aria-label="Scroll register horizontally" tabindex="0"><div></div></div>'+
-        '<div class="adm-scroll" aria-label="'+esc(b.title)+' job register" tabindex="0">'+registerTable(key,b,visible)+'</div>'+
+        '<div class="adm-scroll" aria-label="'+esc(b.title)+' job register" tabindex="0">'+registerTable(key,b,visible,archive)+'</div>'+
         (!visible.length?'<p>No jobs match these filters.</p>':'')+'</div>';
       const form=panel.querySelector('.adm-search');
       const readFilters=bindMenus(form);
-      form.onsubmit=e=>{e.preventDefault();filters.set(key,{...readFilters(),search:form.elements.search.value.trim(),nmi:form.elements.nmi?.value.trim()||''});register();};
-      form.querySelector('[data-clear]').onclick=()=>{filters.delete(key);register();};
-      panel.querySelectorAll('[data-status]').forEach(btn=>btn.onclick=()=>{filters.set(key,{...f,status:statuses.length===1&&statuses[0]===btn.dataset.status?'All':btn.dataset.status});register();});
+      form.onsubmit=e=>{e.preventDefault();filters.set(viewKey,{...readFilters(),search:form.elements.search.value.trim(),nmi:form.elements.nmi?.value.trim()||''});register();};
+      form.querySelector('[data-clear]').onclick=()=>{filters.delete(viewKey);register();};
+      panel.querySelectorAll('[data-status]').forEach(btn=>btn.onclick=()=>{filters.set(viewKey,{...f,status:statuses.length===1&&statuses[0]===btn.dataset.status?'All':btn.dataset.status});register();});
       panel._adminResize?.disconnect();
       const top=panel.querySelector('.adm-top'),scroll=panel.querySelector('.adm-scroll');
       function sizeScroll(){

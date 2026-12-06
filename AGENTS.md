@@ -1,5 +1,15 @@
 # Work Management CRM
 
+## Field order follows the work · 7 December 2026
+
+Arrange fields in the order the person doing the work needs to read or use them, from identifying the job to checking the outcome and its evidence. In every front register, keep Client Name first with its contact shortcuts and the board's Status second. Choose the remaining columns for that board's workflow. An approved field sequence takes precedence over older layouts. Apply the same workflow logic within each job section.
+
+The approved Grid Management front register reads left to right as follows.
+
+Client Name → Status → Work Type → Approval No → NMI → Grid Provider → Grid Applied Date → Grid Approval Date → Approval File
+
+Use the same approved sequence in the current and completed Grid registers. Save each completed page and its agreed rules together on the shared GitHub branch `patrick-handoff/work-management` and verify the remote commit before handoff.
+
 ## Admin build and field ownership · 6 December 2026
 
 Follow the [approved register layout and Admin board scope](docs/CRM-STANDARDS.md#approved-register-layout-and-admin-board-scope). Use these decisions for new builds wherever an older board description differs.
@@ -33,7 +43,7 @@ Reviewed against Patrick’s shared branch `patrick-handoff/work-management` thr
 - **Workflow.** New Order → Urgent → Grid Applied → Install Done → Payment Done → Meter Applied → Meter Done. Urgent identifies applications requiring Australian handling. Work Type is Standard or Complex. The meter section opens once an install date is supplied.
 - **Current Year.** New arrivals have the New Order stage. The register filter opens on All Status. The horizontal progress bar shows clickable stage counts. The Admin Work tile counts outstanding applications for the year using the Kanban eligibility rule. Monthly and yearly application totals use Grid Applied Date.
 - **Kanban.** Show working clients only, across the six stages through Meter Applied. Meter Done and historical Completed records leave the board and remain available in Completed Orders. Keep square, solid borders and blue lane headings with white text. Client names stay on one line in Kanban and the register, with the full name available on hover.
-- **Register and search.** Keep Client Name first in the compact sticky column with contact shortcuts, followed by Grid Status, Grid Provider, NMI and Work Type. Submit and Clear are on the left. Month, Grid Status and Grid Provider support multiple selections. Search by client name or email and NMI. Clear restores all filter values. Register and Kanban share the applied search.
+- **Register and search.** Keep Client Name first in the compact sticky column with contact shortcuts, using the current field sequence under “Field order follows the work”. Submit and Clear are on the left. Month, Grid Status and Grid Provider support multiple selections. Search by client name or email and NMI. Clear restores all filter values. Register and Kanban share the applied search.
 - **Completed Orders.** Use the register with a multi-select Year filter based on Grid Applied Date. The progress bar, Kanban and application-total tiles belong on Current Year.
 - **Sales order detail.** Always show NMI under Grid Details. Display “Not given” when the submission has no NMI.
 
@@ -41,7 +51,7 @@ Reviewed against Patrick’s shared branch `patrick-handoff/work-management` thr
 
 - Across Work Management, every register that lists clients or their jobs must show Client Name first. Keep the client link and contact shortcuts in that column. In Grid Management, place Grid Status immediately after Client Name.
 
-- Grid Management displays New Order, Urgent, Grid Applied, Install Done, Payment Done, Meter Applied and Meter Done in that order. Urgent identifies applications requiring Australian handling. Work Type uses Standard or Complex. Keep supporting files and approval references in the job detail.
+- Grid Management displays New Order, Urgent, Grid Applied, Install Done, Payment Done, Meter Applied and Meter Done in that order. Urgent identifies applications requiring Australian handling. Work Type uses Standard or Complex. Show Approval No and Approval File in the front register as well as in the job detail.
 - Grid Application Kanban lists active jobs only. A job leaves Kanban when it meets the Completed Orders criteria, including Meter Done or a historical Completed group or status. Retain its record in Completed Orders. Apply the same rule to Kanban search results, lanes and counts.
 
 ## Sales Management hard rules — 28 November 2026

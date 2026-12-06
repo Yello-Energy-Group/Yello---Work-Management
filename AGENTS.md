@@ -1,5 +1,13 @@
 # Work Management CRM
 
+## Owner working agreement · 6 December 2026
+
+Focus the current build on Admin Management. Understand the staff member’s purpose, the information they need, the action they take, and what the next person needs to receive. Use the owner’s examples and approved CRM screens to carry familiar wording, layout and behaviour across pages.
+
+Use judgment and creativity within the agreed workflow. Resolve routine layout and interaction details directly. Read the saved decisions before asking the owner to repeat them. Ask a focused question when an unresolved choice changes ownership, required evidence, permissions, stage transitions or client communications. Keep design discussions in review until the owner asks to build.
+
+For each completed page, test the normal staff workflow, including saving and reopening the record where applicable. Save the implementation and its rules together, push to Patrick’s Work Management handoff, verify the page files at the remote commit, and give the owner the preview and commit links before moving on. Report work that exists only locally as such.
+
 ## Patrick handoff · 30 November 2026
 
 Use the [Payment and Job Management board rules](docs/PAYMENT-AND-JOB-MANAGEMENT.md) for the four payment registers, amount changes, the payment date supplied to Grid and the Client Journey Kanban. These rules supersede earlier booking-only payment intake and install-date-only meter access descriptions.

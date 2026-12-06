@@ -14,6 +14,59 @@ export const confirmBox=text=>'<label><input required name="confirmed" type="che
 import {stcGroups,stcSources,stcReady} from './admin-stc.js';
 import {meterReasons,meterApplicationSources,meterRequestTypes,confirmationSources,meterRequired,meterAcknowledgement} from './grid-completion.js';
 import {meterDates} from './admin-meter.js';
+const registerGroups={
+  order:[['Order review',['Status','Sale ID']],['Project',['System Type']],['Sale',['Sale Date']]],
+  grid:[['Grid application',['Status','Grid Provider','NMI','Work Type']],['Submission and approval',['Grid Applied Date','Approval Number']]],
+  stc:[['STC check',['Status','Year','Install Date']],['STC progress',['STC Sign Date','STC Submission Date','STC Approved Date','STC Points']]],
+  meter:[['Confirmation',['Status','Install Date','Payment Date']],['Meter application',['Meter Apply Date','Meter Install Date','Application Source']]]
+};
+function registerTable(key,board,rows){
+  const groups=registerGroups[key];
+  const cols=groups.flatMap(([,columns])=>columns);
+  const headers=groups.map(([label,columns])=>'<th scope="colgroup" colspan="'+columns.length+'">'+esc(label)+'</th>').join('');
+  const body=rows.map(r=>{
+    const name=nameOf(r);
+    const cells=cols.map(c=>{
+      let v=c==='Status'?currentStatus(r,key):board.value?board.value(r,c):value(r,c);
+      if(v&&c.endsWith('Date'))v=formatCrmDate(v);
+      const label=String(display(v))||'Not given';
+      return '<td><span title="'+esc(label)+'">'+esc(label)+'</span></td>';
+    });
+    return '<tr><td><div><a href="'+link(key,r.id)+'" title="'+esc(name)+'">'+esc(name)+'</a><span>'+contacts(r)+'</span></div></td>'+cells.join('')+'</tr>';
+  }).join('');
+  return '<table><colgroup><col></colgroup>'+groups.map(([,c])=>'<colgroup span="'+c.length+'"></colgroup>').join('')+
+    '<thead><tr><th scope="colgroup">Client details</th>'+headers+'</tr><tr><th scope="col">Client Name</th>'+cols.map(c=>'<th scope="col">'+esc(c)+'</th>').join('')+'</tr></thead><tbody>'+body+'</tbody></table>';
+}
+const multiValues=v=>Array.isArray(v)?v:[v];
+function filterMenu(name,label,options,selected){
+  const chosen=multiValues(selected),all=chosen.includes('All');
+  const text=v=>name==='month' && v!=='All'?new Intl.DateTimeFormat('en-AU',{month:'long',timeZone:'UTC'}).format(new Date(Date.UTC(2000,Number(v)-1))):v;
+  const caption=all?'All '+label.toLowerCase()+(label==='Status'?'es':'s'):chosen.map(text).join(', ');
+  const items=options.map(v=>'<label><input type="checkbox" value="'+esc(v)+'" '+(v==='All'?all?'checked':'':all||chosen.includes(v)?'checked':'')+'> '+esc(v==='All'?'Select All':text(v))+'</label>').join('');
+  return '<div class="adm-filter" data-filter="'+name+'"><span>'+label+'</span><button type="button" aria-label="'+label+': '+esc(caption)+'" popovertarget="adm-'+name+'">'+esc(caption)+'</button><div class="adm-menu" id="adm-'+name+'" popover>'+items+'</div></div>';
+}
+function bindMenus(form){
+  const filters={};
+  for(const group of form.querySelectorAll('[data-filter]')){
+    const btn=group.querySelector('button'),menu=group.querySelector('[popover]'),[all,...items]=menu.querySelectorAll('input');
+    const name=group.dataset.filter,label=group.firstElementChild.textContent;
+    const values=()=>all.checked?['All']:items.filter(i=>i.checked).map(i=>i.value);
+    filters[name]=values;
+    function sync(){
+      all.indeterminate=!all.checked&&items.some(i=>i.checked);
+      const caption=all.checked?'All '+label.toLowerCase()+(label==='Status'?'es':'s'):items.filter(i=>i.checked).map(i=>i.parentNode.textContent.trim()).join(', ')||'Choose '+label.toLowerCase();
+      btn.textContent=caption;btn.setAttribute('aria-label',label+': '+caption);
+    }
+    menu.onchange=e=>{if(e.target===all)items.forEach(i=>i.checked=all.checked);else all.checked=items.every(i=>i.checked);sync();};
+    menu.addEventListener('toggle',()=>{if(menu.matches(':popover-open')){
+      const rect=btn.getBoundingClientRect(),space=window.innerHeight-rect.bottom;
+      menu.style.left=Math.max(4,Math.min(rect.left,window.innerWidth-menu.offsetWidth-4))+'px';
+      menu.style.top=(space>=menu.offsetHeight?rect.bottom+2:Math.max(4,rect.top-menu.offsetHeight-2))+'px';
+    }});
+    sync();
+  }
+  return ()=>Object.fromEntries(Object.entries(filters).map(([k,get])=>[k,get()]));
+}
 const filters=new Map();
 const nameOf=r=>r.fields['Preferred Name']||r.fields['Client Name']||r.fields['Legal Name'];
 const clientFields=r=>[['Name',nameOf(r)],['Contact',r.fields['Contact 1']],['Email',r.fields['Email 1']],['Address',r.fields.Location]];
@@ -75,7 +128,7 @@ export async function mountAdmin(panel,key,id){
           }
         }
         const notes=(w.notes||[]).filter(n=>n.board===key&&n.section===section).reverse();
-        panel.innerHTML='<div class="adm"><a href="'+link(key)+'">← '+b.title+'</a><header class="adm-hero"><strong>'+esc(nameOf(record))+'</strong><span>'+contacts(record)+'</span></header><div class="adm-detail"><aside><nav>'+b.sections.map((s,i)=>'<button data-section="'+i+'" aria-pressed="'+(s===section)+'">'+(i+1)+'　'+esc(s)+'</button>').join('')+'</nav><h3>Job details</h3>'+field('Status',currentStatus(record,key))+clientFields(record).map(([k,v])=>field(k,v)).join('')+'</aside><article><h3>'+esc(section)+'</h3>'+content+'<section><h3>Notes</h3>'+action('note','Save note','<textarea name="note" aria-label="Section note" maxlength="3000" required></textarea>')+'<h4>Saved notes</h4>'+ (notes.map(n=>'<p>'+esc(n.note)+'<br><small>'+esc(n.actor)+' · '+esc(formatCrmDate(n.at))+'</small></p>').join('')||'No saved notes yet.')+'</section><p role="status"></p></article></div></div>';
+        panel.innerHTML='<div class="adm"><a href="'+link(key)+'">← '+b.title+'</a><header class="adm-hero"><strong>'+esc(nameOf(record))+'</strong><span>'+contacts(record)+'</span></header><div class="adm-detail"><aside><nav>'+b.sections.map((s,i)=>'<button data-section="'+i+'" aria-pressed="'+(s===section)+'">'+(i+1)+'　'+esc(s)+'</button>').join('')+'</nav><h3>Job details</h3>'+field('Status',currentStatus(record,key))+(key==='grid'?field('Work Type',b.value(record,'Work Type')):'')+'<h3>Client details</h3>'+clientFields(record).map(([k,v])=>field(k,v)).join('')+'</aside><article><h3>'+esc(section)+'</h3>'+content+'<section><h3>Notes</h3>'+action('note','Save note','<textarea name="note" aria-label="Section note" maxlength="3000" required></textarea>')+'<h4>Saved notes</h4>'+ (notes.map(n=>'<p>'+esc(n.note)+'<br><small>'+esc(n.actor)+' · '+esc(formatCrmDate(n.at))+'</small></p>').join('')||'No saved notes yet.')+'</section><p role="status"></p></article></div></div>';
         panel.querySelectorAll('[data-section]').forEach(btn=>btn.onclick=()=>{section=b.sections[Number(btn.dataset.section)];detail();});
         panel.querySelectorAll('[data-op]').forEach(form=>form.onsubmit=async e=>{
           e.preventDefault();const button=form.querySelector('button');button.disabled=true;
@@ -99,15 +152,43 @@ export async function mountAdmin(panel,key,id){
     const rows=records.filter(r=>eligible(r,key));
     function register(){
       const f=filters.get(key)||defaults(),options=['All',...b.statuses];
-      const matches=rows.filter(r=>inPeriod(r,key,f.year,f.month)&&[nameOf(r),r.fields['Sale ID'],r.fields['Email 1']].some(v=>String(v||'').toLowerCase().includes(f.search.toLowerCase())));
-      const visible=matches.filter(r=>f.status==='All'||currentStatus(r,key)===f.status);
-      const cols=b.columns,cell=(r,c)=>b.value?b.value(r,c):value(r,c);
-      panel.innerHTML='<div class="adm"><header class="adm-hero"><strong>'+b.title+'</strong></header><section class="adm-kpis">'+b.statuses.map(s=>'<button data-status="'+esc(s)+'"><span>'+esc(s)+'</span><strong>'+matches.filter(r=>currentStatus(r,key)===s).length+'</strong></button>').join('')+'</section><form class="adm-search"><label>Year'+select('year',['All',...crmYears(rows.map(r=>String(value(r,'Sale Date')).slice(0,4)))],f.year)+'</label><label>Month'+select('month',['All',...Array.from({length:12},(_,i)=>String(i+1).padStart(2,'0'))],f.month)+'</label><label>Status'+select('status',options,f.status)+'</label><label>Client name, email or sale ID<input name="search" value="'+esc(f.search)+'"></label><button>Submit</button><button type="button" data-clear>Clear</button></form><p>'+visible.length+' jobs</p><div class="adm-top" aria-label="Scroll register horizontally" tabindex="0"><div></div></div><div class="adm-scroll" tabindex="0"><table><thead><tr><th>Client details</th><th colspan="'+(cols.length+1)+'">'+b.title+'</th></tr><tr>'+['Client Name','Status',...cols].map(c=>'<th>'+esc(c)+'</th>').join('')+'</tr></thead><tbody>'+visible.map(r=>'<tr><td><div><a href="'+link(key,r.id)+'" title="'+esc(nameOf(r))+'">'+esc(nameOf(r))+'</a><span>'+contacts(r)+'</span></div></td>'+[currentStatus(r,key),...cols.map(c=>cell(r,c))].map(v=>'<td><span>'+esc(display(v)||'Not given')+'</span></td>').join('')+'</tr>').join('')+'</tbody></table></div>'+(!visible.length?'<p>No jobs match these filters.</p>':'')+'</div>';
+      const providerValues=multiValues(f.provider||'All');
+      const matches=rows.filter(r=>{
+        const periodMatches=multiValues(f.year).some(y=>multiValues(f.month).some(m=>inPeriod(r,key,y,m)));
+        const clientMatches=[nameOf(r),r.fields['Sale ID'],r.fields['Email 1']].some(v=>String(v||'').toLowerCase().includes(f.search.toLowerCase()));
+        const provider=String(r.fields['Grid Provider']||'').replace(/^Endeavour$/i,'Endeavour Energy').replace(/^Essential$/i,'Essential Energy');
+        return periodMatches&&clientMatches&&(key!=='grid'||((providerValues.includes('All')||providerValues.includes(provider))&&String(r.fields.NMI||'').includes(f.nmi||'')));
+      });
+      const statuses=multiValues(f.status);
+      const visible=matches.filter(r=>statuses.includes('All')||statuses.includes(currentStatus(r,key)));
+      const kpis=b.statuses.map(s=>'<button type="button" data-status="'+esc(s)+'" aria-pressed="'+((!statuses.includes('All')&&statuses.includes(s)))+'"><span>'+esc(s)+'</span><strong>'+matches.filter(r=>currentStatus(r,key)===s).length+'</strong></button>').join('');
+      const outstanding=matches.filter(r=>currentStatus(r,key)!==b.statuses.at(-1)).length;
+      panel.innerHTML='<div class="adm"><section class="adm-kpis" aria-label="Status totals"><div class="adm-total"><span>Total outstanding</span><strong>'+outstanding+'</strong></div>'+kpis+'</section>'+
+        '<form class="adm-search"><div class="adm-search-actions"><button>Submit</button><button type="button" data-clear>Clear</button></div>'+
+        filterMenu('year','Year',['All',...crmYears(rows.map(r=>String(value(r,'Sale Date')).slice(0,4)))],f.year)+
+        filterMenu('month','Month',['All',...Array.from({length:12},(_,i)=>String(i+1).padStart(2,'0'))],f.month)+
+        filterMenu('status','Status',options,f.status)+'<label>Client name, email or sale ID<input type="search" name="search" value="'+esc(f.search)+'"></label>'+
+        (key==='grid'?filterMenu('provider','Provider',['All','Ausgrid','Endeavour Energy','Essential Energy'],providerValues)+'<label>NMI<input type="text" name="nmi" value="'+esc(f.nmi)+'"></label>':'')+'</form>'+
+        '<p>'+visible.length+' jobs</p><div class="adm-top" aria-label="Scroll register horizontally" tabindex="0"><div></div></div>'+
+        '<div class="adm-scroll" aria-label="'+esc(b.title)+' job register" tabindex="0">'+registerTable(key,b,visible)+'</div>'+
+        (!visible.length?'<p>No jobs match these filters.</p>':'')+'</div>';
       const form=panel.querySelector('.adm-search');
-      form.onsubmit=e=>{e.preventDefault();filters.set(key,Object.fromEntries(new FormData(form)));register();};
+      const readFilters=bindMenus(form);
+      form.onsubmit=e=>{e.preventDefault();filters.set(key,{...readFilters(),search:form.elements.search.value.trim(),nmi:form.elements.nmi?.value.trim()||''});register();};
       form.querySelector('[data-clear]').onclick=()=>{filters.delete(key);register();};
-      panel.querySelectorAll('[data-status]').forEach(btn=>btn.onclick=()=>{filters.set(key,{...f,status:f.status===btn.dataset.status?'All':btn.dataset.status});register();});
-      const top=panel.querySelector('.adm-top'),scroll=panel.querySelector('.adm-scroll');top.firstChild.style.width=scroll.scrollWidth+'px';top.onscroll=()=>scroll.scrollLeft=top.scrollLeft;scroll.onscroll=()=>top.scrollLeft=scroll.scrollLeft;
+      panel.querySelectorAll('[data-status]').forEach(btn=>btn.onclick=()=>{filters.set(key,{...f,status:statuses.length===1&&statuses[0]===btn.dataset.status?'All':btn.dataset.status});register();});
+      panel._adminResize?.disconnect();
+      const top=panel.querySelector('.adm-top'),scroll=panel.querySelector('.adm-scroll');
+      function sizeScroll(){
+        const overflow=scroll.scrollWidth-scroll.clientWidth;
+        top.hidden=overflow<=1;
+        if(!top.hidden)top.firstChild.style.width=(top.clientWidth+overflow)+'px';
+      }
+      sizeScroll();
+      panel._adminResize=new ResizeObserver(sizeScroll);
+      panel._adminResize.observe(scroll);panel._adminResize.observe(scroll.firstElementChild);
+      top.onscroll=()=>{if(scroll.scrollLeft!==top.scrollLeft)scroll.scrollLeft=top.scrollLeft;};
+      scroll.onscroll=()=>{if(top.scrollLeft!==scroll.scrollLeft)top.scrollLeft=scroll.scrollLeft;};
     }
     register();
   }catch(err){if(alive())panel.textContent=err.message;}

@@ -93,6 +93,8 @@ function routeFromHash() {
   return { section, tab };
 }
 function render() {
+  document.querySelector('#module-panel')._adminResize?.disconnect();
+  document.querySelector('main').classList.remove('admin-register-page');
   document.querySelector('#module-panel')._jobStepperCleanup?.();
   document.querySelector('main').classList.remove('sales-page','grid-page','management-page','crossover-page');
   document.querySelector('#module-panel')._gridCleanup?.();
@@ -185,6 +187,7 @@ function render() {
   const boardKey=section.id.replace(/-management$/,'');
   const parts=location.hash.slice(1).split('/');
   if(Object.hasOwn(boards,boardKey) && (parts.length===1||parts[1]==='job')){
+    document.querySelector('main').classList.toggle('admin-register-page',parts.length===1);
     document.querySelector('.journey').hidden=true;
     tabList.hidden=true;
     mountAdmin(panel,boardKey,parts[2]&&decodeURIComponent(parts[2]));

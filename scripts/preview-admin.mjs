@@ -10,7 +10,7 @@ const directory=await mkdtemp(path.join(tmpdir(),'work-admin-preview-'));
 const today=new Intl.DateTimeFormat('en-CA',{timeZone:'Australia/Sydney'}).format(new Date());
 const [year,month]=today.split('-').map(Number);
 const lastMonth=new Date(Date.UTC(year,month-2,15)).toISOString().slice(0,10);
-const names=[...sampleOrders.map(order=>order.fields['Client Name']),'Freya Mason','Hugo Bell','Ivy Brooks','Kai Foster','Leila Grant'];
+const names=[...sampleOrders.map(order=>order.fields['Client Name']),'Freya Mason','Hugo Bell','Ivy Brooks','Kai Foster','Leila Grant','Alex Finch','Casey Reed','Harriet West','Blair Lane','Ash Clarke'];
 const orders=createSampleOrders(names);
 for(const [index,{fields}] of orders.entries()){
   const saleDate=index>=20?lastMonth:today;
@@ -32,17 +32,33 @@ for(let index=0;index<records.length;index++){
     act('order','Order review','approve',{confirmed:'yes'},archived?lastMonth+'T02:00:00Z':undefined);
     if(index>=12)act('order','Order review','welcome',{confirmed:'yes'},archived?lastMonth+'T03:00:00Z':undefined);
     if(index>=15){
+      const gridTime=index>=30?lastMonth+'T04:00:00Z':undefined;
       const id='sample-evidence-'+index;
       const content='Fictional evidence for workflow review only.';
       await writeFile(path.join(directory,id),content);
       r.documents.push({id,name:'Example evidence.txt',label:'Other',type:'text/plain',bytes:Buffer.byteLength(content),at:new Date().toISOString()});
-      act('grid','Grid application','gridApplied',{workType:'Standard',proof:id,australia:'yes'});
-      if(index>=18)act('grid','Grid application','gridApproved',{proof:id,number:'DEMO-'+index});
-      if(archived)act('grid','Grid application','notifyGrid',{confirmed:'yes'});
+      act('grid','Grid application','gridApplied',{workType:'Standard',proof:id,australia:'yes'},gridTime);
+      if(index>=18)act('grid','Grid application','gridApproved',{proof:id,number:'DEMO-'+index},gridTime);
+      if(archived)act('grid','Grid application','notifyGrid',{confirmed:'yes'},gridTime);
     }
     if(index>=18){
       r.projectCompletion={installDate:today};
       r.payment={invoice:{amounts:{base:100,extra:0,stc:0}},sent:{date:today},receipts:[{kind:'client',paidOn:today,amount:100}],history:[],documents:[],followUps:[],escalations:[]};
+    }
+  }
+  if(index>=17){
+    const createdAt=r.adminWork.grid.gridApplied;
+    const stc=r.adminWork.stc={createdAt,createdBy:demoUser.actor,reference:'DEMO-STC-'+(index+1)};
+    const proof='sample-stc-'+index,content='Fictional BridgeSelect application evidence.';
+    await writeFile(path.join(directory,proof),content);
+    r.documents.push({id:proof,name:stc.reference+'.txt',label:'STC supporting evidence',type:'text/plain',bytes:Buffer.byteLength(content),at:createdAt});
+    stc.proof=proof;
+    if(index>=18)stc.electricianName=['Matthew','Shane','Scott'][index%3];
+    if(index>=19)stc.lockedElectrician=stc.electricianName;
+    if(index>=23)stc['STC Submission Date']=today;
+    if(index>=25){
+      stc['STC Approved Date']=today;
+      (r.adminWork.finished??={}).stc=today;
     }
   }
   records[index]=r;

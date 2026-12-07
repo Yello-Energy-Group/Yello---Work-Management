@@ -1,7 +1,7 @@
 import {boards,eligible,work} from '../public/admin-model.js';
 import {event} from './client-model.mjs';
 
-export function updateAdmin(current,body,context){
+export function updateAdmin(current,body,context,at=new Date().toISOString()){
   if(context.role!=='management')throw Error('Admin access is required.');
   if(body.operation==='accountsSTC'&&!['accountant','senior-management'].includes(context.paymentAuthority))throw Error('Accounts permission is required.');
   if(current.revision!==body.revision)throw Error('This job changed. Reopen it before saving.');
@@ -11,7 +11,7 @@ export function updateAdmin(current,body,context){
   const previous=work(record);
   if(previous!==record.adminWork && record.adminWork)(record.adminHistory??=[]).push(record.adminWork);
   const w=record.adminWork=Object.assign(previous,{version});
-  const at=new Date().toISOString(),actor=context.actor;
+  const actor=context.actor;
   let message;
   if(operation==='note'){
     const note=String(body.note||'').trim();

@@ -51,11 +51,11 @@
 .adm thead tr:first-child th { height:28px; background:#d5e3ef; color:#12365a; }
 .adm thead tr:last-child th,.adm td { height:50px; }
 .adm td:first-child,.adm thead th:first-child { position:sticky; left:0; text-align:left; }
-.adm td:first-child { background:white; z-index:1; }
+.adm td:first-child { padding-inline-end:4px; background:white; z-index:1; }
 .adm tbody tr:nth-child(even) td { background:#fafbfd; }
-.adm td:first-child div { display:flex; width:216px; gap:12px; align-items:center; justify-content:space-between; }
-.adm td:first-child div>a { min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
-.adm td:first-child div>span { display:flex; flex-shrink:0; gap:4px; }
+.adm td:first-child div { display:flex; width:100%; min-width:216px; gap:12px; align-items:center; justify-content:space-between; }
+.adm td:first-child div>a { flex:1 1 0; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.adm td:first-child div>span { display:flex; flex-shrink:0; margin-inline-start:auto; gap:4px; }
 .adm-contact { display:inline-grid; place-items:center; width:24px; height:24px; margin:0 1px; border-radius:5px; background:#edf4f8; color:#12365a; text-decoration:none; font-size:12px; }
 .adm td>span { display:flex; margin:auto; align-items:center; justify-content:center; width:140px; height:32px; padding:3px 6px; background:#e9eff5; color:#174675; border:1px solid #c6d8e9; border-radius:5px; line-height:1.1; text-align:center; overflow:auto; }
 .adm-detail { display:grid; grid-template-columns:minmax(160px,22%) minmax(0,1fr); gap:14px; align-items:start; }

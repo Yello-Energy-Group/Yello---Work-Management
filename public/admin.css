@@ -76,3 +76,6 @@
 .adm article p { overflow-wrap:anywhere; }
 .adm label:has(input[type=checkbox]) { display:block; }
 @media(max-width:680px){.adm-detail { grid-template-columns:minmax(0,1fr); }}
+
+.adm td>span>a { max-width:100%; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.adm .adm-contact-gap { margin:-5px 0 12px; }

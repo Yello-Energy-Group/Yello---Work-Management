@@ -19,6 +19,7 @@ assert.equal(currentStatus(record,'order'),'Welcome sent');
 assert(!inPeriod(record,'order','2030','01'));
 record.documents.push({id:'proof',name:'example.pdf'});
 assert.throws(()=>change('grid','Grid application','gridApplied',{workType:'Standard'}));
+assert.throws(()=>change('grid','Grid application','gridApplied',{workType:'Complex',australia:'yes',proof:'proof'}),/Site Legend/);
 change('grid','Grid application','gridApplied',{workType:'Standard',australia:'yes',proof:'proof'});
 change('grid','Grid application','gridApproved',{proof:'proof',number:'Ref 1'});
 assert.equal(currentStatus(record,'grid'),'Grid Approved');

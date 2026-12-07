@@ -1,4 +1,5 @@
 import {boards,work,currentStatus,eligible,inPeriod,value} from './admin-model.js';
+import {complexGridDocuments,gridApprovalFile,gridMilestones} from './admin-grid.js';
 import {crmYears,formatCrmDate} from './crm-standards.js';
 export const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 export const display=v=>Array.isArray(v)?v.join(', '):v??'';
@@ -27,7 +28,7 @@ import {meterReasons,meterApplicationSources,meterRequestTypes,confirmationSourc
 import {meterDates} from './admin-meter.js';
 const registerGroups={
   order:[['Order review',['Status','Sale ID']],['Project',['System Type']],['Sale',['Sale Date']]],
-  grid:[['Grid application',['Status','Grid Provider','NMI','Work Type']],['Submission and approval',['Grid Applied Date','Approval Number']]],
+  grid:[['Grid application',['Status','Work Type','Approval Number','NMI','Grid Provider']],['Submission and approval',['Grid Applied Date','Grid Approval Date','Approval File']]],
   stc:[['STC check',['Status','Year','Install Date']],['STC progress',['STC Sign Date','STC Submission Date','STC Approved Date','STC Points']]],
   meter:[['Confirmation',['Status','Install Date','Payment Date']],['Meter application',['Meter Apply Date','Meter Install Date','Application Source']]]
 };
@@ -38,12 +39,17 @@ function registerTable(key,board,rows,archive){
   const body=rows.map(r=>{
     const name=nameOf(r);
     const cells=cols.map(c=>{
+      if(c==='Approval File'){
+        const doc=gridApprovalFile(r);
+        const file=doc?'<a href="/api/clients/'+encodeURIComponent(r.id)+'/documents/'+encodeURIComponent(doc.id)+'" target="_blank" rel="noopener">'+esc(doc.name)+'</a>':'Not given';
+        return '<td><span>'+file+'</span></td>';
+      }
       let v=c==='Status'?currentStatus(r,key):board.value?board.value(r,c):value(r,c);
       if(v&&c.endsWith('Date'))v=formatCrmDate(v);
       const label=String(display(v))||'Not given';
       return '<td><span title="'+esc(label)+'">'+esc(label)+'</span></td>';
     });
-    return '<tr><td><div><a href="'+(link(key,r.id)+(archive?'/completed-orders':''))+'" title="'+esc(name)+'">'+esc(name)+'</a><span>'+contacts(r)+'</span></div></td>'+cells.join('')+'</tr>';
+    return '<tr><td><div><a href="'+(link(key,r.id)+((archive||(key==='grid'&&work(r).finished?.grid))?'/completed-orders':''))+'" title="'+esc(name)+'">'+esc(name)+'</a><span>'+contacts(r)+'</span></div></td>'+cells.join('')+'</tr>';
   }).join('');
   return '<table><colgroup><col></colgroup>'+groups.map(([,c])=>'<colgroup span="'+c.length+'"></colgroup>').join('')+
     '<thead><tr><th scope="colgroup">Client details</th>'+headers+'</tr><tr><th scope="col">Client Name</th>'+cols.map(c=>'<th scope="col">'+esc(c)+'</th>').join('')+'</tr></thead><tbody>'+body+'</tbody></table>';
@@ -52,7 +58,8 @@ const multiValues=v=>Array.isArray(v)?v:[v];
 function filterMenu(name,label,options,selected){
   const chosen=multiValues(selected),all=chosen.includes('All');
   const text=v=>name==='month' && v!=='All'?new Intl.DateTimeFormat('en-AU',{month:'long',timeZone:'UTC'}).format(new Date(Date.UTC(2000,Number(v)-1))):v;
-  const caption=all?'All '+label.toLowerCase()+(label==='Status'?'es':'s'):chosen.map(text).join(', ');
+  const allLabel=label==='Grid Provider'?'All providers':'All '+label.toLowerCase()+(label==='Status'?'es':'s');
+  const caption=all?allLabel:chosen.map(text).join(', ');
   const items=options.map(v=>'<label><input type="checkbox" value="'+esc(v)+'" '+(v==='All'?all?'checked':'':all||chosen.includes(v)?'checked':'')+'> '+esc(v==='All'?'Select All':text(v))+'</label>').join('');
   return '<div class="adm-filter" data-filter="'+name+'"><span>'+label+'</span><button type="button" aria-label="'+label+': '+esc(caption)+'" popovertarget="adm-'+name+'">'+esc(caption)+'</button><div class="adm-menu" id="adm-'+name+'" popover>'+items+'</div></div>';
 }
@@ -65,7 +72,7 @@ function bindMenus(form){
     filters[name]=values;
     function sync(){
       all.indeterminate=!all.checked&&items.some(i=>i.checked);
-      const caption=all.checked?'All '+label.toLowerCase()+(label==='Status'?'es':'s'):items.filter(i=>i.checked).map(i=>i.parentNode.textContent.trim()).join(', ')||'Choose '+label.toLowerCase();
+      const caption=all.checked?(label==='Grid Provider'?'All providers':'All '+label.toLowerCase()+(label==='Status'?'es':'s')):items.filter(i=>i.checked).map(i=>i.parentNode.textContent.trim()).join(', ')||'Choose '+label.toLowerCase();
       btn.textContent=caption;btn.setAttribute('aria-label',label+': '+caption);
     }
     menu.onchange=e=>{if(e.target===all)items.forEach(i=>i.checked=all.checked);else all.checked=items.every(i=>i.checked);sync();};
@@ -110,7 +117,10 @@ export async function mountAdmin(panel,key,id,archive=false){
           const proof='<label>Attach proof<input required name="proof" type="file" accept=".pdf,.jpg,.jpeg,.png"></label>';
           content='<div class="adm-fields">'+b.columns.map(c=>field(c,b.value(record,c))).join('')+'</div>';
           if(!w.welcome)content+='<p>Waiting for the welcome email and SMS to be recorded in Order Management.</p>';
-          else if(!w.grid?.gridApplied)content+=action('gridApplied','Record submitted application','<label>Work Type'+select('workType',['Standard','Complex'])+'</label>'+(/endeavour/i.test(record.fields['Grid Provider'])?'<label><input type="checkbox" name="australia" value="yes" required> Lodged from Australia</label>':'')+proof);
+          else if(!w.grid?.gridApplied)content+=action('gridApplied','Record submitted application','<label>Work Type'+select('workType',['Standard','Complex'])+'</label><div data-complex-files hidden>'+complexGridDocuments.map(label=>{
+            const saved=record.documents.find(d=>d.label===label);
+            return saved?field(label,saved.name):'<label>'+esc(label)+'<input type="file" data-project-file="'+esc(label)+'" accept=".pdf,.jpg,.jpeg,.png"></label>';
+          }).join('')+'</div>'+(/endeavour/i.test(record.fields['Grid Provider'])?'<label><input type="checkbox" name="australia" value="yes" required> Lodged from Australia</label>':'')+proof);
           else if(!w.grid.gridApproved)content+=action('gridApproved','Confirm Grid approval','<label>Approval Number<input name="number" maxlength="120"></label>'+proof.replace('Attach proof','Grid Approval Letter'));
           else if(!w.gridNotice)content+=action('notifyGrid','Record confirmation sent',confirmBox('The client’s Grid confirmation email and SMS have been sent.'));
         }else if(key==='stc'){
@@ -141,6 +151,17 @@ export async function mountAdmin(panel,key,id,archive=false){
         const notes=(w.notes||[]).filter(n=>n.board===key&&n.section===section).reverse();
         panel.innerHTML='<div class="adm"><a href="'+(archive?'#grid-management/completed-orders':link(key))+'">← '+(archive?'Completed Orders':b.title)+'</a><header class="adm-hero"><strong>'+esc(nameOf(record))+'</strong><span>'+contacts(record)+'</span></header>'+ (key==='grid'?'<div class="adm-statusbar"><strong>Grid Status</strong> '+esc(currentStatus(record,key))+'</div>':'')+'<div class="adm-detail"><aside><nav>'+b.sections.map((s,i)=>'<button data-section="'+i+'" aria-pressed="'+(s===section)+'">'+(i+1)+'　'+esc(s)+'</button>').join('')+'</nav><h3>Job details</h3>'+field('Status',currentStatus(record,key))+(key==='grid'?field('Work Type',b.value(record,'Work Type')):'')+'<h3>Client details</h3>'+clientFields(record).map(([k,v])=>field(k,v)).join('')+'</aside><article><h3>'+esc(section)+'</h3>'+content+'<section><h3>Notes</h3>'+action('note','Save note','<textarea name="note" aria-label="Section note" maxlength="3000" required></textarea>')+'<h4>Saved notes</h4>'+ (notes.map(n=>'<p>'+esc(n.note)+'<br><small>'+esc(n.actor)+' · '+esc(formatCrmDate(n.at))+'</small></p>').join('')||'No saved notes yet.')+'</section><p role="status"></p></article></div></div>';
         panel.querySelectorAll('[data-section]').forEach(btn=>btn.onclick=()=>{section=b.sections[Number(btn.dataset.section)];detail();});
+        const application=panel.querySelector('[data-op="gridApplied"]');
+        if(application){
+          const files=application.querySelector('[data-complex-files]');
+          const sync=()=>{
+            const complex=application.elements.workType.value==='Complex';
+            files.hidden=!complex;
+            for(const input of files.querySelectorAll('input')){input.disabled=!complex;input.required=complex;}
+          };
+          application.elements.workType.onchange=sync;
+          sync();
+        }
         const nextStatus={gridApplied:'Grid Applied',gridApproved:'Grid Approved',notifyGrid:'Client notified'};
         for(const form of panel.querySelectorAll('[data-op]')){
           if(key==='grid'&&nextStatus[form.dataset.op])form.querySelector('button').textContent='Review status change';
@@ -152,11 +173,18 @@ export async function mountAdmin(panel,key,id,archive=false){
           button.disabled=true;
           try{
             const data=Object.fromEntries(new FormData(form));
+            async function uploadFile(file,label){
+              if(file.size>5*1024*1024)throw Error('Choose a file smaller than 5 MB.');
+              const content=await new Promise((resolve,reject)=>{const reader=new FileReader();reader.onload=()=>resolve(reader.result.split(',')[1]);reader.onerror=reject;reader.readAsDataURL(file);});
+              const upload=await api(endpoint+'/documents',{name:file.name,label,content,revision:record.revision});
+              record=upload.record;
+              return record.documents.at(-1).id;
+            }
+            for(const input of form.querySelectorAll('[data-project-file]:enabled')){
+              if(!record.documents.some(d=>d.label===input.dataset.projectFile))await uploadFile(input.files[0],input.dataset.projectFile);
+            }
             if(data.proof instanceof File && data.proof.size){
-              if(data.proof.size>5*1024*1024)throw Error('Choose a file smaller than 5 MB.');
-              const file=data.proof;const content=await new Promise((resolve,reject)=>{const reader=new FileReader();reader.onload=()=>resolve(reader.result.split(',')[1]);reader.onerror=reject;reader.readAsDataURL(file);});
-              const upload=await api(endpoint+'/documents',{name:file.name,label:'Other',content,revision:record.revision});
-              record=upload.record;data.proof=record.documents.at(-1).id;
+              data.proof=await uploadFile(data.proof,'Other');
             }else delete data.proof;
             const result=await api(endpoint,{...data,action:'admin-work',board:key,operation:form.dataset.op,section,revision:record.revision});
             if(alive()){record=result.record;detail();panel.querySelector('[role=status]').textContent='Saved.';}
@@ -167,7 +195,7 @@ export async function mountAdmin(panel,key,id,archive=false){
       detail();return;
     }
     const {records}=await api('/api/clients');if(!alive())return;
-    const rows=records.filter(r=>eligible(r,key)&&(key!=='grid'||Boolean(work(r).finished?.grid)===archive));
+    const rows=records.filter(r=>eligible(r,key)&&(!archive||work(r).finished?.grid));
     const viewKey=archive?key+'-completed':key;
     function register(){
       const f=filters.get(viewKey)||defaults(),options=['All',...b.statuses];
@@ -179,29 +207,43 @@ export async function mountAdmin(panel,key,id,archive=false){
           const parts=new Intl.DateTimeFormat('en-CA',{timeZone:'Australia/Sydney',year:'numeric',month:'2-digit'}).formatToParts(new Date(end));
           return (y==='All'||parts.find(p=>p.type==='year').value===y)&&(m==='All'||parts.find(p=>p.type==='month').value===m);
         }));
-        const clientMatches=[nameOf(r),r.fields['Sale ID'],r.fields['Email 1']].some(v=>String(v||'').toLowerCase().includes(f.search.toLowerCase()));
+        const searchFields=key==='grid'?[nameOf(r)]:[nameOf(r),r.fields['Sale ID'],r.fields['Email 1']];
+        const clientMatches=searchFields.some(v=>String(v||'').toLowerCase().includes(f.search.toLowerCase()));
         const provider=String(r.fields['Grid Provider']||'').replace(/^Endeavour$/i,'Endeavour Energy').replace(/^Essential$/i,'Essential Energy');
         return periodMatches&&clientMatches&&(key!=='grid'||((providerValues.includes('All')||providerValues.includes(provider))&&String(r.fields.NMI||'').includes(f.nmi||'')));
       });
       const statuses=multiValues(f.status);
-      const visible=matches.filter(r=>statuses.includes('All')||statuses.includes(currentStatus(r,key)));
+      const filtered=matches.filter(r=>statuses.includes('All')||statuses.includes(currentStatus(r,key)));
+      const visible=filtered.filter(r=>key!=='grid'||archive||(f.milestone?gridMilestones[f.milestone](work(r)):!work(r).finished?.grid));
+      const gridCards=key==='grid'&&!archive?Object.entries(gridMilestones).map(([label,reached])=>'<button type="button" data-milestone="'+label+'" aria-pressed="'+(f.milestone===label)+'"><span>'+label+'</span><strong>'+filtered.filter(r=>reached(work(r))).length+'</strong></button>').join(''):'';
       const kpis=b.statuses.map(s=>'<button type="button" data-status="'+esc(s)+'" aria-pressed="'+((!statuses.includes('All')&&statuses.includes(s)))+'"><span>'+esc(s)+'</span><strong>'+matches.filter(r=>currentStatus(r,key)===s).length+'</strong></button>').join('');
       const outstanding=matches.filter(r=>currentStatus(r,key)!==b.statuses.at(-1)).length;
+      const awaitingContact=filtered.filter(r=>work(r).grid?.gridApproved&&!work(r).gridNotice).length;
+      const contactNote=awaitingContact?'<p class="adm-contact-gap">'+awaitingContact+' approved '+(awaitingContact===1?'job awaits':'jobs await')+' client contact.</p>':'';
       const tabs=key==='grid'?'<nav class="adm-register-tabs" aria-label="Grid registers"><a href="#grid-management" '+(!archive?'aria-current="page"':'')+'>Current Year</a><a href="#grid-management/completed-orders" '+(archive?'aria-current="page"':'')+'>Completed Orders</a></nav>':'';
-      panel.innerHTML='<div class="adm">'+tabs+(archive?'':'<section class="adm-kpis" aria-label="Status totals"><div class="adm-total"><span>Total outstanding</span><strong>'+outstanding+'</strong></div>'+kpis+'</section>')+
+      const years=rows.map(r=>archive?work(r).finished.grid.slice(0,4):String(value(r,'Sale Date')).slice(0,4));
+      const yearMenu=filterMenu('year','Year',['All',...crmYears(years)],f.year);
+      const monthMenu=filterMenu('month','Month',['All',...Array.from({length:12},(_,i)=>String(i+1).padStart(2,'0'))],f.month);
+      const statusMenu=filterMenu('status','Status',options,f.status);
+      const providers=['All',...new Set(['Ausgrid','Endeavour Energy','Essential Energy',...rows.map(r=>String(r.fields['Grid Provider']||'').replace(/^Endeavour$/i,'Endeavour Energy').replace(/^Essential$/i,'Essential Energy')).filter(Boolean)])];
+      panel.innerHTML='<div class="adm">'+tabs+(archive?'':key==='grid'?'<section class="adm-kpis" aria-label="Grid milestones">'+gridCards+'</section>'+contactNote:'<section class="adm-kpis" aria-label="Status totals"><div class="adm-total"><span>Total outstanding</span><strong>'+outstanding+'</strong></div>'+kpis+'</section>')+
         '<form class="adm-search"><div class="adm-search-actions"><button>Submit</button><button type="button" data-clear>Clear</button></div>'+
-        filterMenu('year','Year',['All',...crmYears(rows.map(r=>String(value(r,'Sale Date')).slice(0,4)))],f.year)+
-        filterMenu('month','Month',['All',...Array.from({length:12},(_,i)=>String(i+1).padStart(2,'0'))],f.month)+
-        filterMenu('status','Status',options,f.status)+'<label>Client name, email or sale ID<input type="search" name="search" value="'+esc(f.search)+'"></label>'+
-        (key==='grid'?filterMenu('provider','Provider',['All','Ausgrid','Endeavour Energy','Essential Energy'],providerValues)+'<label>NMI<input type="text" name="nmi" value="'+esc(f.nmi)+'"></label>':'')+'</form>'+
+        (key==='grid'?statusMenu+(archive?yearMenu:'')+monthMenu:yearMenu+monthMenu+statusMenu)+
+        '<label>'+(key==='grid'?'Client Name':'Client name, email or sale ID')+'<input type="search" name="search" value="'+esc(f.search)+'"></label>'+
+        (key==='grid'?filterMenu('provider','Grid Provider',providers,providerValues)+'<label>NMI<input type="text" name="nmi" value="'+esc(f.nmi)+'"></label>':'')+'</form>'+
         '<p>'+visible.length+' jobs</p><div class="adm-top" aria-label="Scroll register horizontally" tabindex="0"><div></div></div>'+
         '<div class="adm-scroll" aria-label="'+esc(b.title)+' job register" tabindex="0">'+registerTable(key,b,visible,archive)+'</div>'+
         (!visible.length?'<p>No jobs match these filters.</p>':'')+'</div>';
       const form=panel.querySelector('.adm-search');
       const readFilters=bindMenus(form);
-      form.onsubmit=e=>{e.preventDefault();filters.set(viewKey,{...readFilters(),search:form.elements.search.value.trim(),nmi:form.elements.nmi?.value.trim()||''});register();};
+      form.onsubmit=e=>{e.preventDefault();filters.set(viewKey,{...defaults(),...readFilters(),search:form.elements.search.value.trim(),nmi:form.elements.nmi?.value.trim()||''});register();};
       form.querySelector('[data-clear]').onclick=()=>{filters.delete(viewKey);register();};
       panel.querySelectorAll('[data-status]').forEach(btn=>btn.onclick=()=>{filters.set(viewKey,{...f,status:statuses.length===1&&statuses[0]===btn.dataset.status?'All':btn.dataset.status});register();});
+      panel.querySelectorAll('[data-milestone]').forEach(btn=>btn.onclick=()=>{
+        const milestone=btn.dataset.milestone;
+        filters.set(viewKey,{...f,milestone:f.milestone===milestone?'':milestone});
+        register();
+      });
       panel._adminResize?.disconnect();
       const top=panel.querySelector('.adm-top'),scroll=panel.querySelector('.adm-scroll');
       function sizeScroll(){

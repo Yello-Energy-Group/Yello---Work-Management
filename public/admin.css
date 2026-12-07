@@ -49,13 +49,26 @@
 .adm th { text-align:center; background:#eeebf2; }
 .adm thead { position:sticky; top:0; z-index:3; }
 .adm thead tr:first-child th { height:28px; background:#d5e3ef; color:#12365a; }
+.adm-grid-register { --category-edge:2px solid #52799d; }
 .adm .adm-grid-register thead th[scope=colgroup] {
   height:32px;
   background:#28629a;
   color:white;
   text-align:center;
-  border:2px solid white;
+  border:var(--category-edge);
+  border-bottom:0;
   border-radius:6px;
+}
+/* Client details (1), Grid application (2–6), Submission and approval (7–9). */
+.adm-grid-register tr > :is(th[scope=col],td):is(:first-child,:nth-child(2),:nth-child(7)) {
+  border-left:var(--category-edge);
+}
+.adm-grid-register tr > :is(th[scope=col],td):is(:first-child,:nth-child(6),:last-child) {
+  border-right:var(--category-edge);
+}
+.adm-grid-register tbody tr:last-child td,
+.adm-grid-register table:has(tbody:empty) th[scope=col] {
+  border-bottom:var(--category-edge);
 }
 .adm thead tr:last-child th,.adm td { height:50px; }
 .adm td:first-child,.adm thead th:first-child { position:sticky; left:0; text-align:left; }

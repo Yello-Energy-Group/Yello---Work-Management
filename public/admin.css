@@ -49,7 +49,7 @@
 .adm th { text-align:center; background:#eeebf2; }
 .adm thead { position:sticky; top:0; z-index:3; }
 .adm thead tr:first-child th { height:28px; background:#d5e3ef; color:#12365a; }
-.adm-grid-register { --category-edge:2px solid #52799d; }
+.adm-grid-register { --category-edge:1px solid #52799d; border:0; border-radius:0; }
 .adm .adm-grid-register thead th[scope=colgroup] {
   height:32px;
   background:#28629a;
@@ -57,10 +57,12 @@
   text-align:center;
   border:var(--category-edge);
   border-bottom:0;
-  border-radius:6px;
+  border-left:0;
+  border-radius:0;
 }
 /* Client details (1), Grid application (2–6), Submission and approval (7–9). */
-.adm-grid-register tr > :is(th[scope=col],td):is(:first-child,:nth-child(2),:nth-child(7)) {
+.adm .adm-grid-register thead th[scope=colgroup]:first-child,
+.adm-grid-register tr > :is(th[scope=col],td):first-child {
   border-left:var(--category-edge);
 }
 .adm-grid-register tr > :is(th[scope=col],td):is(:first-child,:nth-child(6),:last-child) {

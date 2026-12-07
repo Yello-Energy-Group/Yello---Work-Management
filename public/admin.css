@@ -49,6 +49,14 @@
 .adm th { text-align:center; background:#eeebf2; }
 .adm thead { position:sticky; top:0; z-index:3; }
 .adm thead tr:first-child th { height:28px; background:#d5e3ef; color:#12365a; }
+.adm .adm-grid-register thead th[scope=colgroup] {
+  height:32px;
+  background:#28629a;
+  color:white;
+  text-align:center;
+  border:2px solid white;
+  border-radius:6px;
+}
 .adm thead tr:last-child th,.adm td { height:50px; }
 .adm td:first-child,.adm thead th:first-child { position:sticky; left:0; text-align:left; }
 .adm td:first-child { padding-inline-end:4px; background:white; z-index:1; }

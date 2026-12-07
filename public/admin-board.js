@@ -232,7 +232,7 @@ export async function mountAdmin(panel,key,id,archive=false){
         '<label>'+(key==='grid'?'Client Name':'Client name, email or sale ID')+'<input type="search" name="search" value="'+esc(f.search)+'"></label>'+
         (key==='grid'?filterMenu('provider','Grid Provider',providers,providerValues)+'<label>NMI<input type="text" name="nmi" value="'+esc(f.nmi)+'"></label>':'')+'</form>'+
         '<p>'+visible.length+' jobs</p><div class="adm-top" aria-label="Scroll register horizontally" tabindex="0"><div></div></div>'+
-        '<div class="adm-scroll" aria-label="'+esc(b.title)+' job register" tabindex="0">'+registerTable(key,b,visible,archive)+'</div>'+
+        '<div class="adm-scroll'+(key==='grid'?' adm-grid-register':'')+'" aria-label="'+esc(b.title)+' job register" tabindex="0">'+registerTable(key,b,visible,archive)+'</div>'+
         (!visible.length?'<p>No jobs match these filters.</p>':'')+'</div>';
       const form=panel.querySelector('.adm-search');
       const readFilters=bindMenus(form);

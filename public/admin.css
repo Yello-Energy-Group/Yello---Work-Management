@@ -33,8 +33,8 @@
 .adm-search :is(select,input,button) { height:40px; }
 .adm-filter { display:grid; gap:5px; flex:1 0 106px; min-width:106px; text-align:center; }
 .adm-filter>span { font-size:11px; font-weight:650; }
-.adm-filter>button { text-align:left; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
-.adm-filter>button::after { content:' ▾'; }
+.adm-filter>button { position:relative; padding-inline-end:28px; text-align:left; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.adm-filter>button::after { content:'▾'; position:absolute; inset-inline-end:10px; top:50%; transform:translateY(-50%); pointer-events:none; }
 .adm-menu { position:fixed; inset:auto; margin:0; min-width:145px; max-height:min(240px,48vh); overflow:auto; padding:5px; background:white; border:1px solid #c5d6e3; border-radius:7px; color:var(--ink); }
 .adm-menu label { display:flex; align-items:center; text-align:left; gap:8px; padding:6px; font-size:13px; white-space:nowrap; }
 .adm-menu input[type=checkbox] { width:16px; height:16px; }

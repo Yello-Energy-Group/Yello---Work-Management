@@ -10,6 +10,7 @@ export function gridApprovalFile(r){
   return proof && r.documents?.find(doc=>doc.id===proof.id);
 }
 export const gridMilestones={
+  'Total Applications':()=>true,
   'New Order':w=>Boolean(w.approval),
   'Grid Applied':w=>Boolean(w.grid?.gridApplied),
   'Grid Approved':w=>Boolean(w.grid?.gridApproved),

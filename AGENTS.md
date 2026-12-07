@@ -8,7 +8,7 @@ The approved Grid Management front register reads left to right as follows.
 
 Client Name → Grid Status → Work Type → Approval Number → NMI → Grid Provider → Grid Applied Date → Grid Approval Date → Approval File
 
-Grid uses the Work CRM workbook’s Columns sheet. Current Year search runs Submit, Clear, Grid Status, Month, Client Name, Grid Provider, NMI. Completed Orders inserts Year before Month. The four table cards count milestones in order: New Order, Grid Applied, Grid Approved and Client Interaction. Count approval and recorded client contact independently for the same set of orders so outstanding contacts remain visible. Grid opens after sales approval. Complex applications require Voltage Rise Calculation (VRC), Site Legend and Single Line Diagram (SLD) attachments.
+Grid uses the Work CRM workbook’s Columns sheet. Current Year search runs Submit, Clear, Grid Status, Month, Client Name, Grid Provider, NMI. Completed Orders inserts Year before Month. Show Total Applications first, counting each matching Grid job once, including completed jobs. Follow it with four milestone cards in order: New Order, Grid Applied, Grid Approved and Client Interaction. Count approval and recorded client contact independently for the same set of orders so outstanding contacts remain visible. Grid opens after sales approval. Complex applications require Voltage Rise Calculation (VRC), Site Legend and Single Line Diagram (SLD) attachments.
 
 Use the same approved sequence in the current and completed Grid registers. Save each completed page and its agreed rules together on the shared GitHub branch `patrick-handoff/work-management` and verify the remote commit before handoff.
 

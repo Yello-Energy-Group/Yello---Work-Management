@@ -71,6 +71,7 @@
   border-bottom:var(--category-edge);
 }
 .adm thead tr:last-child th,.adm td { height:50px; }
+.adm-grid-register thead tr:last-child th { height:30px; }
 .adm td:first-child,.adm thead th:first-child { position:sticky; left:0; text-align:left; }
 .adm td:first-child { padding-inline-end:4px; background:white; z-index:1; }
 .adm tbody tr:nth-child(even) td { background:#fafbfd; }

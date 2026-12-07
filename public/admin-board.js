@@ -300,13 +300,18 @@ function mountStcRegister(panel,records,archive){
       return inRange&&includes(f.system,s['System Type'])&&(phoneMatch||fields.some(v=>String(v||'').toLowerCase().includes(search)));
     });
     const visible=matches.filter(({summary})=>!f.card||stcKpis[f.card](summary));
-    const kpiRows=Object.entries(stcKpis).map(([label,test])=>{
-      const count=matches.filter(({summary})=>test(summary)).length;
-      return '<tr><th scope="row">'+esc(label)+'</th><td><button type="button" data-kpi="'+esc(label)+'" aria-label="'+esc(label)+', '+count+' projects" aria-pressed="'+(f.card===label)+'">'+count+'</button></td></tr>';
+    const cards=Object.entries(stcKpis).map(([label,test])=>{
+      const clients=matches.filter(({summary})=>test(summary));
+      const rows=clients.map(({record})=>{
+        const name=esc(nameOf(record));
+        return '<li><a href="'+link('stc',record.id)+'" title="'+name+'">'+name+'</a></li>';
+      }).join('');
+      return '<div class="stc-kpi-card"><button type="button" data-kpi="'+esc(label)+'" aria-label="'+esc(label)+', '+clients.length+' projects" aria-pressed="'+(f.card===label)+'"><span>'+esc(label)+'</span><strong>'+clients.length+'</strong></button>'+
+        '<div class="stc-kpi-list" tabindex="0" role="region" aria-label="'+esc(label)+' clients">'+(rows?'<ul>'+rows+'</ul>':'<p>No clients</p>')+'</div></div>';
     }).join('');
     const tabs='<nav class="adm-register-tabs" aria-label="STC registers"><a href="#stc-management" '+(archive?'':'aria-current="page"')+'>Current Year</a><a href="#stc-management/completed-stcs" '+(archive?'aria-current="page"':'')+'>Completed STCs</a></nav>';
     const periodMenu=archive?filterMenu('year','Year',['All',...(years.length?years:[f.year])],f.year):filterMenu('month','Month',['All',...Array.from({length:12},(_,i)=>String(i+1).padStart(2,'0'))],f.month);
-    panel.innerHTML='<div class="adm">'+tabs+(archive?'':'<section class="stc-kpi-sheet" tabindex="0" aria-label="STC totals"><table aria-label="STC KPI summary"><thead><tr><th scope="col">KPI</th><th scope="col">Projects</th></tr></thead><tbody>'+kpiRows+'</tbody></table></section>')+
+    panel.innerHTML='<div class="adm">'+tabs+(archive?'':'<section class="stc-kpi-cards" aria-label="STC totals">'+cards+'</section>')+
       '<form class="adm-search"><div class="adm-search-actions"><button>Submit</button><button type="button" data-clear>Clear</button></div><label>Client name, address or phone<input type="search" name="search" value="'+esc(f.search)+'"></label>'+
       filterMenu('system','System Type',['All',...systemTypes],f.system)+periodMenu+'</form><p>'+visible.length+' jobs</p>'+
       '<div class="adm-top" aria-label="Scroll register horizontally" tabindex="0"><div></div></div><div class="adm-scroll adm-stc-register" aria-label="STC job register" tabindex="0">'+
@@ -315,12 +320,14 @@ function mountStcRegister(panel,records,archive){
     form.onsubmit=e=>{e.preventDefault();filters.set(key,{...initial(),...readFilters(),search:form.elements.search.value.trim()});render();};
     form.querySelector('[data-clear]').onclick=()=>{filters.delete(key);render();};
     panel.querySelectorAll('[data-kpi]').forEach(button=>button.onclick=()=>{
-      const label=button.dataset.kpi,scroll=button.closest('.stc-kpi-sheet').scrollTop;
+      const label=button.dataset.kpi,strip=panel.querySelector('.stc-kpi-cards');
+      const left=strip.scrollLeft,tops=Array.from(strip.querySelectorAll('.stc-kpi-list'),list=>list.scrollTop);
       filters.set(key,{...f,card:f.card===label?'':label});
       render();
-      const sheet=panel.querySelector('.stc-kpi-sheet');
-      sheet.scrollTop=scroll;
-      sheet.querySelector('[data-kpi="'+label+'"]').focus({preventScroll:true});
+      const cards=panel.querySelector('.stc-kpi-cards');
+      cards.scrollLeft=left;
+      cards.querySelectorAll('.stc-kpi-list').forEach((list,i)=>{list.scrollTop=tops[i];});
+      cards.querySelector('[data-kpi="'+label+'"]').focus({preventScroll:true});
     });
     bindRegisterScroll(panel);
   }

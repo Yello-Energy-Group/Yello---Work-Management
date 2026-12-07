@@ -41,10 +41,22 @@ for(let index=0;index<records.length;index++){
       if(index>=18)act('grid','Grid application','gridApproved',{proof:id,number:'DEMO-'+index},gridTime);
       if(archived)act('grid','Grid application','notifyGrid',{confirmed:'yes'},gridTime);
     }
-    if(index>=18){
+    if(index>=15){
       r.projectCompletion={installDate:today};
       r.payment={invoice:{amounts:{base:100,extra:0,stc:0}},sent:{date:today},receipts:[{kind:'client',paidOn:today,amount:100}],history:[],documents:[],followUps:[],escalations:[]};
     }
+  }
+  if(index>=15){
+    r.fields['Retailer Name']=['Sample Energy','Example Power','Demo Electricity'][index%3];
+    r.fields['Existing PV']=index%3===0?'yes':'no';
+    if(index>=18){
+      act('meter','Confirmation','confirmMeter',{confirmed:'yes',existingPV:r.fields['Existing PV'],dcSystem:'yes',analog:index%6===0?'Old analog meter requires a smart meter upgrade':''});
+      if(index%6===0||index%3!==0){
+        act('meter','Meter application','applyMeter',{proof:'sample-evidence-'+index,appliedDate:today,applicationSource:'Portal',requestType:'Meter Swap'});
+        if(index%2===0)act('meter','Meter application','finishMeter',{source:'Platform update',meterDate:today,details:'Fictional retailer outcome'});
+      }
+    }
+    if(index>=25)act('meter','Confirmation','approveMeterCompletion',{confirmed:'yes'});
   }
   if(index>=17){
     const createdAt=r.adminWork.grid.gridApplied;

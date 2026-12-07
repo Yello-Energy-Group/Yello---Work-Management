@@ -26,37 +26,38 @@ function confirmGridChange(form,current,next){
 export const confirmBox=text=>'<label><input required name="confirmed" type="checkbox" value="yes"> '+esc(text)+'</label>';
 import {stcGroups,stcSources,stcReady} from './admin-stc.js';
 import {meterReasons,meterApplicationSources,meterRequestTypes,confirmationSources,meterRequired,meterAcknowledgement} from './grid-completion.js';
+import {meterGroups,meterSummary,meterKpis,meterRequirements} from './admin-meter-register.js';
 import {meterDates} from './admin-meter.js';
 const registerGroups={
   order:[['Project details',['Project Status','System Type','Sales Rep']],['Project dates',['Sale Date','Start Work Date','Approval Date','Creation Date']]],
   grid:[['Grid application',['Grid Status','Work Type','Approval Number','NMI','Grid Provider']],['Submission and approval',['Grid Applied Date','Grid Approval Date','Approval File']]],
   stc:stcRegisterGroups,
-  meter:[['Confirmation',['Status','Install Date','Payment Date']],['Meter application',['Meter Apply Date','Meter Install Date','Application Source']]]
+  meter:meterGroups
 };
 function registerTable(key,board,rows,archive){
   const groups=registerGroups[key];
   const cols=groups.flatMap(([,columns])=>columns);
   const headers=groups.map(([label,columns])=>'<th scope="colgroup" colspan="'+columns.length+'">'+esc(label)+'</th>').join('');
   const body=rows.map(r=>{
-    const name=nameOf(r),stc=key==='stc'?stcSummary(r):null;
+    const name=nameOf(r),summary=key==='stc'?stcSummary(r):key==='meter'?meterSummary(r):null;
     const cells=cols.map(c=>{
-      if(c==='Approval File'||c==='STC File'){
-        const doc=stc?stc.doc:gridApprovalFile(r);
+      if(c==='Approval File'||c==='STC File'||c==='Meter File'){
+        const doc=summary?summary.doc:gridApprovalFile(r);
         const file=doc?'<a href="/api/clients/'+encodeURIComponent(r.id)+'/documents/'+encodeURIComponent(doc.id)+'" target="_blank" rel="noopener">'+esc(doc.name)+'</a>':'Not given';
         return '<td><span>'+file+'</span></td>';
       }
-      let v=stc?stc[c]:(c==='Status'||c==='Grid Status'||c==='Project Status')?currentStatus(r,key):board.value?board.value(r,c):value(r,c);
+      let v=summary?summary[c]:(c==='Status'||c==='Grid Status'||c==='Project Status')?currentStatus(r,key):board.value?board.value(r,c):value(r,c);
       if(v&&c.endsWith('Date'))v=formatCrmDate(v);
       const label=String(display(v))||'Not given';
       return '<td><span title="'+esc(label)+'">'+esc(label)+'</span></td>';
     });
-    return '<tr><td><div><a href="'+(link(key,r.id)+((archive||(key==='grid'&&work(r).finished?.grid))?(key==='order'?'/completed-projects':key==='stc'?'/completed-stcs':'/completed-orders'):''))+'" title="'+esc(name)+'">'+esc(name)+(key==='order'?'<small class="adm-sale-id">'+esc(r.fields['Sale ID']||'Sale ID not given')+'</small>':'')+'</a><span>'+contacts(r)+'</span></div></td>'+cells.join('')+'</tr>';
+    return '<tr><td><div><a href="'+(link(key,r.id)+((archive||(key==='grid'&&work(r).finished?.grid))?(key==='order'?'/completed-projects':key==='stc'?'/completed-stcs':key==='meter'?'/completed-meters':'/completed-orders'):''))+'" title="'+esc(name)+'">'+esc(name)+(key==='order'?'<small class="adm-sale-id">'+esc(r.fields['Sale ID']||'Sale ID not given')+'</small>':'')+'</a><span>'+contacts(r)+'</span></div></td>'+cells.join('')+'</tr>';
   }).join('');
   return '<table><colgroup><col></colgroup>'+groups.map(([,c])=>'<colgroup span="'+c.length+'"></colgroup>').join('')+
     '<thead><tr><th scope="colgroup">Client details</th>'+headers+'</tr><tr><th scope="col">Client Name'+(key==='order'?' / Sale ID':'')+'</th>'+cols.map(c=>'<th scope="col">'+esc(c)+'</th>').join('')+'</tr></thead><tbody>'+body+'</tbody></table>';
 }
 const multiValues=v=>Array.isArray(v)?v:[v];
-const allFilterLabels={system:'All system types',rep:'All reps',provider:'All providers',status:'All statuses',year:'All years',month:'All months'};
+const allFilterLabels={retailer:'All retailers',required:'All requirements',system:'All system types',rep:'All reps',provider:'All providers',status:'All statuses',year:'All years',month:'All months'};
 function filterMenu(name,label,options,selected){
   const chosen=multiValues(selected),all=chosen.includes('All');
   const text=v=>name==='month' && v!=='All'?new Intl.DateTimeFormat('en-AU',{month:'long',timeZone:'UTC'}).format(new Date(Date.UTC(2000,Number(v)-1))):v;
@@ -119,14 +120,15 @@ function bindRegisterScroll(panel){
 export async function mountAdmin(panel,key,id,archive=false){
   const route=location.hash,b=boards[key],alive=()=>location.hash===route;
   const project=key==='order',split=project||key==='grid';
-  const archiveLabel=project?'Completed Projects':key==='stc'?'Completed STCs':'Completed Orders';
-  const archiveLink=link(key)+(project?'/completed-projects':key==='stc'?'/completed-stcs':'/completed-orders');
+  const archiveLabel=project?'Completed Projects':key==='stc'?'Completed STCs':key==='meter'?'Completed Meters':'Completed Orders';
+  const archiveLink=link(key)+(project?'/completed-projects':key==='stc'?'/completed-stcs':key==='meter'?'/completed-meters':'/completed-orders');
   const endDate=r=>project?work(r).approval?.at:work(r).finished?.grid;
   const sectionLabel=s=>project&&s==='Order review'?'Project review':s;
   panel.innerHTML='<p>Loading '+b.title+'…</p>';
   try{
     if(id){
       let {record}=await api('/api/clients/'+encodeURIComponent(id));if(!alive())return;
+      if(key==='meter'&&!meterDates(record).paymentDate)throw Error('This project appears after Accounts confirms full payment in Invoicing.');
       if(!eligible(record,key)||(key==='stc'&&!stcSummary(record).entry))throw Error('The current order is awaiting approval.');
       let section=b.sections[0];
       function detail(){
@@ -162,16 +164,20 @@ export async function mountAdmin(panel,key,id,archive=false){
         }else if(key==='meter'){
           const d=meterDates(record),m=w.meter||{};
           content='<div class="adm-fields">'+b.columns.map(c=>field(c,b.value(record,c))).join('')+'</div>';
-          if(!d.installDate||!d.paymentDate||!w.grid?.gridApproved)content+='<p>Waiting for Grid approval, installation completion from Projects and payment confirmation from Accounts.</p>';
-          else if(section==='Confirmation'&&!m.installConfirmed)content+=action('confirmMeter','Save acknowledgement','<label>Existing PV'+select('existingPV',['Choose','yes','no'])+'</label>'+meterReasons.map((reason,i)=>'<label><input type="checkbox" name="'+(i?'phase':'analog')+'" value="'+esc(reason)+'"> '+esc(reason)+'</label>').join('')+confirmBox(meterAcknowledgement));
+          if(w.finished?.meter)content+=field('Completion approved',formatCrmDate(w.finished.meter))+'<a href="'+archiveLink+'">View Completed Meters</a>';
+          else if(!d.installDate||!d.paymentDate||!w.grid?.gridApproved)content+='<p>Waiting for Grid approval, installation completion from Projects and payment confirmation from Accounts.</p>';
+          else if(section==='Confirmation'&&!m.installConfirmed)content+=action('confirmMeter','Save acknowledgement','<label>Existing PV'+select('existingPV',['Choose','yes','no'],record.fields['Existing PV'])+'</label><label>New DC system'+select('dcSystem',['Choose','yes','no'])+'</label>'+meterReasons.map((reason,i)=>'<label><input type="checkbox" name="'+(i?'phase':'analog')+'" value="'+esc(reason)+'"> '+esc(reason)+'</label>').join('')+confirmBox(meterAcknowledgement));
           else if(section==='Meter application'&&!m.installConfirmed)content+='<p>Complete Confirmation before recording meter work.</p>';
           else if(section==='Meter application'&&!m.closed){
             if(meterRequired(m)&&!m.meterApplied)content+=action('applyMeter','Record submission','<label>Meter apply date<input required type="date" name="appliedDate"></label><label>Application source'+select('applicationSource',meterApplicationSources)+'</label><label>Type of request'+select('requestType',meterRequestTypes)+'</label><label>Meter install date<input type="date" name="meterInstallDate"></label><label>Meter Work Proof<input required type="file" name="proof" accept=".png,.jpg,.jpeg,.pdf"></label>');
-            else content+=action('finishMeter','Confirm completion','<label>Confirmation source'+select('source',confirmationSources)+'</label>'+(m.meterApplied?'<label>Confirmed meter install date<input required type="date" name="meterDate"></label>':'<p>Existing PV exemption · confirm with retailer or platform.</p>')+'<label>Confirmation details<input required name="details" maxlength="1000"></label>');
+            else content+=action('finishMeter','Record retailer or platform outcome','<label>Confirmation source'+select('source',confirmationSources)+'</label>'+(m.meterApplied?'<label>Confirmed meter install date<input required type="date" name="meterDate"></label>':'<p>Meter application exempt · confirm with retailer or platform.</p>')+'<label>Confirmation details<input required name="details" maxlength="1000"></label>');
           }
         }
+        if(key==='meter'&&section==='Confirmation'&&!w.finished?.meter){
+          content+=action('approveMeterCompletion','Approve completion',confirmBox('I approve moving this project to Completed Meters at its current meter status.'));
+        }
         const notes=(w.notes||[]).filter(n=>n.board===key&&n.section===section).reverse();
-        panel.innerHTML='<div class="adm"><a href="'+(archive?archiveLink:link(key))+'">← '+(archive?archiveLabel:b.title)+'</a><header class="adm-hero"><strong>'+esc(nameOf(record))+'</strong><span>'+contacts(record)+'</span></header>'+ (key==='grid'?'<div class="adm-statusbar"><strong>Grid Status</strong> '+esc(currentStatus(record,key))+'</div>':'')+'<div class="adm-detail"><aside><nav>'+b.sections.map((s,i)=>'<button data-section="'+i+'" aria-pressed="'+(s===section)+'">'+(i+1)+'　'+esc(sectionLabel(s))+'</button>').join('')+'</nav><h3>Job details</h3>'+field('Status',key==='stc'?stcSummary(record).status:currentStatus(record,key))+(key==='grid'?field('Work Type',b.value(record,'Work Type')):'')+'<h3>Client details</h3>'+clientFields(record).map(([k,v])=>field(k,v)).join('')+'</aside><article><h3>'+esc(sectionLabel(section))+'</h3>'+content+'<section><h3>Notes</h3>'+action('note','Save note','<textarea name="note" aria-label="Section note" maxlength="3000" required></textarea>')+'<h4>Saved notes</h4>'+ (notes.map(n=>'<p>'+esc(n.note)+'<br><small>'+esc(n.actor)+' · '+esc(formatCrmDate(n.at))+'</small></p>').join('')||'No saved notes yet.')+'</section><p role="status"></p></article></div></div>';
+        panel.innerHTML='<div class="adm"><a href="'+(archive?archiveLink:link(key))+'">← '+(archive?archiveLabel:b.title)+'</a><header class="adm-hero"><strong>'+esc(nameOf(record))+'</strong><span>'+contacts(record)+'</span></header>'+ (key==='grid'?'<div class="adm-statusbar"><strong>Grid Status</strong> '+esc(currentStatus(record,key))+'</div>':'')+'<div class="adm-detail"><aside><nav>'+b.sections.map((s,i)=>'<button data-section="'+i+'" aria-pressed="'+(s===section)+'">'+(i+1)+'　'+esc(sectionLabel(s))+'</button>').join('')+'</nav><h3>Job details</h3>'+field('Status',key==='stc'?stcSummary(record).status:key==='meter'?meterSummary(record).status:currentStatus(record,key))+(key==='grid'?field('Work Type',b.value(record,'Work Type')):'')+'<h3>Client details</h3>'+clientFields(record).map(([k,v])=>field(k,v)).join('')+'</aside><article><h3>'+esc(sectionLabel(section))+'</h3>'+content+'<section><h3>Notes</h3>'+action('note','Save note','<textarea name="note" aria-label="Section note" maxlength="3000" required></textarea>')+'<h4>Saved notes</h4>'+ (notes.map(n=>'<p>'+esc(n.note)+'<br><small>'+esc(n.actor)+' · '+esc(formatCrmDate(n.at))+'</small></p>').join('')||'No saved notes yet.')+'</section><p role="status"></p></article></div></div>';
         panel.querySelectorAll('[data-section]').forEach(btn=>btn.onclick=()=>{section=b.sections[Number(btn.dataset.section)];detail();});
         const application=panel.querySelector('[data-op="gridApplied"]');
         if(application){
@@ -217,7 +223,7 @@ export async function mountAdmin(panel,key,id,archive=false){
       detail();return;
     }
     const {records}=await api('/api/clients');if(!alive())return;
-    if(key==='stc'){mountStcRegister(panel,records,archive);return;}
+    if(key==='stc'||key==='meter'){mountApplicationRegister(panel,key,records,archive);return;}
     const rows=records.filter(r=>eligible(r,key)&&(!archive||endDate(r)));
     const viewKey=archive?key+'-completed':key;
     function register(){
@@ -280,11 +286,13 @@ export async function mountAdmin(panel,key,id,archive=false){
   }catch(err){if(alive())panel.textContent=err.message;}
 }
 
-function mountStcRegister(panel,records,archive){
-  const key=archive?'stc-completed':'stc-current';
-  const entries=records.filter(r=>eligible(r,'stc')).map(record=>({record,summary:stcSummary(record)}))
+function mountApplicationRegister(panel,board,records,archive){
+  const meter=board==='meter',title=meter?'Meter':'STC',summaryFor=meter?meterSummary:stcSummary,kpis=meter?meterKpis:stcKpis;
+  const key=board+(archive?'-completed':'-current');
+  const entries=records.filter(r=>eligible(r,board)).map(record=>({record,summary:summaryFor(record)}))
     .filter(({summary})=>summary.entry&&Boolean(summary.end)===archive);
   const years=[...new Set(entries.map(({summary})=>stcPeriod(summary.end).slice(0,4)).filter(Boolean))].sort().reverse();
+  const retailers=[...new Set(entries.map(({summary})=>summary.Retailer).filter(Boolean))].sort();
   const systemTypes=[...new Set(entries.map(({summary})=>summary['System Type']).filter(Boolean))].sort();
   const initial=()=>({...defaults(),year:archive?(years[0]||defaults().year):defaults().year,system:'All'});
   const includes=(selected,value)=>multiValues(selected).includes('All')||multiValues(selected).includes(value);
@@ -297,25 +305,26 @@ function mountStcRegister(panel,records,archive){
       const search=f.search.toLowerCase();
       const digits=search.replace(/\D/g,'');
       const phoneMatch=digits&&/^[+\d\s()-]+$/.test(search)&&[r.fields['Contact 1'],r.fields['Contact 2']].some(v=>String(v||'').replace(/\D/g,'').includes(digits));
-      return inRange&&includes(f.system,s['System Type'])&&(phoneMatch||fields.some(v=>String(v||'').toLowerCase().includes(search)));
+      const criteria=meter?includes(f.retailer||'All',s.Retailer)&&(archive||includes(f.required||'All',s['Meter Required'])):includes(f.system,s['System Type']);
+      return inRange&&criteria&&(phoneMatch||fields.some(v=>String(v||'').toLowerCase().includes(search)));
     });
-    const visible=matches.filter(({summary})=>!f.card||stcKpis[f.card](summary));
-    const cards=Object.entries(stcKpis).map(([label,test])=>{
+    const visible=matches.filter(({summary})=>!f.card||kpis[f.card](summary));
+    const cards=Object.entries(kpis).map(([label,test])=>{
       const clients=matches.filter(({summary})=>test(summary));
       const rows=clients.map(({record})=>{
         const name=esc(nameOf(record));
-        return '<li><a href="'+link('stc',record.id)+'" title="'+name+'">'+name+'</a></li>';
+        return '<li><a href="'+link(board,record.id)+'" title="'+name+'">'+name+'</a></li>';
       }).join('');
       return '<div class="stc-kpi-card"><button type="button" data-kpi="'+esc(label)+'" aria-label="'+esc(label)+', '+clients.length+' projects" aria-pressed="'+(f.card===label)+'"><span>'+esc(label)+'</span><strong>'+clients.length+'</strong></button>'+
         '<div class="stc-kpi-list" tabindex="0" role="region" aria-label="'+esc(label)+' clients">'+(rows?'<ul>'+rows+'</ul>':'<p>No clients</p>')+'</div></div>';
     }).join('');
-    const tabs='<nav class="adm-register-tabs" aria-label="STC registers"><a href="#stc-management" '+(archive?'':'aria-current="page"')+'>Current Year</a><a href="#stc-management/completed-stcs" '+(archive?'aria-current="page"':'')+'>Completed STCs</a></nav>';
+    const tabs='<nav class="adm-register-tabs" aria-label="'+title+' registers"><a href="'+link(board)+'" '+(archive?'':'aria-current="page"')+'>Current Year</a><a href="'+link(board)+(meter?'/completed-meters':'/completed-stcs')+'" '+(archive?'aria-current="page"':'')+'>Completed '+(meter?'Meters':'STCs')+'</a></nav>';
     const periodMenu=archive?filterMenu('year','Year',['All',...(years.length?years:[f.year])],f.year):filterMenu('month','Month',['All',...Array.from({length:12},(_,i)=>String(i+1).padStart(2,'0'))],f.month);
-    panel.innerHTML='<div class="adm">'+tabs+(archive?'':'<section class="stc-kpi-cards" aria-label="STC totals">'+cards+'</section>')+
-      '<form class="adm-search"><div class="adm-search-actions"><button>Submit</button><button type="button" data-clear>Clear</button></div><label>Client name, address or phone<input type="search" name="search" value="'+esc(f.search)+'"></label>'+
-      filterMenu('system','System Type',['All',...systemTypes],f.system)+periodMenu+'</form><p>'+visible.length+' jobs</p>'+
-      '<div class="adm-top" aria-label="Scroll register horizontally" tabindex="0"><div></div></div><div class="adm-scroll adm-stc-register" aria-label="STC job register" tabindex="0">'+
-      registerTable('stc',boards.stc,visible.map(e=>e.record),archive)+'</div>'+(!visible.length?'<p>No jobs match these filters.</p>':'')+'</div>';
+    panel.innerHTML='<div class="adm">'+tabs+(archive?'':'<section class="stc-kpi-cards" aria-label="'+title+' totals">'+cards+'</section>')+
+      '<form class="adm-search"><div class="adm-search-actions"><button>Submit</button><button type="button" data-clear>Clear</button></div>'+(meter?periodMenu+filterMenu('retailer','Retailer',['All',...retailers],f.retailer||'All'):'')+'<label>Client name, address or phone<input type="search" name="search" value="'+esc(f.search)+'"></label>'+
+      (meter?(archive?'':filterMenu('required','Meter Required',['All',...meterRequirements],f.required||'All')):filterMenu('system','System Type',['All',...systemTypes],f.system)+periodMenu)+'</form><p>'+visible.length+' jobs</p>'+
+      '<div class="adm-top" aria-label="Scroll register horizontally" tabindex="0"><div></div></div><div class="adm-scroll adm-stc-register" role="region" aria-label="'+title+' job register" tabindex="0">'+
+      registerTable(board,boards[board],visible.map(e=>e.record),archive)+'</div>'+(!visible.length?'<p>No jobs match these filters.</p>':'')+'</div>';
     const form=panel.querySelector('form'),readFilters=bindMenus(form);
     form.onsubmit=e=>{e.preventDefault();filters.set(key,{...initial(),...readFilters(),search:form.elements.search.value.trim()});render();};
     form.querySelector('[data-clear]').onclick=()=>{filters.delete(key);render();};

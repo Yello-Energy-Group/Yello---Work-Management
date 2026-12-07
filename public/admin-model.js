@@ -1,7 +1,7 @@
 import {settledPaymentDate} from './payment-date.js';
 import {gridBoard} from './admin-grid.js';
 import {stcBoard} from './admin-stc.js';
-import {meterBoard} from './admin-meter.js';
+import {meterBoard,meterDates} from './admin-meter.js';
 export const boards={
   stc:stcBoard,meter:meterBoard,
   grid:gridBoard,
@@ -28,7 +28,7 @@ function projectValue(r,label){
   if(label==='Approval Date')return work(r).approval?.at;
   return value(r,label);
 }
-export function eligible(r,key){return sold(r)&&(key==='order'||Boolean(work(r).approval));}
+export function eligible(r,key){return sold(r)&&(key==='order'||Boolean(work(r).approval))&&(key!=='meter'||Boolean(meterDates(r).paymentDate));}
 export function finished(r,key){return currentStatus(r,key)===boards[key].statuses.at(-1);}
 export function inPeriod(r,key,year,month){
   const date=String(soldDate(r)), saleYear=date.slice(0,4), saleMonth=date.slice(5,7);

@@ -340,3 +340,9 @@ Reviewed `AGENTS.md` (Product and UX rules), `app/app/formatting-standard/page.t
 - Show Client Name / Sale ID first, then Project Status, System Type, Sales Rep, Sale Date, Start Work Date, Approval Date and Creation Date. Completed Projects uses the approval date and includes a year filter.
 
 - STC Management uses four equal KPI cards side by side. Each card has a fixed heading and count above its own Excel-style client list with a right-side vertical scrollbar. Selecting a count filters the client register.
+
+## Meter Management registers
+
+- Admit a project only after Accounts records full payment in Invoicing. Use the settlement date. Awaiting Payment has no clients on this board.
+- New DC meter work is Required. Existing PV defaults to Not Required. An Admin-requested analogue upgrade or single-to-three-phase change is Special Required.
+- Only an explicit Admin completion approval moves a paid project into Completed Meters. Keep the operational meter status and record the approval actor and time. Submission still requires the actual install date.

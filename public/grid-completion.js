@@ -23,7 +23,7 @@ export function sourceDocumentLabel(name){
 }
 
 export function meterRequired(state){
-  if(state.existingPV==='no')return true;
+  if(state.existingPV==='no')return state.dcSystem!=='no';
   if(state.existingPV==='yes')return Boolean(state.reasons?.length);
   return null;
 }

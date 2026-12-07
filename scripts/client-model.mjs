@@ -52,7 +52,7 @@ export function project(record,context){
   const result=structuredClone(record);delete result.draftContract;
   delete result.payment;
   if(context.role==='management'){
-    result.adminPaymentDate=settledPaymentDate(record.payment);
+    result.adminPaymentDate=record.payment?.invoice?.orderVersion!=null && record.payment.invoice.orderVersion!==record.contracts.at(-1)?.version?null:settledPaymentDate(record.payment);
     result.canEditStcAccounts=['accountant','senior-management'].includes(context.paymentAuthority);
   }
   if(context.role==='management'&&record.payment?.netMeterReadyAt&&record.payment.invoice?.orderVersion===record.contracts.at(-1)?.version&&submitted(record))result.paymentHandoff={at:record.payment.netMeterReadyAt,paymentDate:settledPaymentDate(record.payment)};

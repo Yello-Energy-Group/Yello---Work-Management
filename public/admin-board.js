@@ -300,10 +300,13 @@ function mountStcRegister(panel,records,archive){
       return inRange&&includes(f.system,s['System Type'])&&(phoneMatch||fields.some(v=>String(v||'').toLowerCase().includes(search)));
     });
     const visible=matches.filter(({summary})=>!f.card||stcKpis[f.card](summary));
-    const cards=Object.entries(stcKpis).map(([label,test])=>'<button type="button" data-kpi="'+label+'" aria-pressed="'+(f.card===label)+'"><span>'+label+'</span><strong>'+matches.filter(({summary})=>test(summary)).length+'</strong></button>').join('');
+    const kpiRows=Object.entries(stcKpis).map(([label,test])=>{
+      const count=matches.filter(({summary})=>test(summary)).length;
+      return '<tr><th scope="row">'+esc(label)+'</th><td><button type="button" data-kpi="'+esc(label)+'" aria-label="'+esc(label)+', '+count+' projects" aria-pressed="'+(f.card===label)+'">'+count+'</button></td></tr>';
+    }).join('');
     const tabs='<nav class="adm-register-tabs" aria-label="STC registers"><a href="#stc-management" '+(archive?'':'aria-current="page"')+'>Current Year</a><a href="#stc-management/completed-stcs" '+(archive?'aria-current="page"':'')+'>Completed STCs</a></nav>';
     const periodMenu=archive?filterMenu('year','Year',['All',...(years.length?years:[f.year])],f.year):filterMenu('month','Month',['All',...Array.from({length:12},(_,i)=>String(i+1).padStart(2,'0'))],f.month);
-    panel.innerHTML='<div class="adm">'+tabs+(archive?'':'<section class="adm-kpis" aria-label="STC totals">'+cards+'</section>')+
+    panel.innerHTML='<div class="adm">'+tabs+(archive?'':'<section class="stc-kpi-sheet" tabindex="0" aria-label="STC totals"><table aria-label="STC KPI summary"><thead><tr><th scope="col">KPI</th><th scope="col">Projects</th></tr></thead><tbody>'+kpiRows+'</tbody></table></section>')+
       '<form class="adm-search"><div class="adm-search-actions"><button>Submit</button><button type="button" data-clear>Clear</button></div><label>Client name, address or phone<input type="search" name="search" value="'+esc(f.search)+'"></label>'+
       filterMenu('system','System Type',['All',...systemTypes],f.system)+periodMenu+'</form><p>'+visible.length+' jobs</p>'+
       '<div class="adm-top" aria-label="Scroll register horizontally" tabindex="0"><div></div></div><div class="adm-scroll adm-stc-register" aria-label="STC job register" tabindex="0">'+
@@ -311,7 +314,14 @@ function mountStcRegister(panel,records,archive){
     const form=panel.querySelector('form'),readFilters=bindMenus(form);
     form.onsubmit=e=>{e.preventDefault();filters.set(key,{...initial(),...readFilters(),search:form.elements.search.value.trim()});render();};
     form.querySelector('[data-clear]').onclick=()=>{filters.delete(key);render();};
-    panel.querySelectorAll('[data-kpi]').forEach(button=>button.onclick=()=>{filters.set(key,{...f,card:f.card===button.dataset.kpi?'':button.dataset.kpi});render();});
+    panel.querySelectorAll('[data-kpi]').forEach(button=>button.onclick=()=>{
+      const label=button.dataset.kpi,scroll=button.closest('.stc-kpi-sheet').scrollTop;
+      filters.set(key,{...f,card:f.card===label?'':label});
+      render();
+      const sheet=panel.querySelector('.stc-kpi-sheet');
+      sheet.scrollTop=scroll;
+      sheet.querySelector('[data-kpi="'+label+'"]').focus({preventScroll:true});
+    });
     bindRegisterScroll(panel);
   }
   render();

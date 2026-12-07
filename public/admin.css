@@ -107,3 +107,21 @@
 .adm .adm-contact-gap { margin:-5px 0 12px; }
 
 .adm-sale-id { display:block; color:var(--muted); font-weight:normal; }
+
+/* The STC worksheet scrolls independently of the client register. */
+.stc-kpi-sheet {
+  max-height:166px; overflow-y:scroll; scrollbar-gutter:stable;
+  scrollbar-color:#648e82 #edf5f2; border:1px solid #a8c7bc;
+  border-radius:8px; margin-bottom:14px; overscroll-behavior:contain;
+}
+.adm .stc-kpi-sheet table { table-layout:fixed; min-width:0; }
+.adm .stc-kpi-sheet :is(th,td) { height:36px; border-color:#bfd6ce; }
+.adm .stc-kpi-sheet thead th { color:white; background:#12635d; text-align:center; }
+.adm .stc-kpi-sheet tbody th { text-align:left; background:#f5faf8; font-size:13px; }
+.adm .stc-kpi-sheet td { padding:0; background:#e0f5f0; }
+.adm .stc-kpi-sheet button {
+  display:block; width:100%; height:100%; background:transparent; border:0;
+  border-radius:0; padding:0; color:#103c38; font-size:20px;
+}
+.adm .stc-kpi-sheet button[aria-pressed=true] { color:white; background:#084744; }
+.adm .stc-kpi-sheet button:focus-visible { outline:2px solid currentColor; outline-offset:-3px; }

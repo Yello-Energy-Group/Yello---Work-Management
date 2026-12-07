@@ -338,3 +338,5 @@ Reviewed `AGENTS.md` (Product and UX rules), `app/app/formatting-standard/page.t
 - Keep Order Management in the sidebar. Use Project for the board’s status, review actions, KPIs and completed register.
 - Sold projects start as New Project. Starting review records the Start Work Date. Admin approval records the Approval Date, releases the signed version to downstream Admin boards and shows Order Approved in Sales. Track the welcome email and SMS separately.
 - Show Client Name / Sale ID first, then Project Status, System Type, Sales Rep, Sale Date, Start Work Date, Approval Date and Creation Date. Completed Projects uses the approval date and includes a year filter.
+
+- STC Management uses an Excel-style KPI table with thin cell borders, a fixed heading row and a vertical scrollbar at the right. Selecting a count filters the client register.

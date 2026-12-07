@@ -28,7 +28,7 @@ import {meterReasons,meterApplicationSources,meterRequestTypes,confirmationSourc
 import {meterDates} from './admin-meter.js';
 const registerGroups={
   order:[['Order review',['Status','Sale ID']],['Project',['System Type']],['Sale',['Sale Date']]],
-  grid:[['Grid application',['Status','Work Type','Approval Number','NMI','Grid Provider']],['Submission and approval',['Grid Applied Date','Grid Approval Date','Approval File']]],
+  grid:[['Grid application',['Grid Status','Work Type','Approval Number','NMI','Grid Provider']],['Submission and approval',['Grid Applied Date','Grid Approval Date','Approval File']]],
   stc:[['STC check',['Status','Year','Install Date']],['STC progress',['STC Sign Date','STC Submission Date','STC Approved Date','STC Points']]],
   meter:[['Confirmation',['Status','Install Date','Payment Date']],['Meter application',['Meter Apply Date','Meter Install Date','Application Source']]]
 };
@@ -44,7 +44,7 @@ function registerTable(key,board,rows,archive){
         const file=doc?'<a href="/api/clients/'+encodeURIComponent(r.id)+'/documents/'+encodeURIComponent(doc.id)+'" target="_blank" rel="noopener">'+esc(doc.name)+'</a>':'Not given';
         return '<td><span>'+file+'</span></td>';
       }
-      let v=c==='Status'?currentStatus(r,key):board.value?board.value(r,c):value(r,c);
+      let v=(c==='Status'||c==='Grid Status')?currentStatus(r,key):board.value?board.value(r,c):value(r,c);
       if(v&&c.endsWith('Date'))v=formatCrmDate(v);
       const label=String(display(v))||'Not given';
       return '<td><span title="'+esc(label)+'">'+esc(label)+'</span></td>';
@@ -55,10 +55,11 @@ function registerTable(key,board,rows,archive){
     '<thead><tr><th scope="colgroup">Client details</th>'+headers+'</tr><tr><th scope="col">Client Name</th>'+cols.map(c=>'<th scope="col">'+esc(c)+'</th>').join('')+'</tr></thead><tbody>'+body+'</tbody></table>';
 }
 const multiValues=v=>Array.isArray(v)?v:[v];
+const allFilterLabels={provider:'All providers',status:'All statuses',year:'All years',month:'All months'};
 function filterMenu(name,label,options,selected){
   const chosen=multiValues(selected),all=chosen.includes('All');
   const text=v=>name==='month' && v!=='All'?new Intl.DateTimeFormat('en-AU',{month:'long',timeZone:'UTC'}).format(new Date(Date.UTC(2000,Number(v)-1))):v;
-  const allLabel=label==='Grid Provider'?'All providers':'All '+label.toLowerCase()+(label==='Status'?'es':'s');
+  const allLabel=allFilterLabels[name];
   const caption=all?allLabel:chosen.map(text).join(', ');
   const items=options.map(v=>'<label><input type="checkbox" value="'+esc(v)+'" '+(v==='All'?all?'checked':'':all||chosen.includes(v)?'checked':'')+'> '+esc(v==='All'?'Select All':text(v))+'</label>').join('');
   return '<div class="adm-filter" data-filter="'+name+'"><span>'+label+'</span><button type="button" aria-label="'+label+': '+esc(caption)+'" popovertarget="adm-'+name+'">'+esc(caption)+'</button><div class="adm-menu" id="adm-'+name+'" popover>'+items+'</div></div>';
@@ -72,7 +73,7 @@ function bindMenus(form){
     filters[name]=values;
     function sync(){
       all.indeterminate=!all.checked&&items.some(i=>i.checked);
-      const caption=all.checked?(label==='Grid Provider'?'All providers':'All '+label.toLowerCase()+(label==='Status'?'es':'s')):items.filter(i=>i.checked).map(i=>i.parentNode.textContent.trim()).join(', ')||'Choose '+label.toLowerCase();
+      const caption=all.checked?(allFilterLabels[name]):items.filter(i=>i.checked).map(i=>i.parentNode.textContent.trim()).join(', ')||'Choose '+label.toLowerCase();
       btn.textContent=caption;btn.setAttribute('aria-label',label+': '+caption);
     }
     menu.onchange=e=>{if(e.target===all)items.forEach(i=>i.checked=all.checked);else all.checked=items.every(i=>i.checked);sync();};
@@ -224,7 +225,7 @@ export async function mountAdmin(panel,key,id,archive=false){
       const years=rows.map(r=>archive?work(r).finished.grid.slice(0,4):String(value(r,'Sale Date')).slice(0,4));
       const yearMenu=filterMenu('year','Year',['All',...crmYears(years)],f.year);
       const monthMenu=filterMenu('month','Month',['All',...Array.from({length:12},(_,i)=>String(i+1).padStart(2,'0'))],f.month);
-      const statusMenu=filterMenu('status','Status',options,f.status);
+      const statusMenu=filterMenu('status',key==='grid'&&!archive?'Grid Status':'Status',options,f.status);
       const providers=['All',...new Set(['Ausgrid','Endeavour Energy','Essential Energy',...rows.map(r=>String(r.fields['Grid Provider']||'').replace(/^Endeavour$/i,'Endeavour Energy').replace(/^Essential$/i,'Essential Energy')).filter(Boolean)])];
       panel.innerHTML='<div class="adm">'+tabs+(archive?'':key==='grid'?'<section class="adm-kpis" aria-label="Grid milestones">'+gridCards+'</section>'+contactNote:'<section class="adm-kpis" aria-label="Status totals"><div class="adm-total"><span>Total outstanding</span><strong>'+outstanding+'</strong></div>'+kpis+'</section>')+
         '<form class="adm-search"><div class="adm-search-actions"><button>Submit</button><button type="button" data-clear>Clear</button></div>'+

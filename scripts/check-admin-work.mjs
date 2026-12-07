@@ -9,13 +9,16 @@ const change=(board,section,operation,fields={})=>{
 };
 assert(!eligible(record,'grid'));
 assert.throws(()=>change('order','Order review','approve'));
+assert.throws(()=>change('order','Order review','approve',{confirmed:'yes'}));
+change('order','Order review','review');
+assert.equal(currentStatus(record,'order'),'Under Review');
 change('order','Order review','approve',{confirmed:'yes'});
 assert(eligible(record,'grid'));
 assert.throws(()=>change('order','Order review','approve',{confirmed:'yes'}));
 change('order','Order review','note',{note:'Reviewed evidence'});
 assert.equal(record.adminWork.notes[0].actor,admin.actor);
 change('order','Order review','welcome',{confirmed:'yes'});
-assert.equal(currentStatus(record,'order'),'Welcome sent');
+assert.equal(currentStatus(record,'order'),'Project Approved');
 assert(!inPeriod(record,'order','2030','01'));
 record.documents.push({id:'proof',name:'example.pdf'});
 assert.throws(()=>change('grid','Grid application','gridApplied',{workType:'Standard'}));

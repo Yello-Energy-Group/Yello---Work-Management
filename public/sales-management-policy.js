@@ -11,6 +11,7 @@ function approvedSale(record) {
 }
 
 export function orderStatus(record) {
+  if(record.orderStatus!=='Order Completed' && record.adminWork?.approval && record.adminWork.version===record.contracts?.at(-1)?.version)return 'Order Approved';
   return record.orderStatus || (approvedSale(record) ? newOrderStatus : 'In Progress');
 }
 

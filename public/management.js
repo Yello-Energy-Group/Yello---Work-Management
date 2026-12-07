@@ -168,10 +168,11 @@ function requestCompletionDate(panel,clientName){
 
 function register(panel,records,completed,state){
   const headings=['Client Name','Status','Sales Date','Completion Date','Rep Name','System Type','Site Type','PV Sold','Battery Sold','OFP Price'];
-  const statuses=completed?orderStatuses:orderStatuses.filter(status=>status!=='In Progress');
+  const availableStatuses=[...orderStatuses,'Order Approved'];
+  const statuses=completed?availableStatuses:availableStatuses.filter(status=>status!=='In Progress');
   const registerStatus=record=>{
     const status=orderStatus(record);
-    return completed||status==='Order Completed'?status:newOrderStatus;
+    return completed||status==='Order Completed'||status==='Order Approved'?status:newOrderStatus;
   };
   const availableDropdowns=completed?filterDropdowns:filterDropdowns
     .filter(([name])=>name!=='year')
@@ -305,7 +306,7 @@ function register(panel,records,completed,state){
     registerBody.innerHTML=visible.map(r=>{
       const f=r.fields,status=registerStatus(r),clientHref=recordHref(r,completed),sold=signedSaleMeasures(r);
       const statusCell=context.role==='management'&&!r.archive
-        ?`<select class="mg-order-status" data-order-id="${esc(r.id)}" aria-label="Order status for ${esc(f['Preferred Name'])}" ${pending.has(r.id)?'disabled':''}>${statuses.includes(status)?'':'<option value="" selected disabled>—</option>'}${statuses.map(option=>`<option value="${option}" ${option===status?'selected':''}>${orderStatusLabel(option)}</option>`).join('')}</select>`
+        ?`<select class="mg-order-status" data-order-id="${esc(r.id)}" aria-label="Order status for ${esc(f['Preferred Name'])}" ${pending.has(r.id)?'disabled':''}>${statuses.includes(status)?'':'<option value="" selected disabled>—</option>'}${statuses.filter(option=>option!=='Order Approved'||status===option).map(option=>`<option value="${option}" ${option===status?'selected':''}>${orderStatusLabel(option)}</option>`).join('')}</select>`
         :`<span class="mg-register-value">${esc(completed?stateLabel(r):orderStatusLabel(status))}</span>`;
       const values=[
         date(f['Sales Date'],'—'),date(r.completedAt,'—'),repName(r),systemType(r),f['Site Type'],

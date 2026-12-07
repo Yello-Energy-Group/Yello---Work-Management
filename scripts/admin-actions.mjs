@@ -17,9 +17,11 @@ export function updateAdmin(current,body,context){
     const note=String(body.note||'').trim();
     if(!note||note.length>3000)throw Error('Enter a note of up to 3,000 characters.');
     (w.notes??=[]).push({board,section,note,at,actor});message='Section note saved';
-  }else if(board==='order'&&operation==='approve'&&!w.approval){
-    if(body.confirmed!=='yes'||record.reviewCorrections?.some(c=>c.status!=='Resolved'))throw Error('Review the signed order and resolve outstanding corrections before approving.');
-    w.approval={at,actor};message='Order approved for downstream boards';
+  }else if(board==='order'&&operation==='review'&&!w.review&&!w.approval){
+    w.review={at,actor};message='Project review started';
+  }else if(board==='order'&&operation==='approve'&&w.review&&!w.approval){
+    if(body.confirmed!=='yes'||record.reviewCorrections?.some(c=>c.status!=='Resolved'))throw Error('Review the signed project and resolve outstanding corrections before approving.');
+    w.approval={at,actor};message='Project approved for downstream boards';
   }else if(board==='order'&&operation==='welcome'&&w.approval&&!w.welcome){
     if(body.confirmed!=='yes')throw Error('Confirm the welcome email and SMS were sent.');
     w.welcome={at,actor};(w.finished??={}).order=at;message='Admin recorded welcome email and SMS as sent';

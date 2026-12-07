@@ -332,3 +332,9 @@ Reviewed `AGENTS.md` (Product and UX rules), `app/app/formatting-standard/page.t
 - Use clear, direct language, short title-case headings and calls to action, and sentence case for supporting copy. Keep implementation and source-workbook details out of product flows.
 - Validate contrast, hierarchy, clipping and responsive layouts.
 - Some older Sales CSS differs from the recorded standard. Use the saved design rules and formatting standard as the reference rather than copying older declarations indiscriminately.
+
+## Admin project review
+
+- Keep Order Management in the sidebar. Use Project for the board’s status, review actions, KPIs and completed register.
+- Sold projects start as New Project. Starting review records the Start Work Date. Admin approval records the Approval Date, releases the signed version to downstream Admin boards and shows Order Approved in Sales. Track the welcome email and SMS separately.
+- Show Client Name / Sale ID first, then Project Status, System Type, Sales Rep, Sale Date, Start Work Date, Approval Date and Creation Date. Completed Projects uses the approval date and includes a year filter.

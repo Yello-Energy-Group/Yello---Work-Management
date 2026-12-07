@@ -16,6 +16,12 @@ for(let index=0;index<records.length;index++){
   r.fields['Sales Date']=today;r.fields['Grid Provider']='Example network';
   r.fields['Preferred Name']='Sample · '+r.fields['Preferred Name'];
   const act=(board,section,operation,more={})=>{r=updateAdmin(r,{revision:r.revision,board,section,operation,...more},demoUser);};
+  if(process.argv.includes('--project-review')&&index<4){
+    if(index>1)act('order','Order review','review');
+    records[index]=r;
+    continue;
+  }
+  act('order','Order review','review');
   act('order','Order review','approve',{confirmed:'yes'});
   if(index>1)act('order','Order review','welcome',{confirmed:'yes'});
   if(index>=5){

@@ -49,8 +49,8 @@
 .adm th { text-align:center; background:#eeebf2; }
 .adm thead { position:sticky; top:0; z-index:3; }
 .adm thead tr:first-child th { height:28px; background:#d5e3ef; color:#12365a; }
-.adm-grid-register { --category-edge:1px solid #b57400; border:0; border-radius:0; }
-.adm .adm-grid-register thead th[scope=colgroup] {
+:is(.adm-grid-register,.adm-project-register) { --category-edge:1px solid #b57400; border:0; border-radius:0; }
+.adm :is(.adm-grid-register,.adm-project-register) thead th[scope=colgroup] {
   height:32px;
   background:#28629a;
   color:white;
@@ -61,19 +61,20 @@
   border-radius:0;
 }
 /* Client details (1), Grid application (2–6), Submission and approval (7–9). */
-.adm .adm-grid-register thead th[scope=colgroup]:first-child,
-.adm-grid-register tr > :is(th[scope=col],td):first-child {
+.adm :is(.adm-grid-register,.adm-project-register) thead th[scope=colgroup]:first-child,
+:is(.adm-grid-register,.adm-project-register) tr > :is(th[scope=col],td):first-child {
   border-left:var(--category-edge);
 }
+.adm-project-register tr > :is(th[scope=col],td):is(:first-child,:nth-child(4),:last-child),
 .adm-grid-register tr > :is(th[scope=col],td):is(:first-child,:nth-child(6),:last-child) {
   border-right:var(--category-edge);
 }
-.adm-grid-register tbody tr:last-child td,
-.adm-grid-register table:has(tbody:empty) th[scope=col] {
+:is(.adm-grid-register,.adm-project-register) tbody tr:last-child td,
+:is(.adm-grid-register,.adm-project-register) table:has(tbody:empty) th[scope=col] {
   border-bottom:var(--category-edge);
 }
 .adm thead tr:last-child th,.adm td { height:50px; }
-.adm-grid-register thead tr:last-child th { height:30px; }
+:is(.adm-grid-register,.adm-project-register) thead tr:last-child th { height:30px; }
 .adm td:first-child,.adm thead th:first-child { position:sticky; left:0; text-align:left; }
 .adm td:first-child { padding-inline-end:4px; background:white; z-index:1; }
 .adm tbody tr:nth-child(even) td { background:#fafbfd; }
@@ -103,3 +104,5 @@
 
 .adm td>span>a { max-width:100%; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 .adm .adm-contact-gap { margin:-5px 0 12px; }
+
+.adm-sale-id { display:block; color:var(--muted); font-weight:normal; }

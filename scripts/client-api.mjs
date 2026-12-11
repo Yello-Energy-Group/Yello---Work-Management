@@ -17,7 +17,8 @@ import {readGridApprovals} from './grid-approvals.mjs';
 import {settledPaymentDate} from '../public/payment-date.js';
 import {updateAdmin} from './admin-actions.mjs';
 import {bookInstall,ensurePayment,paymentView,updatePayment,PAYMENT_FILES} from './payment-model.mjs';
-import {readPaymentExamples,samplePaymentClients} from './payment-examples.mjs';
+import {sampleWorkflowClients} from './workflow-samples.mjs';
+import {readPaymentExamples} from './payment-examples.mjs';
 import {currentSchedule,jobHistory,jobSummary,jobVisible,queueBookingDrafts,signOffReviewer,updateJobWorkspace} from './job-workspace.mjs';
 import {sampleSaleSubmission,saveSaleSubmission} from './sale-submission.mjs';
 const directory=process.env.WORK_CRM_REVIEW_DATA_DIR||fileURLToPath(new URL('../output/client-review/',import.meta.url));
@@ -29,7 +30,7 @@ const context={role,actor:process.env.WORK_CRM_REVIEW_ACTOR||(role==='rep'?'Loca
 const paymentRole=process.env.WORK_CRM_PAYMENT_REVIEW_AUTHORITY;
 const paymentFile=process.env.WORK_CRM_PAYMENT_EXAMPLES_PATH||path.join(directory,'payment-register.json');
 const paymentExamples=role==='management'?await readPaymentExamples(paymentFile).catch(error=>{
-  if(error.code==='ENOENT'&&!process.env.WORK_CRM_PAYMENT_EXAMPLES_PATH)return samplePaymentClients();
+  if(error.code==='ENOENT'&&!process.env.WORK_CRM_PAYMENT_EXAMPLES_PATH)return [];
   throw error;
 }):[];
 let records;
@@ -49,6 +50,12 @@ async function persist(next){
     catch(error){if(!['EPERM','EACCES','EBUSY'].includes(error.code)||attempt>=5)throw error;await pause(40*2**attempt);}
   }
   records=next;
+}
+const localPreview=role==='management' && !process.env.YELLO_APP_ORIGIN && Number(process.env.PORT||3114)!==3114 && !process.env.WORK_CRM_REVIEW_DATA_DIR;
+if(localPreview){
+  const existing=new Set(records.map(r=>r.id));
+  const missing=sampleWorkflowClients().filter(r=>!existing.has(r.id));
+  if(missing.length)await persist([...missing,...records]);
 }
 const savedSubmissionPath=process.env.WORK_CRM_SALE_SUBMISSIONS_PATH;
 if(savedSubmissionPath){

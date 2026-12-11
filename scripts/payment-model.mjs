@@ -19,7 +19,7 @@ function cents(value){
 }
 
 export function ensurePayment(record){
-  if(record.payment||record.archive)return false;
+  if(record.payment||record.archive||(record.workflowSample&&!record.adminWork?.approval))return false;
   const approval=record.saleSubmissions?.find(s=>s.path==='Approved Submission');
   const legacy=record.submissionHistory?.find(s=>s.path==='Approved Submission');
   if(!approval&&!legacy&&record.fields['Sale Submission Path']!=='Approved Submission')return false;

@@ -1,3 +1,4 @@
+import {bindRegisterScroll} from './admin-board.js';
 import {crmYear,formatCrmDate} from './crm-standards.js';
 import {settledPaymentDate} from './payment-date.js';
 import {inputDate} from './grid-model.js';
@@ -61,7 +62,7 @@ export async function mountPayments(panel,tab,id){
 
 const paymentStatuses=['New Client','Install Done','Invoice Sent','Escalate','Debt Collection','Client Paid'];
 const registerMonths=['January','February','March','April','May','June','July','August','September','October','November','December'];
-const categories=['STC','Extra','OFP'];
+
 let registerSource='';
 
 function registerRow(r){
@@ -101,31 +102,6 @@ function registerRow(r){
   return {r,parts,balance,paid:board?paid:paid==null?null:paid+(r.stcPaid??0),sent,status,mode,dates,registerDate,registerTab};
 }
 
-function openBalanceSources(rows){
-  const totals={Bank:0,Finance:0,Cash:0,Unallocated:0};
-  const unknown=new Set();
-  for(const {r,mode,balance,parts} of rows){
-    const modes=mode.toLowerCase().split(/\s*\+\s*/);
-    let source='Unallocated';
-    if(modes.length===1){
-      if(/\bbank\b/.test(modes[0]))source='Bank';
-      else if(/\b(finance|plenti|brighte|energy eaze)\b/.test(modes[0]))source='Finance';
-      else if(modes[0]==='cash')source='Cash';
-    }
-    if(balance==null){unknown.add(source);continue;}
-    // The signed OFP pay mode does not establish the source of an STC payment.
-    const stc=Math.min(balance,Math.max(0,parts.STC?.balance??0));
-    totals.Unallocated+=stc;
-    const clientDue=balance-stc;
-    if(mode==='Cash + Bank'&&[r.cashSplit,r.bankSplit].every(v=>Number.isInteger(v)&&v>=0)&&r.cashSplit+r.bankSplit===clientDue){
-      totals.Cash+=r.cashSplit;
-      totals.Bank+=r.bankSplit;
-    }else totals[source]+=clientDue;
-  }
-  return Object.entries(totals).filter(([name,value])=>name!=='Unallocated'||value||unknown.has(name))
-    .map(([name,value])=>`<span>${name}<b>${unknown.has(name)?'Not recorded':money(value)}</b></span>`).join('');
-}
-
 function register(panel,tab,{records,examples=[],readOnly=false}){
   const snapshot=examples.length&&!readOnly&&registerSource!=='crm';
   const source=snapshot?examples:records;
@@ -133,49 +109,52 @@ function register(panel,tab,{records,examples=[],readOnly=false}){
   const ready=tab==='client-ready';
   const archive=tab==='previous-years';
   const year=crmYear();
-  const title=archive?'Previous Years':`${completed?'Completed Clients':ready?'Client Ready':'New Clients'} · ${year}`;
+  const title=archive?'Previous Years':completed?'Completed Clients':`${completed?'Completed Clients':ready?'Client Ready':'New Clients'} · ${year}`;
   const jobs=source.map(r=>registerRow(r.sourceUrl?previewPayment(r):r)).filter(row=>{
     const recordYear=Number(row.registerDate.slice(0,4));
+    if(completed)return row.registerTab===tab;
     if(archive)return recordYear>0&&recordYear<year;
     return (!recordYear||recordYear===year)&&row.registerTab===tab;
   });
 
-  const headings=['Client Name','Status','Install Date','Invoice Date','Payment Needed','Pay Mode','Total','Paid','Balance','Overdue'];
+  const headings=['Client Name','Payment Status','Completion Date','Invoice Updated','Owner Manual Done','OFP Amount','Extra Amount','STC Amount','Total Amount','Paid Amount','Balance Amount','Payment Type','Final Payment Date','Paid Frequency','Creation Log','Last Update Log'];
+  const years=[...new Set([...(completed?[String(year)]:[]),...jobs.map(row=>row.registerDate.slice(0,4)).filter(Boolean)])].sort().reverse();
+  const month=registerMonths[Number(today().slice(5,7))-1];
   panel.innerHTML=`<div class="pm-workspace pm-board"><header class="pm-register-head"><h2>${title}</h2>${examples.length&&!readOnly?`<div class="pm-segment" aria-label="Register source"><button class="sales-button" data-source="board" aria-pressed="${!!snapshot}">Monday register</button><button class="sales-button" data-source="crm" aria-pressed="${!snapshot}">CRM records</button></div>`:''}</header>
     <section class="pm-ledger-kpis" aria-label="Payment totals"></section>
-    <form class="mg-register-tools pm-board-search" aria-label="Search payment register">${button('Submit',true)}<button type="reset" class="sales-button">Clear</button>${input('Client or invoice','query','search')}${select('Status','status',['All',...paymentStatuses])}${select('Payment type','type',['All',...categories])}${select('Month','month',['All Months',...registerMonths])}</form>
-    <div><p class="pm-count" role="status"></p><div class="grid-register-scroll pm-scroll" role="region" tabindex="0" aria-label="Client register"><table class="grid-register pm-table"><thead><tr>${headings.map(h=>`<th scope="col">${h}</th>`).join('')}</tr></thead><tbody></tbody></table></div></div></div>`;
+    <form class="mg-register-tools pm-board-search" aria-label="Search payment register">${button('Submit',true)}<button type="reset" class="sales-button">Clear</button>${select('Month','month',['All Months',...registerMonths],archive?'All Months':month)}${select('Status','status',['All',...paymentStatuses])}${input('Client name, address or phone','query','search')}${completed||archive?select('Year','year',['All Years',...years],completed?String(year):'All Years'):''}</form>
+    <div><p class="pm-count" role="status"></p><div class="adm-top"><div></div></div><div class="adm-scroll grid-register-scroll pm-scroll" role="region" tabindex="0" aria-label="Client register"><table class="grid-register pm-table"><colgroup><col style="width:280px"><col span="15"></colgroup><thead><tr class="pm-groups"><th scope="colgroup">Client details</th><th scope="colgroup" colspan="4">Invoicing</th><th scope="colgroup" colspan="9">Payment details</th><th scope="colgroup" colspan="2">Activity</th></tr><tr>${headings.map(h=>`<th scope="col">${h}</th>`).join('')}</tr></thead><tbody></tbody></table></div></div></div>`;
   const form=panel.querySelector('form');
   function render(){
     const f=new FormData(form),query=f.get('query').trim().toLowerCase();
-    const rows=jobs.filter(({r,parts,status,registerDate})=>[r.name,r.clientId,r.saleId,r.sourceInvoiceNo,r.amounts.invoiceNo,r.email,r.phone].some(v=>String(v??'').toLowerCase().includes(query))&&
-      (f.get('status')==='All'||f.get('status')===status)&&(f.get('type')==='All'||parts[f.get('type')])&&(f.get('month')==='All Months'||registerMonths[Number(registerDate.slice(5,7))-1]===f.get('month')));
-    const owing=rows.filter(row=>row.balance>0||row.balance==null);
-    const remaining=owing.some(row=>row.balance==null)?'Not recorded':money(owing.reduce((sum,row)=>sum+row.balance,0));
-    const escalated=rows.filter(row=>row.status==='Escalate');
-    const escalatedBalance=escalated.every(row=>Number.isFinite(row.balance))
-      ?money(escalated.reduce((sum,row)=>sum+Math.max(0,row.balance),0)):'Not recorded';
-    const card=(title,body)=>`<div><h3>${title}</h3>${body}</div>`;
-    panel.querySelector('.pm-ledger-kpis').innerHTML=card('Open Balance',openBalanceSources(owing)+`<span>Total<b>${remaining}</b></span>`)+
-      card('Escalated Payments',`<strong>${escalatedBalance}</strong><small>${escalated.length} ${escalated.length===1?'client':'clients'}</small>`)+categories.map(k=>{
-      const lines=rows.map(x=>x.parts[k]).filter(Boolean);
-      return card(k,['total','paid','balance'].map(field=>{
-        const unknown=lines.some(l=>l[field]==null);
-        return `<span>${field}<b>${unknown?'Unallocated':money(lines.reduce((s,l)=>s+l[field],0))}</b></span>`;
-      }).join(''));
+    const rows=jobs.filter(({r,parts,status,registerDate})=>[r.name,r.clientId,r.saleId,r.sourceInvoiceNo,r.amounts.invoiceNo,r.email,r.address,r.phone].some(v=>String(v??'').toLowerCase().includes(query))&&
+      (f.get('status')==='All'||f.get('status')===status)&&(!f.get('year')||f.get('year')==='All Years'||registerDate.startsWith(f.get('year')))&&(f.get('month')==='All Months'||registerMonths[Number(registerDate.slice(5,7))-1]===f.get('month')));
+    const clientAmounts=({r})=>{
+      const stcOnly=r.sourcePaymentType?.trim().toUpperCase()==='STC';
+      const paid=stcOnly?0:r.boardRow?.paid??r.paid;
+      const balance=stcOnly?0:r.boardRow?.balance??r.balance;
+      const total=r.boardRow?.invoice??r.total??r.totalInvoice;
+      const due=balance==null?null:Math.max(0,balance);
+      const allocated=r.allocationStatus==='Allocated'?due:r.allocationStatus==='Not Allocated'||due===0?0:null;
+      return {total,paid,balance,due,allocated,unallocated:allocated==null||due==null?null:due-allocated};
+    };
+    const amounts=rows.map(clientAmounts);
+    const cards=[['Total Amount','total'],['Outstanding Payment','due'],['Allocated Payment','allocated'],['Not Allocated Payment','unallocated'],['Payment Collected','paid']];
+    panel.querySelector('.pm-ledger-kpis').innerHTML=cards.map(([label,key])=>{
+      const known=amounts.every(a=>Number.isFinite(a[key]));
+      return `<div><h3>${label}</h3><strong>${known?money(amounts.reduce((sum,a)=>sum+a[key],0)):'Not recorded'}</strong></div>`;
     }).join('');
     panel.querySelector('.pm-count').textContent=`${rows.length} of ${jobs.length} clients · ${snapshot?'Monday board snapshot':'CRM records'}`;
-    const day=today();
-    panel.querySelector('tbody').innerHTML=rows.map(({r,parts,balance,paid,sent,status,mode,dates})=>{
-      const group=Object.entries(parts);
-      const line=(key,value)=>`<small>${esc(key)} · ${value}</small>`;
-      const amount=(key,overall)=>money(overall)+(group.length>1?group.map(([name,p])=>line(name,p[key]==null?'Unallocated':money(p[key]))).join(''):'');
-      const days=sent&&balance>0?Math.max(0,Math.round((Date.parse(day)-Date.parse(sent.slice(0,10)))/86400000)):null;
-      const split=mode==='Cash + Bank'?line('Cash',money(r.cashSplit))+line('Bank',money(r.bankSplit)):'';
-      const installs=dates.length>1?[['Panel',r.panelDate],['Battery',r.batteryDate]].filter(([,v])=>v).map(([k,v])=>line(k,formatCrmDate(v))).join(''):esc(formatCrmDate(dates[0],'—'));
-      const cells=[esc(status),installs,esc(formatCrmDate(sent,'—')),group.map(([k])=>k).join(' + ')||'—',
-        esc(mode||'—')+split,amount('total',r.boardRow?.invoice??r.total??r.totalInvoice),amount('paid',paid),
-        amount('balance',balance),days==null?'—':days+' days'];
+    panel.querySelector('tbody').innerHTML=rows.map(row=>{
+      const {r,status,mode}=row,{total,paid,balance}=clientAmounts(row);
+      const date=value=>formatCrmDate(value,'—');
+      const latest=[r.updatedAt,...(r.history||[]).map(event=>event.at),r.createdAt].filter(Boolean).sort().at(-1);
+      const manual=r.documents?.some(file=>file.label==='Owner Manual');
+      const split=mode==='Cash + Bank'?`<small>Cash ${money(r.cashSplit)} · Bank ${money(r.bankSplit)}</small>`:'';
+      const cells=[esc(status),date(r.completedDate),date(r.invoice?.at||row.sent),manual===undefined?'—':manual?'Done':'Pending',
+        money(r.amounts.base),money(r.amounts.extra),money(r.amounts.stc),money(total),money(paid),money(balance),
+        esc(mode||'—')+split,date(row.registerTab==='completed-clients'?(r.paidDate||settledPaymentDate(r)):null),
+        esc(r.paidFrequency||'—'),date(r.createdAt),date(latest)];
       return `<tr><td><div class="pm-name-cell"><a href="${recordUrl(tab,r.id)}">${esc(r.name)}</a>${contacts(r)}</div><small>Client ID · ${esc(r.clientId||'Not recorded')}</small></td>${cells.map(value=>`<td><div class="pm-value-box">${value}</div></td>`).join('')}</tr>`;
     }).join('')||`<tr><td colspan="${headings.length}">No matching clients.</td></tr>`;
   }
@@ -184,6 +163,7 @@ function register(panel,tab,{records,examples=[],readOnly=false}){
   for(const b of panel.querySelectorAll('[data-source]'))b.onclick=()=>{registerSource=b.dataset.source;register(panel,tab,{records,examples,readOnly});};
   bindAddress(panel);
   render();
+  bindRegisterScroll(panel);
 }
 
 const paymentSteps=['Send Documents','Contact Client','Escalation Request','Debt Collection','Payment Complete','Net Meter Request','Payment Work'];

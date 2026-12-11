@@ -49,8 +49,8 @@
 .adm th { text-align:center; background:#eeebf2; }
 .adm thead { position:sticky; top:0; z-index:3; }
 .adm thead tr:first-child th { height:28px; background:#d5e3ef; color:#12365a; }
-:is(.adm-grid-register,.adm-project-register,.adm-stc-register) { --category-edge:1px solid #b57400; border:0; border-radius:0; }
-.adm :is(.adm-grid-register,.adm-project-register,.adm-stc-register) thead th[scope=colgroup] {
+:is(.adm-grid-register,.adm-project-register,.adm-stc-register,.bridge-register) { --category-edge:1px solid #b57400; border:0; border-radius:0; }
+.adm :is(.adm-grid-register,.adm-project-register,.adm-stc-register,.bridge-register) thead th[scope=colgroup] {
   height:32px;
   background:#28629a;
   color:white;
@@ -61,8 +61,8 @@
   border-radius:0;
 }
 /* Client details (1), Grid application (2–6), Submission and approval (7–9). */
-.adm :is(.adm-grid-register,.adm-project-register,.adm-stc-register) thead th[scope=colgroup]:first-child,
-:is(.adm-grid-register,.adm-project-register,.adm-stc-register) tr > :is(th[scope=col],td):first-child {
+.adm :is(.adm-grid-register,.adm-project-register,.adm-stc-register,.bridge-register) thead th[scope=colgroup]:first-child,
+:is(.adm-grid-register,.adm-project-register,.adm-stc-register,.bridge-register) tr > :is(th[scope=col],td):first-child {
   border-left:var(--category-edge);
 }
 .adm-stc-register tr > :is(th[scope=col],td):is(:first-child,:nth-child(5),:last-child),
@@ -70,12 +70,12 @@
 .adm-grid-register tr > :is(th[scope=col],td):is(:first-child,:nth-child(6),:last-child) {
   border-right:var(--category-edge);
 }
-:is(.adm-grid-register,.adm-project-register,.adm-stc-register) tbody tr:last-child td,
-:is(.adm-grid-register,.adm-project-register,.adm-stc-register) table:has(tbody:empty) th[scope=col] {
+:is(.adm-grid-register,.adm-project-register,.adm-stc-register,.bridge-register) tbody tr:last-child td,
+:is(.adm-grid-register,.adm-project-register,.adm-stc-register,.bridge-register) table:has(tbody:empty) th[scope=col] {
   border-bottom:var(--category-edge);
 }
 .adm thead tr:last-child th,.adm td { height:50px; }
-:is(.adm-grid-register,.adm-project-register,.adm-stc-register) thead tr:last-child th { height:30px; }
+:is(.adm-grid-register,.adm-project-register,.adm-stc-register,.bridge-register) thead tr:last-child th { height:30px; }
 .adm td:first-child,.adm thead th:first-child { position:sticky; left:0; text-align:left; }
 .adm td:first-child { padding-inline-end:4px; background:white; z-index:1; }
 .adm tbody tr:nth-child(even) td { background:#fafbfd; }
@@ -120,3 +120,8 @@
 .stc-kpi-list li,.stc-kpi-list p { margin:0; padding:6px 10px; border-bottom:1px solid #d4e4de; font-size:13px; line-height:19px; }
 .stc-kpi-list li:nth-child(even) { background:#f5faf8; }
 .stc-kpi-list a { display:block; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; color:#134f49; }
+
+.bridge-register tr > :is(td,th[scope=col]):is(:first-child,:nth-child(3),:nth-child(13),:last-child) {border-right:var(--category-edge)}
+.bridge-register .bridge-progress {gap:6px}
+.bridge-progress progress {width:75px;accent-color:#12635d}
+.adm-confirm:has(textarea) form {display:grid;gap:8px}

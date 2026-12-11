@@ -57,6 +57,9 @@ try{
   await changeJob('review-finalise');
   for(const key of CHECKS)await changeJob('crossover-check',{key});
   assert.equal((await request('/api/job-management')).value.records.length,0,'All green must not automatically release');
+  await changeJob('admin-work',{board:'order',section:'Order review',operation:'review'});
+  await changeJob('admin-work',{board:'order',section:'Order review',operation:'approve',confirmed:'yes'});
+  await changeJob('crossover-rep-call',{confirmed:true,note:'Sales rep confirmed there are no outstanding commitments.'});
   const timerDirectory=path.join(directory,'reminder-restart');await mkdir(timerDirectory,{recursive:true});
   const dueJob=structuredClone(job);dueJob.crossover.readyWindow.readyAt=new Date(Date.now()-25*3600000).toISOString();dueJob.crossover.readyWindow.dueAt=new Date(Date.now()-3600000).toISOString();
   await writeFile(path.join(timerDirectory,'clients.json'),JSON.stringify([dueJob]));
@@ -185,5 +188,5 @@ try{
     const reply=await repPost('/api/clients/preview-13',{action:'correction-respond',correctionId,response:'The original roof type is correct.',proposed:revisionJob.fields['Roof Type'],evidenceIds:[responseFile.id],status:'Resolved'});assert.equal(reply.status,200);assert.equal(reply.value.record.reviewCorrections[0].status,'Responded');assert.equal(reply.value.record.reviewCorrections[0].messages.length,1);assert.equal(reply.value.record.reviewCorrections[0].waitingFor,'Admin');assert.deepEqual(reply.value.record.contracts,revisionJob.contracts);
     const forged=await fetch(repBase+'/api/clients/preview-13',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({revision:signed.revision,role:'management',actor:'Forged Manager',action:'decide-change',changeId:'fake',decision:'Approved'})});assert.notEqual(forged.status,200);assert.match((await forged.json()).error,/Management permission/);
   }finally{repChild.kill();}
-  console.log('Client API checks passed: shared history, file evidence, permissions, seven-stage YES/NO gating, queued channels, persisted 24-hour reminder catch-up without restart duplicates, and stale handover withdrawal.');
+  console.log('Client API checks passed: shared history, file evidence, permissions, ten-check Cross Bridge YES/NO gating, queued channels, persisted 24-hour reminder catch-up without restart duplicates, and stale handover withdrawal.');
 }finally{child.kill();}

@@ -94,7 +94,7 @@ const clientFields=r=>[['Name',nameOf(r)],['Contact',r.fields['Contact 1']],['Em
 const period=()=>new Intl.DateTimeFormat('en-CA',{year:'numeric',month:'2-digit',timeZone:'Australia/Sydney'}).formatToParts(new Date());
 const defaults=()=>({year:period().find(p=>p.type==='year').value,month:period().find(p=>p.type==='month').value,status:'All',search:''});
 const link=(k,id)=>'#'+k+'-management'+(id?'/job/'+encodeURIComponent(id):'');
-function contacts(r){
+export function contacts(r){
   const [,phone,email,address]=clientFields(r);
   return [[phone,'tel:','☎'],[email,'mailto:','✉'],[address,'https://maps.google.com/?q=','⌖']].map(([[label,v],url,icon])=>v?'<a class="adm-contact" aria-label="'+label+'" title="'+esc(v)+'" href="'+url+encodeURIComponent(v)+'">'+icon+'</a>':'').join('');
 }
@@ -102,7 +102,7 @@ async function api(url,body){
   const response=await fetch(url,body?{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)}:{});
   const result=await response.json();if(!response.ok)throw Error(result.error||'Could not load the job.');return result;
 }
-function bindRegisterScroll(panel){
+export function bindRegisterScroll(panel){
   panel._adminResize?.disconnect();
   const top=panel.querySelector('.adm-top'),scroll=panel.querySelector('.adm-scroll');
   function sizeScroll(){

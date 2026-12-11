@@ -1,10 +1,16 @@
 // Review workflow metadata; Sales CRM field labels inside fields stay unchanged.
 import {formatCrmDate} from './crm-standards.js';
-import {reviewBlockers,activeReview} from './order-review-policy.js';
+import {reviewBlockers,activeReview,reviewSignature} from './order-review-policy.js';
 export const CHECKS=['order','grid','stc','products','inventory','pricing','extras'];
 export const CHECK_LABELS={order:'Check Order',grid:'Check Grid',stc:'Check STC',products:'Check Product',inventory:'Check Inventory',pricing:'Pricing Checked',extras:'Extras Checked'};
 export const WORK_STATUSES=['Awaiting','Working On it','Need Help','Approved'];
-export function submitted(r){return ready(r)&&r.crossover?.submission?.stamp===releaseStamp(r)&&r.crossover?.release?.stamp===releaseStamp(r);}
+// Keep previously confirmed handovers readable under the rules that issued them.
+export function submitted(r){
+  const c=r.crossover;
+  if(!c?.release||!c.submission||c.release.stamp!==c.submission.stamp)return false;
+  if(c.submission.workflow!=='cross-bridge')return CHECKS.every(k=>checkState(r,k).green)&&c.release.stamp===JSON.stringify(CHECKS.map(k=>stampFor(r,k)));
+  return ready(r)&&c.release.stamp===releaseStamp(r);
+}
 export function workStatus(r){return submitted(r)?'Approved':['Awaiting','Working On it','Need Help'].includes(r.crossover?.status)?r.crossover.status:Object.keys(r.crossover?.reviews||{}).length?'Working On it':'Awaiting';}
 export function dateChecked(r){return Object.values(r.crossover?.reviews||{}).map(v=>v.at).filter(Boolean).sort().at(-1)||'';}
 export function formatCheckedAt(value){return formatCrmDate(value,'Not checked');}
@@ -45,5 +51,40 @@ export function blockers(r,key){
   return result;
 }
 export function checkState(r,key){const errors=blockers(r,key),review=r.crossover?.reviews?.[key];return {green:!errors.length&&!!review&&review.stamp===stampFor(r,key),errors,review,stale:!!review&&review.stamp!==stampFor(r,key)};}
-export function ready(r){return CHECKS.every(k=>checkState(r,k).green);}
-export function releaseStamp(r){return JSON.stringify(CHECKS.map(k=>stampFor(r,k)));}
+export function ready(r){return Boolean(bridgeApproval(r))&&bridgeProgress(r)===100;}
+export function releaseStamp(r){return JSON.stringify([bridgeSource(r),r.crossover?.repCall?.at,bridgeColumns.map(([k])=>bridgeCheck(r,k))]);}
+export const bridgeColumns=[
+  ['order','Sales Check Done'],['grid','Grid Check Done'],['inventory','Stock Check Done'],
+  ['extras','Extra Notes Done'],['pricing','Price Check Done'],['products','Product Check Done'],
+  ['design','Design Check Done'],['battery','Battery Check Done'],['call','Final Call Rep Done'],['site','Site Check Done']
+];
+const assessmentItems={design:['pv-design'],battery:['battery-location','battery-match'],site:['inspection-done']};
+export function bridgeApproval(r){
+  return currentOrder(r)&&r.adminWork?.version===currentOrder(r).version?r.adminWork.approval:null;
+}
+export function bridgeCheck(r,key){
+  const blocked=r.changes.some(c=>c.status==='Pending');
+  if(blocked||!bridgeApproval(r))return 'Need Help';
+  if(key==='order')return r.reviewCorrections?.some(c=>c.group==='order'&&c.status!=='Resolved')?'Need Help':'Done';
+  if(key==='grid'&&r.adminWork.grid?.gridApproved&&!r.reviewCorrections?.some(c=>c.group==='grid'&&c.status!=='Resolved'))return 'Done';
+  if(key==='call'&&!r.adminWork.stc?.lockedElectrician&&!checkState(r,'stc').green)return 'Awaiting STC';
+  if(key==='call')return r.crossover?.repCall?.stamp===bridgeSource(r)?'Done':'Pending';
+  if(assessmentItems[key]){
+    const round=activeReview(r);
+    if(!round||round.signature!==reviewSignature(r))return 'Pending';
+    if(r.reviewCorrections?.some(c=>c.status!=='Resolved'&&assessmentItems[key].includes(c.itemId)))return 'Need Help';
+    const answers=assessmentItems[key].map(id=>round.answers?.[id]?.state);
+    if(answers.includes('Needs Fix'))return 'Need Help';
+    return answers.every(a=>a==='Checked'||a==='Not Applicable')?'Done':'Pending';
+  }
+  const s=checkState(r,key);
+  if(s.green)return 'Done';
+  return s.stale||r.reviewCorrections?.some(c=>c.group===key&&c.status!=='Resolved')?'Need Help':'Pending';
+}
+function bridgeSource(r){
+  return JSON.stringify([currentOrder(r)?.version,bridgeApproval(r)?.at,r.adminWork?.grid?.gridApproved,r.adminWork?.stc?.lockedElectrician,reviewSignature(r),r.changes.map(c=>[c.id,c.status])]);
+}
+export function bridgeCallStamp(r){return bridgeSource(r);}
+export function bridgeProgress(r){
+  return bridgeColumns.filter(([key])=>bridgeCheck(r,key)==='Done').length*10;
+}

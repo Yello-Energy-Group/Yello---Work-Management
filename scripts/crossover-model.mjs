@@ -1,4 +1,4 @@
-import {CHECKS,blockers,stampFor,ready,releaseStamp,currentOrder,productLines,submitted,WORK_STATUSES} from '../public/crossover-policy.js';
+import {bridgeApproval,bridgeCheck,bridgeColumns,bridgeCallStamp,CHECKS,blockers,stampFor,ready,releaseStamp,currentOrder,productLines,submitted,WORK_STATUSES} from '../public/crossover-policy.js';
 import {validateRecord} from '../public/grid-model.js';
 import {randomUUID} from 'node:crypto';
 const clean=(v,max=500)=>{if(typeof v!=='string'||v.length>max)throw Error('Enter a valid text value.');return v.trim();};
@@ -24,19 +24,25 @@ export function updateCrossover(record,body,context,event){
       if(body.status==='Approved'&&!submitted(record))throw Error('Approved requires all checks and confirmed Submission.');
       if(submitted(record)&&body.status!=='Approved')throw Error('This job has been submitted. Relevant source changes will reopen it.');
       c.status=body.status;event(record,context,'Job Crossover',`Status changed to ${body.status}.`);
+    }else if(body.action==='crossover-rep-call'){
+      if(!bridgeApproval(record)||submitted(record)||bridgeCheck(record,'call')==='Awaiting STC'||bridgeColumns.some(([k])=>k!=='call'&&bridgeCheck(record,k)!=='Done'))throw Error('Complete the other nine checks before the final rep call.');
+      const note=clean(body.note);
+      if(!note||body.confirmed!==true)throw Error('Confirm the final rep call and enter its outcome.');
+      c.repCall={note,by:context.actor,at:new Date().toISOString(),stamp:bridgeCallStamp(record)};
+      event(record,context,'Cross Bridge','Final rep call confirmed: '+note);
     }else if(body.action==='crossover-prepare-submission'){
-      if(!ready(record))throw Error('All seven stages must be checked and approved before Submission.');
+      if(!ready(record))throw Error('All ten Cross Bridge checks must be checked and approved before Submission.');
       if(submitted(record))throw Error('This job has already been submitted.');
       c.confirmation={token:randomUUID(),stamp:releaseStamp(record),by:context.actor,expiresAt:Date.now()+5*60000};
     }else if(body.action==='crossover-cancel-submission'){
       if(c.confirmation?.token===body.token)delete c.confirmation;
     }else if(body.action==='crossover-submit'){
       const confirm=c.confirmation;
-      if(!ready(record))throw Error('All seven stages must still be checked and approved.');
+      if(!ready(record))throw Error('All ten Cross Bridge checks must still be checked and approved.');
       if(submitted(record))throw Error('This job has already been submitted.');
       if(body.confirmed!==true||!confirm||body.token!==confirm.token||confirm.by!==context.actor||confirm.expiresAt<Date.now()||confirm.stamp!==releaseStamp(record))throw Error('Confirm Are you sure? again for the current checked order.');
       const at=new Date().toISOString(),stamp=releaseStamp(record);
-      c.submission={id:randomUUID(),stamp,at,by:context.actor,version:currentOrder(record).version};
+      c.submission={workflow:'cross-bridge',id:randomUUID(),stamp,at,by:context.actor,version:currentOrder(record).version};
       c.submissions||=[];c.submissions.push(structuredClone(c.submission));
       c.release={...c.submission};c.status='Approved';delete c.confirmation;
       c.interactions||=[];
@@ -88,12 +94,12 @@ export function reconcileRelease(record,context,event,now=Date.now()){
     delete c.release;
     if(c.submission){c.submission.invalidatedAt=new Date().toISOString();const saved=c.submissions?.find(s=>s.id===c.submission.id);if(saved)saved.invalidatedAt=c.submission.invalidatedAt;delete c.submission;}
     c.status='Working On it';
-    event(record,context,'Job Crossover','Release withdrawn. Seven current checks and a new YES-confirmed Submission are required before Job Management.');
+    event(record,context,'Job Crossover','Release withdrawn. Ten current checks and a new YES-confirmed Submission are required before Job Management.');
   }
   const waiting=ready(record)&&!submitted(record),window=c.readyWindow;
   if(waiting&&(!window||window.closedAt||window.stamp!==releaseStamp(record))){
     if(window&&!window.closedAt)closeReminderWindow(record,context,event,now,'Checked order changed');
-    const checkedAt=Math.max(...CHECKS.map(key=>Date.parse(c.reviews[key].at)));
+    const checkedAt=Date.parse(c.repCall?.at);
     const start=Number.isFinite(checkedAt)?Math.min(now,checkedAt):now;
     c.readyWindow={id:randomUUID(),stamp:releaseStamp(record),readyAt:new Date(start).toISOString(),dueAt:new Date(start+24*3600000).toISOString()};
     event(record,context,'Job Crossover','All checks green. Submit is available; the 24-hour client reminder timer has started.',new Date(now).toISOString());

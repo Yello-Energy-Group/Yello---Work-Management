@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import {createClients,updateClient,event} from './client-model.mjs';
 import {processCrossoverReminders} from './crossover-model.mjs';
+import {reviewSignature} from '../public/order-review-policy.js';
 import {CHECKS,ready,checkState,productLines,stampFor,submitted,workStatus,formatCheckedAt} from '../public/crossover-policy.js';
 const management={role:'management',actor:'Test Admin',rep:'Jack'};
 let r=createClients()[17]; // Signed Battery Only order; no unverified racking quantity.
@@ -30,17 +31,29 @@ assert.equal(r.crossover.packingSlip.stamp,stampFor(r,'inventory'));
 assert.equal(ready(r),false);assert.equal(r.crossover.release,undefined);
 act('crossover-save',{key:'extras',evidence:{items:r.contracts.at(-1).extras.map(()=>({organised:true,owner:'Extras Admin',reference:'SAMPLE-arrangement',completedAt:at}))}});
 act('crossover-check',{key:'extras'});assert.equal(ready(r),false);
-assert.throws(()=>act('crossover-prepare-submission'),/seven/);
+assert.throws(()=>act('crossover-prepare-submission'),/ten/);
 assert.throws(()=>act('crossover-status',{status:'Approved'}),/confirmed Submission/);
 act('crossover-status',{status:'Need Help'});assert.equal(workStatus(r),'Need Help');
 act('crossover-check',{key:'pricing'});assert.ok(CHECKS.every(k=>checkState(r,k).green));assert.equal(r.crossover.release,undefined);assert.equal(r.crossover.interactions.length,0);
+assert.equal(ready(r),false,'Seven legacy checks cannot submit a project.');
+assert.throws(()=>act('crossover-prepare-submission'),/ten/);
+r.adminWork={version:r.contracts.at(-1).version,approval:{at,actor:'Admin'}};
+function reviewed(record){
+  const answers=Object.fromEntries(['pv-design','battery-location','battery-match','inspection-done'].map(id=>[id,{state:'Checked'}]));
+  record.documentReview={rounds:[{signature:reviewSignature(record),answers,items:[],finalizedAt:at}]};
+  for(const key of CHECKS)record.crossover.reviews[key].stamp=stampFor(record,key);
+}
+reviewed(r);
+assert.equal(ready(r),false,'Final rep call is mandatory.');
+act('crossover-rep-call',{confirmed:true,note:'Rep confirmed the signed scope.'});
+assert.equal(ready(r),true);
 const reminder=structuredClone(r),windowId=reminder.crossover.readyWindow.id,due=Date.parse(reminder.crossover.readyWindow.dueAt),system={role:'management',actor:'System reminder'};
 processCrossoverReminders(reminder,system,event,due-1);assert.equal(reminder.crossover.interactions.length,0);
 processCrossoverReminders(reminder,system,event,due);assert.equal(reminder.crossover.interactions.length,2);assert.ok(reminder.crossover.interactions.every(i=>i.kind==='submission-reminder'&&i.windowId===windowId));
 assert.match(reminder.crossover.interactions[0].text,/awaiting final submission/);
 processCrossoverReminders(reminder,system,event,due+3600000);assert.equal(reminder.crossover.interactions.length,2,'Reminder must queue once only');
 reminder.fields['Site Visit Notes']='Access changed';processCrossoverReminders(reminder,system,event,due+7200000);assert.ok(reminder.crossover.readyWindow.closedAt);assert.ok(reminder.crossover.interactions.every(i=>i.status.startsWith('Cancelled')));
-const rechecked=updateClient(reminder,{action:'crossover-check',key:'order',revision:reminder.revision},management);assert.notEqual(rechecked.crossover.readyWindow.id,windowId);assert.equal(rechecked.crossover.readyWindow.reminderQueuedAt,undefined);
+reviewed(reminder);const rechecked=updateClient(reminder,{action:'crossover-rep-call',note:'Changes reconfirmed',confirmed:true,revision:reminder.revision},management);assert.notEqual(rechecked.crossover.readyWindow.id,windowId);assert.equal(rechecked.crossover.readyWindow.reminderQueuedAt,undefined);
 const queuedBeforeSubmit=structuredClone(r);processCrossoverReminders(queuedBeforeSubmit,system,event,due);
 let submitting=updateClient(queuedBeforeSubmit,{action:'crossover-prepare-submission',revision:queuedBeforeSubmit.revision},management);
 submitting=updateClient(submitting,{action:'crossover-submit',revision:submitting.revision,token:submitting.crossover.confirmation.token,confirmed:true},management);
@@ -58,12 +71,12 @@ assert.throws(()=>act('crossover-submit',{confirmed:true,token}),/already been s
 act('add-note',{note:'A note must not invalidate checked order data.'});assert.ok(submitted(r));assert.equal(r.crossover.interactions.length,2);
 act('crossover-check',{key:'extras'});assert.equal(r.crossover.interactions.length,2);
 act('save-profile',{page:'Project Details',fields:{'Site Visit Notes':'New access restriction'}});assert.equal(ready(r),false);assert.equal(r.crossover.release,undefined);assert.match(r.crossover.interactions[0].status,/Cancelled/);
-act('crossover-check',{key:'order'});assert.ok(ready(r));assert.equal(r.crossover.release,undefined);
+reviewed(r);act('crossover-rep-call',{note:'Changes reconfirmed',confirmed:true});assert.ok(ready(r));assert.equal(r.crossover.release,undefined);
 act('crossover-prepare-submission');token=r.crossover.confirmation.token;r.crossover.confirmation.expiresAt=0;
 assert.throws(()=>act('crossover-submit',{confirmed:true,token}),/Confirm/);
 act('crossover-prepare-submission');token=r.crossover.confirmation.token;
-act('crossover-save',{key:'order',evidence:{owner:'Changed Admin'}});
-assert.throws(()=>act('crossover-submit',{confirmed:true,token}),/seven/);
+act('save-profile',{page:'Project Details',fields:{'Site Visit Notes':'Changed site requirements'}});
+assert.throws(()=>act('crossover-submit',{confirmed:true,token}),/ten/);
 r.changes.push({id:'legacy-proposal',target:'product',field:'Panel',status:'Pending'});
 assert.equal(ready(r),false);
 assert.throws(()=>act('decide-change',{changeId:'legacy-proposal',decision:'Approved'}),/Job Crossover/);
@@ -72,4 +85,4 @@ assert.equal(r.changes.at(-1).status,'Rejected');assert.equal(ready(r),false);as
 assert.throws(()=>updateClient(r,{action:'crossover-check',key:'order',revision:r.revision},{role:'rep',rep:r.fields['Rep Name'],actor:'Rep'}),/Management permission/);
 assert.throws(()=>act('crossover-save',{key:'stc',evidence:{completedAt:'2099-01-01'}}),/past/);
 assert.equal(formatCheckedAt('2026-10-22T22:30:00Z'),'23 October 2026 9:30AM');
-console.log('Crossover checks passed: seven-check and YES/NO gate, 24-hour boundary and deduplication, cancellation/reset, message channels, dates, role scope, packing and source invalidation.');
+console.log('Crossover checks passed: ten-check progress and YES/NO gate, 24-hour boundary and deduplication, cancellation/reset, message channels, dates, role scope, packing and source invalidation.');

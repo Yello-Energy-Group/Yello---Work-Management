@@ -1,5 +1,7 @@
 # Work Management CRM
 
+Systems Management contains Cross Bridge (existing crossover checks), Job Closed (signed-off jobs register) and Managers Review (visible and locked for this version). Defer the Order Management checklist decision until the other modules are complete.
+
 ## Field order follows the work · 7 December 2026
 
 Arrange fields in the order the person doing the work needs to read or use them, from identifying the job to checking the outcome and its evidence. In every front register, keep Client Name first with its contact shortcuts and the board's Status second. Choose the remaining columns for that board's workflow. An approved field sequence takes precedence over older layouts. Apply the same workflow logic within each job section.

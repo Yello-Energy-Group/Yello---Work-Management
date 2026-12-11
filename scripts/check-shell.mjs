@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict';
 import { sections, centralSections, workflowGroups } from '../public/app.js';
 
-assert.deepEqual(sections.map(section => section.title), ['Sales Management', 'Grid Management', 'Job Crossover Check', 'Install Management', 'Payment Management']);
-assert.deepEqual(workflowGroups.map(group=>group.children), [['order-management','grid-management','stc-management','meter-management'],['install-management','rectification-workmode'],['inventory-management','payment-management']]);
+assert.deepEqual(sections.map(section => section.title), ['Sales Management', 'Grid Management', 'Cross Bridge', 'Install Management', 'Payment Management']);
+assert.deepEqual(workflowGroups.map(group=>group.children), [['order-management','grid-management','stc-management','meter-management'],['job-crossover-check','job-management/completed','managers-review'],['install-management','rectification-workmode'],['inventory-management','payment-management']]);
 assert.deepEqual(sections.filter(section => section.tabs).map(section => [section.title, section.tabs.map(tab => tab.title)]), [
   ['Grid Management', ['Apply Grid Application', 'Apply Net Meter']],
   ['Install Management', ['Job Scheduling', 'Job Booking', 'Installation']],

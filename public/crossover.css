@@ -16,8 +16,8 @@
 .job-sidebar-children{margin-left:12px;border-left:1px solid #ffffff32;padding-left:7px}
 .job-sidebar-children .nav-item{font-size:12px}
 .job-register{display:grid;gap:8px}
-.job-register>a,.job-summary,.job-workspace-columns>section,.job-entry{padding:12px 16px;border:1px solid var(--line);border-radius:10px;background:var(--surface)}
-.job-register>a{display:flex;align-items:center;gap:12px;flex-wrap:wrap;color:var(--petrol)}
+.job-register>.workspace-locked,.job-register>a,.job-summary,.job-workspace-columns>section,.job-entry{padding:12px 16px;border:1px solid var(--line);border-radius:10px;background:var(--surface)}
+.job-register>.workspace-locked,.job-register>a{display:flex;align-items:center;gap:12px;flex-wrap:wrap;color:var(--petrol)}
 .job-register>a span,.job-entry small{color:var(--muted)}
 .job-summary{margin-block:12px}
 .job-summary dl,.job-workspace-columns{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(220px,100%),1fr));gap:12px;margin-block:12px}

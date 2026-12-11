@@ -3,7 +3,7 @@ export const interactionTypes = ['Client Interaction', 'Job Interaction', 'Docum
 export const milestones = [
   ['sales', 'Sales Check Approval', 'Sales Management', 'Sales check'],
   ['grid', 'Grid Approval', 'Grid Management', 'Grid'],
-  ['crossover', 'Job Crossover Check', 'Job Crossover Check', 'Crossover'],
+  ['crossover', 'Cross Bridge', 'Cross Bridge', 'Cross Bridge'],
   ['scheduled', 'Client Scheduled', 'Install Management', 'Schedule'],
   ['booked', 'Client Booked', 'Job Booking', 'Booking'],
   ['partial', 'Installation Partial Complete', 'Project Completion', 'Partial install'],

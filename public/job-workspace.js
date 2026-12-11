@@ -80,7 +80,7 @@ function closeJob(job){
     content=`<p><strong>Signed off by ${esc(job.signOff.by)}</strong> · ${esc(date(job.signOff.at))} · Order V${esc(job.signOff.orderVersion)}</p>
       <h3>Final project notes</h3><p class="job-sign-off-notes">${esc(job.signOff.text)}</p>`;
   }else if(!job.completedAt||!job.released){
-    content='<p>Full Project Completion and current Job Crossover readiness are required for sign-off.</p>';
+    content='<p>Full Project Completion and current Cross Bridge readiness are required for sign-off.</p>';
   }else if(!job.signOffReviewer){
     content='<p>Awaiting sign-off from Vick or Nidhi.</p>';
   }else{
@@ -125,7 +125,7 @@ export async function mountJobWorkspace(panel,parts=[]){
         <aside class="job-detail-sidebar"><nav aria-label="Job sections">${sections.map(([key,label],i)=>`<button type="button" data-section="${key}" aria-controls="job-panel-${key}"><span>${i+1}</span>${label}</button>`).join('')}</nav>
           <section class="monday-grid-card"><h3>Job Details</h3><dl>${[['Sales Rep',job.rep||'Not recorded'],['Stage owner',owner],['Confirmed install',date(job.booking?.date)]].map(([label,value])=>
             `<div class="monday-grid-field"><dt>${label}</dt><dd>${esc(value)}</dd></div>`).join('')}</dl>
-            ${job.role==='management'?`<a href="#job-crossover-check/${encodeURIComponent(job.id)}/submission">Job Crossover</a><a href="#install-management/job-scheduling">Install Management</a>`:''}</section></aside>
+            ${job.role==='management'?`<a href="#job-crossover-check/${encodeURIComponent(job.id)}/submission">Cross Bridge</a><a href="#install-management/job-scheduling">Install Management</a>`:''}</section></aside>
         <div class="job-detail-body"><section class="monday-grid-card" id="job-panel-progress"><h3>Job Progress</h3>
         <ol class="job-stepper" aria-label="Job milestones">${milestoneList(job,currentId)}</ol>
         <div id="job-milestone-detail" class="job-step-detail"></div>

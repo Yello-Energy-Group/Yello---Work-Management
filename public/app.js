@@ -12,8 +12,11 @@ const completedOrdersNav={id:'completed-sales',title:'Completed Sales Orders',ic
 const jobWorkspace={id:'job-management',title:'Job Management',icon:'activity',description:'Follow work progress, team conversations, instructions and client communications.'};
 const inventoryWorkspace={id:'inventory-management',title:'Inventory Management',icon:'inventory',description:'Find the inventory readiness check and packing slip for each order.'};
 const rectificationWorkspace={id:'rectification-workmode',title:'Rectification WorkMode',icon:'completion',description:'Open the board for post-sale complaints and rectification work.'};
+const closedJobsNav={id:'job-management/completed',title:'Job Closed',icon:'close',description:'View jobs with recorded final sign-off.'};
+const managersReview={id:'managers-review',title:'Managers Review',icon:'approvals',description:'Locked for this version.'};
 export const workflowGroups=[
   {id:'admin-management',title:'Admin Management',icon:'approvals',description:'Prepare and release jobs for Project Management.',children:['order-management','grid-management','stc-management','meter-management']},
+  {id:'systems-management',title:'Systems Management',icon:'activity',description:'Access crossover checks and closed jobs.',children:['job-crossover-check',closedJobsNav.id,managersReview.id]},
   {id:'project-management',title:'Project Management',icon:'inventory',description:'Manage installations and rectification work.',children:['install-management','rectification-workmode']},
   {id:'finance-management',title:'Finance Management',icon:'payment',description:'Open the inventory and payment workspaces.',children:['inventory-management','payment-management']}
 ];
@@ -24,7 +27,7 @@ export const sections = [
     { id: 'apply-grid-application', title: 'Apply Grid Application', label: 'GRID APPLICATION', headline: 'Prepare the Grid Connection.', detail: 'A dedicated workspace for the job’s grid application.', area: 'Grid Applications', empty: 'No Grid Applications Yet', emptyDetail: 'Application details will be added when the job data and required fields are agreed.', noteTitle: 'Application Workspace', note: 'The application fields, network requirements and submission process will be defined in the next stage.' },
     { id: 'apply-net-meter', title: 'Apply Net Meter', label: 'NET METER APPLICATION', headline: 'Organise the Net Meter.', detail: 'Keep the net meter application alongside the job’s grid information.', area: 'Net Meter Applications', empty: 'No Net Meter Applications Yet', emptyDetail: 'Job-linked net meter applications will appear here.', noteTitle: 'Net Meter Workspace', note: 'The required application details and process will be agreed before this section is connected.' }
   ] },
-  { id: 'job-crossover-check', title: 'Job Crossover Check', short: 'Crossover', icon: 'offload', description: 'Confirm Grid, STC and Inventory readiness before releasing a job to Projects.', label: 'CHECK, APPROVE & RELEASE', headline: 'Three Checks. One Handover.', detail: 'Grid approval, Admin’s STC completion and Inventory readiness must all be checked and approved before allocation or installation booking.', area: 'Jobs Awaiting Crossover Check', empty: 'No Jobs Connected Yet', emptyDetail: 'Job-linked completion evidence and approvals will appear here when the source workflows are connected.', noteTitle: 'Release to Projects', note: 'Only an approved crossover releases a job for allocation. Projects then aligns the job with electricians, technicians and the roofing team before organising installation.' },
+  { id: 'job-crossover-check', title: 'Cross Bridge', short: 'Cross Bridge', icon: 'offload', description: 'Confirm Grid, STC and Inventory readiness before releasing a job to Projects.', label: 'CHECK, APPROVE & RELEASE', headline: 'Three Checks. One Handover.', detail: 'Grid approval, Admin’s STC completion and Inventory readiness must all be checked and approved before allocation or installation booking.', area: 'Jobs Awaiting Crossover Check', empty: 'No Jobs Connected Yet', emptyDetail: 'Job-linked completion evidence and approvals will appear here when the source workflows are connected.', noteTitle: 'Release to Projects', note: 'Only an approved crossover releases a job for allocation. Projects then aligns the job with electricians, technicians and the roofing team before organising installation.' },
   { id: 'install-management', title: 'Install Management', short: 'Install', icon: 'calendar', description: 'Schedule the crew, confirm the client booking and record the finished installation.', tabs: [
     { id: 'job-scheduling', title: 'Job Scheduling' },
     { id: 'job-booking', title: 'Job Booking' },
@@ -39,7 +42,8 @@ export const sections = [
 ];
 
 const workflowSections = [...sections, ...adminPages().filter(page=>!sections.some(s=>s.id===page.id)), inventoryWorkspace, rectificationWorkspace];
-const workflowSection = id => workflowSections.find(item => item.id === id);
+const systemsNavItems=[closedJobsNav,managersReview];
+const workflowSection = id => systemsNavItems.find(item=>item.id===id) || workflowSections.find(item => item.id === id);
 
 export const centralSections = [
   { id: 'dashboards', title: 'Dashboards', icon: 'dashboard', description: 'Open the workspaces for each part of the business.', tabs: [
@@ -75,6 +79,7 @@ const paths = {
 function icon(name, className = '') { return `<svg class="icon ${className}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${paths[name]}</svg>`; }
 function routeFromHash() {
   let [sectionId, tabId] = location.hash.slice(1).split('/');
+  if(sectionId===managersReview.id){location.replace('#systems-management');sectionId='systems-management';}
   if(sectionId==='close-job')sectionId='job-management';
   if(sectionId==='offload-job'){location.replace('#job-crossover-check');sectionId='job-crossover-check';}
   if(sectionId==='grid-management'&&['apply-grid-application','apply-net-meter'].includes(tabId)){
@@ -120,16 +125,19 @@ function render() {
   const approvalsItem = `<span class="nav-item" role="link" aria-disabled="true">${icon('approvals')}<span>Approvals</span></span>`;
   const groupNav=group=>{
     const childItems=group.children.map(workflowSection);
-    const expanded=group===section||childItems.includes(section);
-    const children=childItems.map(item=>item.id==='install-management'?tabNav(item):navItem(item,'')).join('');
+    const active=item=>item.id===section.id||(item===closedJobsNav&&location.hash.split('/').slice(0,2).join('/')==='#job-management/completed');
+    const expanded=group===section||childItems.some(active);
+    const children=childItems.map(item=>item===managersReview
+      ? `<span class="nav-item" role="link" aria-disabled="true">${icon(item.icon)}<span>${item.title}</span><small>Locked</small></span>`
+      : item.id==='install-management'?tabNav(item):navItem(item,'',active(item))).join('');
     return navItem(group,'',group===section,expanded)+submenu(group,expanded,children);
   };
   const salesExpanded=[sections[0],completedSales].includes(section);
   const salesNav=navItem(sections[0],'',false,salesExpanded)+submenu(sections[0],salesExpanded,
     navItem(salesOrdersNav,'',section===sections[0])+navItem(completedOrdersNav,'',section===completedSales));
-  const jobExpanded=section===jobWorkspace;
+  const jobExpanded=section===jobWorkspace&&location.hash.split('/')[1]!=='completed';
   const jobNav=navItem(jobWorkspace,'',false,jobExpanded)+submenu(jobWorkspace,jobExpanded,
-    navItem({...jobWorkspace,title:'Job Register'},'',jobExpanded)+approvalsItem+navItem(workflowSection('job-crossover-check'),'',false));
+    navItem({...jobWorkspace,title:'Job Register'},'',jobExpanded)+approvalsItem);
   document.querySelector('#workspace-navigation').innerHTML = `
     <span class="nav-group-label">CENTRAL VIEW</span>
     ${centralSections.map(tabNav).join('')}
@@ -165,12 +173,13 @@ function render() {
   if(section.id==='job-crossover-check') mountJobCrossover(panel,location.hash.slice(1));
   const workspaceIds = tab?.links || section.children;
   if (workspaceIds) {
-    const destinations = [...workflowSections, ...centralSections, ...workflowGroups, completedSales, jobWorkspace];
-    const links = workspaceIds.map(id => destinations.find(item => item.id === id)).map(item =>
+    const destinations = [...systemsNavItems,...workflowSections, ...centralSections, ...workflowGroups, completedSales, jobWorkspace];
+    const links = workspaceIds.map(id => destinations.find(item => item.id === id)).map(item => item===managersReview
+      ? `<div class="workspace-locked" aria-disabled="true">${icon(item.icon)}<strong>${item.title}</strong><span>${item.description}</span></div>` :
       `<a href="#${item.id}">${icon(item.icon)}<strong>${item.title}</strong><span>${item.description}</span></a>`);
     panel.innerHTML = `<div class="job-register">${links.join('')}</div>`;
   }
-  if(section===inventoryWorkspace)panel.innerHTML=`<div class="job-register"><a href="#job-crossover-check">${icon('offload')}<strong>Open Job Crossover Check</strong><span>Open an order and select Inventory to check quantities, record readiness or view its packing slip.</span></a></div>`;
+  if(section===inventoryWorkspace)panel.innerHTML=`<div class="job-register"><a href="#job-crossover-check">${icon('offload')}<strong>Open Cross Bridge</strong><span>Open an order and select Inventory to check quantities, record readiness or view its packing slip.</span></a></div>`;
   if(section===rectificationWorkspace)panel.innerHTML=`<div class="job-register"><a href="https://yelloenergy.monday.com/boards/9328981859" target="_blank" rel="noopener noreferrer">${icon('completion')}<strong>Open Issue Rectification in Monday.com</strong><span>View and manage existing post-sale complaints and rectification jobs.</span></a></div>`;
   if(section.id==='install-management'){
     if(tab.id==='installation') mountFullCompletion(panel);

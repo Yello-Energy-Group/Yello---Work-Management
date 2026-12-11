@@ -88,3 +88,18 @@ export function bridgeCallStamp(r){return bridgeSource(r);}
 export function bridgeProgress(r){
   return bridgeColumns.filter(([key])=>bridgeCheck(r,key)==='Done').length*10;
 }
+
+export function bridgeSummary(r){
+  const states=bridgeColumns.map(([k])=>bridgeCheck(r,k));
+  const legacy=r.crossover?.submission&&r.crossover.submission.workflow!=='cross-bridge'&&submitted(r);
+  const percent=legacy?null:states.filter(v=>v==='Done').length*10;
+  const sent=submitted(r);
+  const started=r.documentReview?.rounds?.length||Object.keys(r.crossover?.reviews||{}).length;
+  let mode=0;
+  if(sent||percent===100)mode=4;
+  else if(percent===90&&states[8]==='Pending')mode=3;
+  else if(states.includes('Need Help')||r.crossover?.status==='Need Help'||r.documentReview?.rounds?.at(-1)?.finalizedAt)mode=2;
+  else if(started||percent>10)mode=1;
+  const status=sent?'Submitted':percent===100?'Ready to Submit':['New Mode','Review Mode','Mark Mode','Rep Call Mode'][mode];
+  return {states:legacy?states.map(()=>'Historical'):states,percent,sent,mode,status};
+}

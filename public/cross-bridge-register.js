@@ -1,6 +1,6 @@
 import {esc,contacts,bindRegisterScroll} from './admin-board.js';
 import {crmYear,crmYears,formatCrmDate} from './crm-standards.js';
-import {bridgeApproval,bridgeCheck,bridgeColumns,submitted} from './crossover-policy.js';
+import {bridgeApproval,bridgeSummary,bridgeColumns,submitted} from './crossover-policy.js';
 
 const modes=['New Orders','Review Mode','Mark Mode','Rep Call Mode','Approved Mode'];
 const monthNames=Array.from({length:12},(_,i)=>new Intl.DateTimeFormat('en-AU',{month:'long',timeZone:'UTC'}).format(Date.UTC(2000,i,1)));
@@ -9,20 +9,11 @@ const defaults=previous=>({query:'',system:'All',month:previous?'All':monthNow()
 const saved=new Map();
 const systemTypes=r=>[r.fields['System Type']].flat().filter(Boolean);
 function project(r){
-  const approval=bridgeApproval(r), states=bridgeColumns.map(([k])=>bridgeCheck(r,k));
-  const legacy=r.crossover?.submission&&r.crossover.submission.workflow!=='cross-bridge'&&submitted(r);
-  const percent=legacy?null:states.filter(v=>v==='Done').length*10;
-  const sent=submitted(r);
-  const started=r.documentReview?.rounds?.length||Object.keys(r.crossover?.reviews||{}).length;
-  let mode=0;
-  if(sent||percent===100)mode=4;
-  else if(percent===90&&states[8]==='Pending')mode=3;
-  else if(states.includes('Need Help')||r.crossover?.status==='Need Help'||r.documentReview?.rounds?.at(-1)?.finalizedAt)mode=2;
-  else if(started||percent>10)mode=1;
+  const approval=bridgeApproval(r),summary=bridgeSummary(r);
   const at=approval?.at||r.crossover.submission.at;
   const name=r.fields['Preferred Name']||r.fields['Client Name']||r.fields['Legal Name']||'Not given';
   const updated=[at,r.fields['Last Update'],...(r.events||[]).map(e=>e.at)].filter(t=>Number.isFinite(Date.parse(t))).sort((a,b)=>Date.parse(b)-Date.parse(a))[0];
-  return {r,name,at,updated,states:legacy?states.map(()=>'Historical'):states,percent,sent,mode};
+  return {r,name,at,updated,...summary};
 }
 const options=(items,value)=>items.map(([id,label])=>`<option value="${esc(id)}" ${id===value?'selected':''}>${esc(label)}</option>`).join('');
 const day=at=>new Intl.DateTimeFormat('en-CA',{timeZone:'Australia/Sydney',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date(at));
@@ -60,8 +51,11 @@ export function renderBridgeRegister(panel,records,view,confirmSubmission,api){
     notice.textContent=visible.length+' matching '+(visible.length===1?'job':'jobs');
     panel.querySelector('tbody').innerHTML=visible.map(j=>{
       const {r}=j,id=esc(r.id),link='#job-crossover-check/'+encodeURIComponent(r.id)+'/order';
-      const status=j.sent?'Submitted':j.percent===100?'Ready to Submit':['New Mode','Review Mode','Mark Mode','Rep Call Mode'][j.mode];
-      const checkCells=j.states.map((s,i)=>i===8&&j.mode===3?`<td><button data-call="${id}">Record rep call</button></td>`:`<td><span>${s}</span></td>`).join('');
+      const status=j.status;
+      const checkCells=j.states.map((state,i)=>{
+        const [key,label]=bridgeColumns[i];
+        return `<td><span><a href="#job-crossover-check/${encodeURIComponent(r.id)}/check-${key}" aria-label="${esc(label+': '+state)}">${state}</a></span></td>`;
+      }).join('');
       return `<tr><td><div><a href="${link}" title="${esc(j.name)}">${esc(j.name)}</a><span>${contacts(r)}</span></div></td><td><span>${status}</span></td><td><span class="bridge-progress">${j.percent===null?'Historical':`<progress value="${j.percent}" max="100" aria-label="Checks complete"></progress>${j.percent}%`}</span></td>${checkCells}<td><span>${esc(formatCrmDate(j.at))}</span></td><td><span>${esc(formatCrmDate(j.updated))}</span></td><td>${j.percent===100&&!j.sent?`<button data-submit="${id}">Review submission</button>`:`<span>${j.sent?'Submitted':'Pending'}</span>`}</td></tr>`;
     }).join('')||`<tr><td colspan="${headings.length}">No approved orders match these filters.</td></tr>`;
     bindRegisterScroll(panel);
@@ -72,13 +66,8 @@ export function renderBridgeRegister(panel,records,view,confirmSubmission,api){
   panel.querySelector('section').onclick=e=>{const b=e.target.closest('[data-mode]');if(b){filters.mode=filters.mode===b.dataset.mode?'':b.dataset.mode;draw();}};
   panel.querySelector('tbody').onclick=async e=>{
     const b=e.target.closest('button');if(!b)return;
-    const j=jobs.find(j=>j.r.id===(b.dataset.submit||b.dataset.call));if(!j)return;
-    if(b.dataset.submit){b.disabled=true;try{await confirmSubmission(panel,j.r,replace);}catch(error){notice.textContent=error.message;}finally{b.disabled=false;}return;}
-    const dialog=document.createElement('dialog');dialog.className='adm-confirm';
-    dialog.innerHTML='<h3>Final call with sales rep</h3><form><label>Call outcome<textarea name="note" required maxlength="500"></textarea></label><label><input type="checkbox" required> I confirmed all commitments with the rep.</label><p role="alert"></p><button type="button">Cancel</button><button>Save call</button></form>';
-    panel.append(dialog);dialog.onclose=()=>dialog.remove();dialog.querySelector('[type=button]').onclick=()=>dialog.close();
-    dialog.querySelector('form').onsubmit=async ev=>{ev.preventDefault();const btn=ev.submitter;btn.disabled=true;try{const {record}=await api('/api/clients/'+encodeURIComponent(j.r.id),{action:'crossover-rep-call',revision:j.r.revision,confirmed:true,note:dialog.querySelector('textarea').value});dialog.close();replace(record);}catch(error){dialog.querySelector('[role=alert]').textContent=error.message;}finally{btn.disabled=false;}};
-    dialog.showModal();
+    const j=jobs.find(j=>j.r.id===(b.dataset.submit));if(!j)return;
+    b.disabled=true;try{await confirmSubmission(panel,j.r,replace);}catch(error){notice.textContent=error.message;}finally{b.disabled=false;}
   };
   panel._crossoverCleanup?.();
   const mounted=panel.dataset.crossoverMount;

@@ -2,7 +2,7 @@
 
 Systems Management contains Cross Bridge (existing crossover checks), Job Closed (signed-off jobs register) and Managers Review (visible and locked for this version). Defer the Order Management checklist decision until the other modules are complete.
 
-Cross Bridge follows the Work CRM Columns sheet. Admit the current Admin-approved order version and carry its sales approval forward. Show Client Name, Mid Status, per-job progress, the ten workbook checks, creation and update logs, then Submission. Each completed check contributes 10%. Show blockers in the relevant check. The final rep call requires the other nine checks and STC clearance. Record its outcome before offering confirmed submission. A confirmed handover appears in Final Destination. Retain earlier handovers and carry open work across years.
+Cross Bridge follows the Work CRM Columns sheet. Admit the current Admin-approved order version and carry its sales approval forward. Show Client Name, Mid Status, per-job progress, the ten workbook checks, creation and update logs, then Submission. Each register check opens its source inside the job. Derive both views from the same saved evidence and approval version. Each completed check contributes 10%. Show blockers in the relevant check. The final rep call requires the other nine checks and STC clearance. Record its outcome before offering confirmed submission. A confirmed handover appears in Final Destination. Retain earlier handovers and carry open work across years.
 
 ## Field order follows the work · 7 December 2026
 

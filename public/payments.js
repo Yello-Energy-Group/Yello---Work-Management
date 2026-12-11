@@ -53,7 +53,7 @@ export async function mountPayments(panel,tab,id){
     if(id&&data.record.snapshot){
       const r=data.record;
       panel.innerHTML=`<div class="pm-workspace"><a class="sales-button" href="${base}/${tab}">Payment Register</a><h2>${esc(r.name)}</h2><div class="pm-card pm-form">${field('Sale ID',r.saleId)}${field('Invoice No',r.amounts.invoiceNo)}${field('Installation completed',formatCrmDate(r.completedDate))}${field('Due date',formatCrmDate(r.amounts.dueDate))}${field('Invoice amount',money(r.totalInvoice))}${field('Paid',money(r.paid))}${field('Balance',money(r.balance))}</div></div>`;
-    }else if(id&&data.record.sourceUrl)exampleDetail(panel,tab,data.record);
+    }else if(id&&(data.record.sourceUrl||data.record.sample))exampleDetail(panel,tab,data.record);
     else if(id)record(panel,tab,data.record,data.authority);
     else register(panel,tab,data);
   }catch(error){if(pending.isConnected)panel.innerHTML=`<p class="mg-error" role="alert">${esc(error.message)}</p>`;}
@@ -110,7 +110,7 @@ function register(panel,tab,{records,examples=[],readOnly=false}){
   const archive=tab==='previous-years';
   const year=crmYear();
   const title=archive?'Previous Years':completed?'Completed Clients':`${completed?'Completed Clients':ready?'Client Ready':'New Clients'} · ${year}`;
-  const jobs=source.map(r=>registerRow(r.sourceUrl?previewPayment(r):r)).filter(row=>{
+  const jobs=source.map(r=>registerRow((r.sourceUrl||r.sample)?previewPayment(r):r)).filter(row=>{
     const recordYear=Number(row.registerDate.slice(0,4));
     if(completed)return row.registerTab===tab;
     if(archive)return recordYear>0&&recordYear<year;
@@ -120,7 +120,7 @@ function register(panel,tab,{records,examples=[],readOnly=false}){
   const headings=['Client Name','Payment Status','Completion Date','Invoice Updated','Owner Manual Done','OFP Amount','Extra Amount','STC Amount','Total Amount','Paid Amount','Balance Amount','Payment Type','Final Payment Date','Paid Frequency','Creation Log','Last Update Log'];
   const years=[...new Set([...(completed?[String(year)]:[]),...jobs.map(row=>row.registerDate.slice(0,4)).filter(Boolean)])].sort().reverse();
   const month=registerMonths[Number(today().slice(5,7))-1];
-  panel.innerHTML=`<div class="pm-workspace pm-board"><header class="pm-register-head"><h2>${title}</h2>${examples.length&&!readOnly?`<div class="pm-segment" aria-label="Register source"><button class="sales-button" data-source="board" aria-pressed="${!!snapshot}">Monday register</button><button class="sales-button" data-source="crm" aria-pressed="${!snapshot}">CRM records</button></div>`:''}</header>
+  panel.innerHTML=`<div class="pm-workspace pm-board"><header class="pm-register-head"><h2>${title}</h2>${examples.length&&!readOnly?`<div class="pm-segment" aria-label="Register source"><button class="sales-button" data-source="board" aria-pressed="${!!snapshot}">${examples[0]?.sample?'Sample clients':'Monday register'}</button><button class="sales-button" data-source="crm" aria-pressed="${!snapshot}">CRM records</button></div>`:''}</header>
     <section class="pm-ledger-kpis" aria-label="Payment totals"></section>
     <form class="mg-register-tools pm-board-search" aria-label="Search payment register">${button('Submit',true)}<button type="reset" class="sales-button">Clear</button>${select('Month','month',['All Months',...registerMonths],archive?'All Months':month)}${select('Status','status',['All',...paymentStatuses])}${input('Client name, address or phone','query','search')}${completed||archive?select('Year','year',['All Years',...years],completed?String(year):'All Years'):''}</form>
     <div><p class="pm-count" role="status"></p><div class="adm-top"><div></div></div><div class="adm-scroll grid-register-scroll pm-scroll" role="region" tabindex="0" aria-label="Client register"><table class="grid-register pm-table"><colgroup><col style="width:280px"><col span="15"></colgroup><thead><tr class="pm-groups"><th scope="colgroup">Client details</th><th scope="colgroup" colspan="4">Invoicing</th><th scope="colgroup" colspan="9">Payment details</th><th scope="colgroup" colspan="2">Activity</th></tr><tr>${headings.map(h=>`<th scope="col">${h}</th>`).join('')}</tr></thead><tbody></tbody></table></div></div></div>`;
@@ -144,7 +144,7 @@ function register(panel,tab,{records,examples=[],readOnly=false}){
       const known=amounts.every(a=>Number.isFinite(a[key]));
       return `<div><h3>${label}</h3><strong>${known?money(amounts.reduce((sum,a)=>sum+a[key],0)):'Not recorded'}</strong></div>`;
     }).join('');
-    panel.querySelector('.pm-count').textContent=`${rows.length} of ${jobs.length} clients · ${snapshot?'Monday board snapshot':'CRM records'}`;
+    panel.querySelector('.pm-count').textContent=`${rows.length} of ${jobs.length} clients · ${snapshot?(examples[0]?.sample?'Fictional sample clients':'Monday board snapshot'):'CRM records'}`;
     panel.querySelector('tbody').innerHTML=rows.map(row=>{
       const {r,status,mode}=row,{total,paid,balance}=clientAmounts(row);
       const date=value=>formatCrmDate(value,'—');
@@ -175,14 +175,14 @@ function previewPayment(original){
   for(const {category,before,amount} of entries){
     const delta=amount-(before??0);
     r.amounts[category]=amount;
-    for(const key of ['invoice','balance'])if(r.boardRow[key]!=null)r.boardRow[key]+=delta;
+    for(const key of ['invoice','balance'])if(r.boardRow?.[key]!=null)r.boardRow[key]+=delta;
     if(r.total!=null)r.total+=delta;
-    if(category!=='stc'&&r.totalInvoice!=null)r.totalInvoice+=delta;
+    if(category!=='stc'&&r.totalInvoice!=null){r.totalInvoice+=delta;if(r.sample)r.balance+=delta;}
   }
   return r;
 }
 function attachSteps(panel,r,initial=1,canAdjust=false){
-  const body=panel.querySelector('.pm-detail-layout'),preview=!!r.sourceUrl,key='pm-preview-notes:'+r.id;
+  const body=panel.querySelector('.pm-detail-layout'),preview=!!(r.sourceUrl||r.sample),key='pm-preview-notes:'+r.id;
   const notes=()=>preview?JSON.parse(localStorage.getItem(key)||'[]'):(r.stepNotes||[]);
   const wrap=document.createElement('div');
   wrap.className='pm-step-layout';body.before(wrap);
@@ -231,7 +231,7 @@ function exampleDetail(panel,tab,original,step=1){
     [field('Total',money(r.total)),field('Paid',money(row.paid)),field('Balance',money(row.balance)),field('Payment date',formatCrmDate(r.paidDate))],
     [field('Payment date',formatCrmDate(row.status==='Client Paid'?r.paidDate:null,'Awaiting confirmed payment')),field('Request status','No request recorded in this snapshot')]
   ];
-  panel.innerHTML=`<div class="pm-workspace"><div class="grid-detail-back"><a href="${base}/${tab}" class="sales-button">← Payment Register</a><a class="sales-button" href="${esc(r.sourceUrl)}" target="_blank" rel="noopener">Open Monday item ↗</a></div><div class="grid-detail-hero"><div><h2>${esc(r.name)}</h2><p>Monday snapshot · Notes and amount changes saved in this browser</p></div>${contacts(r)}</div><div class="pm-detail-layout">${facts.map((fields,i)=>`<section class="pm-card" data-work-step="${i+1}"><h3>${paymentSteps[i]}</h3><div class="pm-form">${fields.join('')}</div></section>`).join('')}</div></div>`;
+  panel.innerHTML=`<div class="pm-workspace"><div class="grid-detail-back"><a href="${base}/${tab}" class="sales-button">← Payment Register</a>${r.sourceUrl?`<a class="sales-button" href="${esc(r.sourceUrl)}" target="_blank" rel="noopener">Open Monday item ↗</a>`:''}</div><div class="grid-detail-hero"><div><h2>${esc(r.name)}</h2><p>${r.sample?'Fictional sample client':'Monday snapshot'} · Notes and amount changes saved in this browser</p></div>${contacts(r)}</div><div class="pm-detail-layout">${facts.map((fields,i)=>`<section class="pm-card" data-work-step="${i+1}"><h3>${paymentSteps[i]}</h3><div class="pm-form">${fields.join('')}</div></section>`).join('')}</div></div>`;
   if(r.flags?.length)panel.querySelector('.pm-detail-layout').insertAdjacentHTML('afterbegin','<section class="pm-flags"><h3>Review Payment</h3><ul>'+r.flags.map(f=>'<li>'+esc(f)+'</li>').join('')+'</ul></section>');
   attachSteps(panel,r,step,true);bindAddress(panel);
   panel.querySelectorAll('[data-action="adjust-payment"]').forEach(form=>form.onsubmit=e=>{

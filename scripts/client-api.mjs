@@ -17,7 +17,7 @@ import {readGridApprovals} from './grid-approvals.mjs';
 import {settledPaymentDate} from '../public/payment-date.js';
 import {updateAdmin} from './admin-actions.mjs';
 import {bookInstall,ensurePayment,paymentView,updatePayment,PAYMENT_FILES} from './payment-model.mjs';
-import {readPaymentExamples} from './payment-examples.mjs';
+import {readPaymentExamples,samplePaymentClients} from './payment-examples.mjs';
 import {currentSchedule,jobHistory,jobSummary,jobVisible,queueBookingDrafts,signOffReviewer,updateJobWorkspace} from './job-workspace.mjs';
 import {sampleSaleSubmission,saveSaleSubmission} from './sale-submission.mjs';
 const directory=process.env.WORK_CRM_REVIEW_DATA_DIR||fileURLToPath(new URL('../output/client-review/',import.meta.url));
@@ -29,7 +29,7 @@ const context={role,actor:process.env.WORK_CRM_REVIEW_ACTOR||(role==='rep'?'Loca
 const paymentRole=process.env.WORK_CRM_PAYMENT_REVIEW_AUTHORITY;
 const paymentFile=process.env.WORK_CRM_PAYMENT_EXAMPLES_PATH||path.join(directory,'payment-register.json');
 const paymentExamples=role==='management'?await readPaymentExamples(paymentFile).catch(error=>{
-  if(error.code==='ENOENT'&&!process.env.WORK_CRM_PAYMENT_EXAMPLES_PATH)return [];
+  if(error.code==='ENOENT'&&!process.env.WORK_CRM_PAYMENT_EXAMPLES_PATH)return samplePaymentClients();
   throw error;
 }):[];
 let records;

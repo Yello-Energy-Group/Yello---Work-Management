@@ -25,3 +25,4 @@
 .ps-client-fields{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(210px,100%),1fr));gap:1px;padding:1px;background:#becfd9;border-radius:7px;overflow:hidden}
 .ps-client-fields div{background:#f4f8fa;padding:8px 12px;min-width:0}
 .ps-client-fields dt{font-weight:650;color:#315169}.ps-client-fields dd{margin:3px 0;white-space:pre-line;overflow-wrap:anywhere}
+.ps-month-sheet{max-height:62vh;overflow:auto}.ps-month-sheet table{min-width:1120px}.ps-month-sheet thead th{z-index:2}.ps-month-sheet .ps-open-day{color:#526675;background:#f6f9fb}.ps-month-sheet td{height:36px;padding:4px 8px}.ps-month-sheet select{width:100%}

@@ -28,7 +28,7 @@ export function dailyRows(records,visits,today){
   }).sort((a,b)=>a.date.localeCompare(b.date)||a.type.localeCompare(b.type)||a.workType.localeCompare(b.workType)||a.r.id.localeCompare(b.r.id));
 }
 
-export function renderDaily(panel,root,rows){
+export function renderDaily(panel,root,rows,onPlanner){
   let active='all',query='';
   function draw(){
     const matches=rows.filter(({r})=>[r.fields['Client Name'],r.fields['Preferred Name'],r.fields['Sale ID'],r.fields.Suburb].some(v=>String(v||'').toLowerCase().includes(query)));
@@ -40,7 +40,8 @@ export function renderDaily(panel,root,rows){
       const action='<a href="#install-management/'+target+'/client/'+id+'">'+esc(next)+'</a>';
       return '<tr><td>'+esc(formatCrmDate(date))+'</td><td>'+esc(type)+'</td><td>'+esc(workType)+'</td><td><button class="ps-name" data-card="'+esc(r.id)+'">'+esc(f['Client Name']||f['Preferred Name'])+'</button>'+(f['Contact 1']?' <a aria-label="Phone client" href="tel:'+esc(String(f['Contact 1']).replace(/[^+0-9]/g,''))+'">☎</a>':'')+(f['Email 1']?' <a aria-label="Email client" href="mailto:'+esc(encodeURIComponent(f['Email 1']))+'">✉</a>':'')+'</td><td>'+esc(status)+(tags.includes('risk')?' <strong>· Review</strong>':'')+'</td><td>'+action+'</td><td>'+esc(crew||'Pending')+'</td><td>'+esc(f.Suburb||'—')+'</td><td>'+esc(f['Sale ID'])+'</td></tr>';
     }).join('');
-    root.innerHTML='<h2>Front Jobs Pick</h2><section class="adm-kpis" aria-label="Daily queues">'+buttons+'</section><form class="ps-tools" data-search><label>Client, sale ID or suburb<input name="query" type="search" value="'+esc(query)+'"></label><button>Search</button><button type="button" data-clear>Clear</button></form><p role="status">'+visible.length+' of '+rows.length+' active jobs · '+buckets[active]+'</p><div class="adm-top"><div></div></div><div class="adm-scroll ps-register" tabindex="0"><table><thead><tr>'+['Work Date','Type of Work','Work Type','Client Name','Status','Next Action','Crew','Suburb','Sale ID'].map(x=>'<th>'+x+'</th>').join('')+'</tr></thead><tbody>'+body+'</tbody></table></div>';
+    root.innerHTML='<h2>Front Jobs Pick</h2><button type="button" data-planner>Monthly team planner</button><section class="adm-kpis" aria-label="Daily queues">'+buttons+'</section><form class="ps-tools" data-search><label>Client, sale ID or suburb<input name="query" type="search" value="'+esc(query)+'"></label><button>Search</button><button type="button" data-clear>Clear</button></form><p role="status">'+visible.length+' of '+rows.length+' active jobs · '+buckets[active]+'</p><div class="adm-top"><div></div></div><div class="adm-scroll ps-register" tabindex="0"><table><thead><tr>'+['Work Date','Type of Work','Work Type','Client Name','Status','Next Action','Crew','Suburb','Sale ID'].map(x=>'<th>'+x+'</th>').join('')+'</tr></thead><tbody>'+body+'</tbody></table></div>';
+    root.querySelector('[data-planner]').onclick=onPlanner;
     root.querySelector('[data-search]').onsubmit=e=>{e.preventDefault();e.stopPropagation();query=new FormData(e.target).get('query').trim().toLowerCase();draw();};
     root.querySelector('[data-clear]').onclick=()=>{query='';active='all';draw();};
     root.querySelectorAll('[data-bucket]').forEach(b=>b.onclick=()=>{active=b.dataset.bucket===active?'all':b.dataset.bucket;draw();});

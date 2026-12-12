@@ -102,19 +102,32 @@ function registerRow(r){
   return {r,parts,balance,paid:board?paid:paid==null?null:paid+(r.stcPaid??0),sent,status,mode,dates,registerDate,registerTab};
 }
 
+const clientAmounts=({r})=>{
+  const stcOnly=r.sourcePaymentType?.trim().toUpperCase()==='STC';
+  const paid=stcOnly?0:r.boardRow?.paid??r.paid;
+  const balance=stcOnly?0:r.boardRow?.balance??r.balance;
+  const total=r.boardRow?.invoice??r.total??r.totalInvoice;
+  const due=balance==null?null:Math.max(0,balance);
+  const allocated=r.allocationStatus==='Allocated'?due:r.allocationStatus==='Not Allocated'||due===0?0:null;
+  return {total,paid,balance,due,allocated,unallocated:allocated==null||due==null?null:due-allocated};
+};
+
 function register(panel,tab,{records,examples=[],readOnly=false}){
   const snapshot=examples.length&&!readOnly&&registerSource!=='crm';
   const source=snapshot?examples:records;
   const completed=tab==='completed-clients';
   const ready=tab==='client-ready';
+  const outstanding=tab==='outstanding-payment';
   const archive=tab==='previous-years';
   const year=crmYear();
-  const title=archive?'Previous Years':completed?'Completed Clients':`${completed?'Completed Clients':ready?'Client Ready':'New Clients'} · ${year}`;
+  const title=archive?'Previous Years':completed?'Completed Clients':`${outstanding?'Outstanding Payment':ready?'Client Ready':'New Clients'} · ${year}`;
   const jobs=source.map(r=>registerRow((r.sourceUrl||r.sample)?previewPayment(r):r)).filter(row=>{
     const recordYear=Number(row.registerDate.slice(0,4));
     if(completed)return row.registerTab===tab;
     if(archive)return recordYear>0&&recordYear<year;
-    return (!recordYear||recordYear===year)&&row.registerTab===tab;
+    if(recordYear && recordYear!==year)return false;
+    if(outstanding)return row.registerTab!=='completed-clients' && clientAmounts(row).due>0;
+    return row.registerTab===tab;
   });
 
   const headings=['Client Name','Payment Status','Completion Date','Invoice Updated','Owner Manual Done','OFP Amount','Extra Amount','STC Amount','Total Amount','Paid Amount','Balance Amount','Payment Type','Final Payment Date','Paid Frequency','Creation Log','Last Update Log'];
@@ -131,15 +144,6 @@ function register(panel,tab,{records,examples=[],readOnly=false}){
     const f=applied,query=f.get('query').trim().toLowerCase();
     const rows=jobs.filter(({r,parts,status,registerDate})=>[r.name,r.clientId,r.saleId,r.sourceInvoiceNo,r.amounts.invoiceNo,r.email,r.address,r.phone].some(v=>String(v??'').toLowerCase().includes(query))&&
       (f.get('status')==='All'||f.get('status')===status)&&(!f.get('year')||f.get('year')==='All Years'||registerDate.startsWith(f.get('year')))&&(f.get('month')==='All Months'||registerMonths[Number(registerDate.slice(5,7))-1]===f.get('month')));
-    const clientAmounts=({r})=>{
-      const stcOnly=r.sourcePaymentType?.trim().toUpperCase()==='STC';
-      const paid=stcOnly?0:r.boardRow?.paid??r.paid;
-      const balance=stcOnly?0:r.boardRow?.balance??r.balance;
-      const total=r.boardRow?.invoice??r.total??r.totalInvoice;
-      const due=balance==null?null:Math.max(0,balance);
-      const allocated=r.allocationStatus==='Allocated'?due:r.allocationStatus==='Not Allocated'||due===0?0:null;
-      return {total,paid,balance,due,allocated,unallocated:allocated==null||due==null?null:due-allocated};
-    };
     const amounts=rows.map(clientAmounts);
     const cards=[['Total Amount','total'],['Outstanding Payment','due'],['Allocated Payment','allocated'],['Not Allocated Payment','unallocated'],['Payment Collected','paid']];
     panel.querySelector('.pm-ledger-kpis').innerHTML=cards.map(([label,key])=>{

@@ -36,6 +36,7 @@ export const sections = [
   { id: 'payment-management', title: 'Payment Management', short: 'Payments', icon: 'payment', description: 'Track payments and follow up from order approval through payment completion.', tabs: [
     { id: 'new-clients', title: 'New Clients' },
     { id: 'client-ready', title: 'Client Ready' },
+    { id: 'outstanding-payment', title: 'Outstanding Payment' },
     { id: 'completed-clients', title: 'Completed Clients' },
     { id: 'previous-years', title: 'Previous Years' }
   ] }

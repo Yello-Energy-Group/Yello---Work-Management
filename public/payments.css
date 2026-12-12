@@ -118,3 +118,6 @@
 .pm-board-search label:has(input[type=search]){flex:2 0 210px}
 .pm-board .adm-top{overflow-x:auto}
 .pm-board .adm-top>div{height:1px}
+.pm-ledger-kpis>button{padding:0 0 8px;border:1px solid #aecac5;border-radius:8px;overflow:hidden;background:#edf5f3;color:inherit;font:inherit;cursor:pointer}
+.pm-ledger-kpis .pm-kpi-title{display:block;margin:0;padding:8px;border:0;background:#174c46;color:white;font-size:14px;font-weight:700;text-align:center;text-transform:none}
+.pm-ledger-kpis>button[aria-pressed=true]{outline:2px solid #16786e;outline-offset:1px;background:#d7ebe5}

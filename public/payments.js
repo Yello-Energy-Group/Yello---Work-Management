@@ -125,8 +125,10 @@ function register(panel,tab,{records,examples=[],readOnly=false}){
     <form class="mg-register-tools pm-board-search" aria-label="Search payment register">${button('Submit',true)}<button type="reset" class="sales-button">Clear</button>${select('Month','month',['All Months',...registerMonths],archive?'All Months':month)}${select('Status','status',['All',...paymentStatuses])}${input('Client name, address or phone','query','search')}${completed||archive?select('Year','year',['All Years',...years],completed?String(year):'All Years'):''}</form>
     <div><p class="pm-count" role="status"></p><div class="adm-top"><div></div></div><div class="adm-scroll grid-register-scroll pm-scroll" role="region" tabindex="0" aria-label="Client register"><table class="grid-register pm-table"><colgroup><col style="width:280px"><col span="15"></colgroup><thead><tr class="pm-groups"><th scope="colgroup">Client details</th><th scope="colgroup" colspan="4">Invoicing</th><th scope="colgroup" colspan="9">Payment details</th><th scope="colgroup" colspan="2">Activity</th></tr><tr>${headings.map(h=>`<th scope="col">${h}</th>`).join('')}</tr></thead><tbody></tbody></table></div></div></div>`;
   const form=panel.querySelector('form');
+  let selectedMetric=null;
+  let applied=new FormData(form);
   function render(){
-    const f=new FormData(form),query=f.get('query').trim().toLowerCase();
+    const f=applied,query=f.get('query').trim().toLowerCase();
     const rows=jobs.filter(({r,parts,status,registerDate})=>[r.name,r.clientId,r.saleId,r.sourceInvoiceNo,r.amounts.invoiceNo,r.email,r.address,r.phone].some(v=>String(v??'').toLowerCase().includes(query))&&
       (f.get('status')==='All'||f.get('status')===status)&&(!f.get('year')||f.get('year')==='All Years'||registerDate.startsWith(f.get('year')))&&(f.get('month')==='All Months'||registerMonths[Number(registerDate.slice(5,7))-1]===f.get('month')));
     const clientAmounts=({r})=>{
@@ -142,10 +144,12 @@ function register(panel,tab,{records,examples=[],readOnly=false}){
     const cards=[['Total Amount','total'],['Outstanding Payment','due'],['Allocated Payment','allocated'],['Not Allocated Payment','unallocated'],['Payment Collected','paid']];
     panel.querySelector('.pm-ledger-kpis').innerHTML=cards.map(([label,key])=>{
       const known=amounts.every(a=>Number.isFinite(a[key]));
-      return `<div><h3>${label}</h3><strong>${known?money(amounts.reduce((sum,a)=>sum+a[key],0)):'Not recorded'}</strong></div>`;
+      return `<button type="button" data-metric="${key}" aria-pressed="${selectedMetric===key}"><span class="pm-kpi-title">${label}</span><strong>${known?money(amounts.reduce((sum,a)=>sum+a[key],0)):'Not recorded'}</strong></button>`;
     }).join('');
-    panel.querySelector('.pm-count').textContent=`${rows.length} of ${jobs.length} clients · ${snapshot?(examples[0]?.sample?'Fictional sample clients':'Monday board snapshot'):'CRM records'}`;
-    panel.querySelector('tbody').innerHTML=rows.map(row=>{
+    const label=cards.find(([,key])=>key===selectedMetric)?.[0];
+    const visible=rows.filter((row,i)=>!selectedMetric||amounts[i][selectedMetric]!==0);
+    panel.querySelector('.pm-count').textContent=`${label?label+' · ':''}${visible.length} of ${jobs.length} clients · ${snapshot?(examples[0]?.sample?'Fictional sample clients':'Monday board snapshot'):'CRM records'}`;
+    panel.querySelector('tbody').innerHTML=visible.map(row=>{
       const {r,status,mode}=row,{total,paid,balance}=clientAmounts(row);
       const date=value=>formatCrmDate(value,'—');
       const latest=[r.updatedAt,...(r.history||[]).map(event=>event.at),r.createdAt].filter(Boolean).sort().at(-1);
@@ -158,8 +162,15 @@ function register(panel,tab,{records,examples=[],readOnly=false}){
       return `<tr><td><div class="pm-name-cell"><a href="${recordUrl(tab,r.id)}">${esc(r.name)}</a>${contacts(r)}</div><small>Client ID · ${esc(r.clientId||'Not recorded')}</small></td>${cells.map(value=>`<td><div class="pm-value-box">${value}</div></td>`).join('')}</tr>`;
     }).join('')||`<tr><td colspan="${headings.length}">No matching clients.</td></tr>`;
   }
-  form.onsubmit=e=>{e.preventDefault();render();};
-  form.onreset=()=>setTimeout(render,0);
+  panel.querySelector('.pm-ledger-kpis').onclick=e=>{
+    const card=e.target.closest('button[data-metric]');
+    if(!card)return;
+    selectedMetric=selectedMetric===card.dataset.metric?null:card.dataset.metric;
+    render();
+    panel.querySelector('[data-metric="'+card.dataset.metric+'"]').focus({preventScroll:true});
+  };
+  form.onsubmit=e=>{e.preventDefault();applied=new FormData(form);render();};
+  form.onreset=()=>setTimeout(()=>{selectedMetric=null;applied=new FormData(form);render();},0);
   for(const b of panel.querySelectorAll('[data-source]'))b.onclick=()=>{registerSource=b.dataset.source;register(panel,tab,{records,examples,readOnly});};
   bindAddress(panel);
   render();

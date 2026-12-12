@@ -28,7 +28,7 @@ export async function mountInstallStep(panel,step){
     if(pick){
       const planner=()=>renderTeamPlanner(panel,root,data.records,plans,()=>{
         renderDaily(panel,root,dailyRows(data.records,plans,sydneyToday()),planner);
-      },false,data.rosterExceptions);
+      },false,data.rosterExceptions,null,data.dayReasons);
       planner();
     }
     else {bindRegisterScroll(root);panel._adminResize=root._adminResize;}

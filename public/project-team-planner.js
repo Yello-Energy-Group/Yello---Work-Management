@@ -19,7 +19,7 @@ const storageKey='front-jobs-pick:team-drafts:v1';
 function select(label,values,current){
   return '<select aria-label="'+label+'" data-choice="'+label+'"><option value="">Choose</option>'+values.map(v=>'<option'+(v===current?' selected':'')+'>'+v+'</option>').join('')+'</select>';
 }
-export function renderTeamPlanner(panel,root,records,visits,onQueue,working=false,exceptions={},replan){
+export function renderTeamPlanner(panel,root,records,visits,onQueue,working=false,exceptions={},replan,dayReasons={}){
   let month=sydneyToday().slice(0,7);
   let filter='';
   let drafts={};
@@ -90,22 +90,54 @@ export function renderTeamPlanner(panel,root,records,visits,onQueue,working=fals
     try{localStorage.setItem(storageKey,JSON.stringify(drafts));}
     catch{root.querySelector('[role=status]').textContent='Browser storage unavailable. Requests are held in this session.';}
   }
+  function emptyRow(date){
+    const off=rosterColumns.every(worker=>!rosterOpen(worker,date,exceptions));
+    const entry=dayReasons[date];
+    const explanation=entry?.reason||(off?'All crews are off roster.':'Reason required · Crew available with no allocated work.');
+    const edit=working&&!off?'<button type="button" data-explain="'+date+'">'+(entry?'Edit reason':'Add reason')+'</button>':'';
+    return '<tr class="ps-open-day"><td>Unallocated</td><td></td>'+dayCell(date)+'<td>'+esc(formatCrmDate(date))+'</td><td colspan="4" class="ps-day-reason">'+esc(explanation)+' '+edit+'</td>'+resourceCells(date)+'<td></td></tr>';
+  }
+  function editReason(date){
+    const dialog=document.createElement('dialog');
+    dialog.className='grid-dialog';
+    dialog.setAttribute('aria-label','Unallocated day');
+    dialog.innerHTML='<h3>'+esc(formatCrmDate(date))+' · Unallocated</h3><form><label>Why is this day unallocated?<textarea required maxlength="500" name="reason">'+esc(dayReasons[date]?.reason)+'</textarea></label><p role="status"></p><button type="button">Cancel</button> <button type="submit">Save reason</button></form>';
+    root.append(dialog);
+    dialog.onclose=()=>dialog.remove();
+    dialog.querySelector('[type=button]').onclick=()=>dialog.close();
+    dialog.querySelector('form').onsubmit=async event=>{
+      event.preventDefault();event.stopPropagation();
+      const form=event.currentTarget,reason=form.elements.reason.value.trim();
+      if(!reason){form.querySelector('[role=status]').textContent='Enter a reason.';return;}
+      const submit=form.querySelector('[type=submit]');submit.disabled=true;
+      try{
+        const response=await fetch('/api/jobpack-day-reasons',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({date,reason,previous:dayReasons[date]?.at||''})});
+        const result=await response.json();
+        if(!response.ok)throw Error(result.error||'Could not save the reason.');
+        dayReasons[date]=result.entry;
+        const scroll=root.querySelector('.adm-scroll'),{scrollLeft,scrollTop}=scroll;
+        dialog.close();draw();root.querySelector('.adm-scroll').scrollTo(scrollLeft,scrollTop);
+      }catch(error){submit.disabled=false;form.querySelector('[role=status]').textContent=error.message;}
+    };
+    dialog.showModal();
+  }
   function draw(){
     const body=[];
     for(let date=month+'-01';date.startsWith(month);date=dayPlus(date,1)){
       const entries=visits.filter(v=>v.date===date&&clients.has(v.job.id)&&(!filter||workloadType(v.work)===filter));
       if(entries.length)body.push(...entries.map(visitRow));
-      else if(!filter)body.push('<tr class="ps-open-day"><td></td><td></td>'+dayCell(date)+'<td>'+esc(formatCrmDate(date))+'</td>'+ '<td></td>'.repeat(4)+resourceCells(date)+'<td></td>'+'</tr>');
+      else if(!visits.some(v=>v.date===date&&clients.has(v.job.id)))body.push(emptyRow(date));
     }
     const totals=workloadTypes.map(type=>{
       const count=visits.filter(v=>v.date.startsWith(month)&&workloadType(v.work)===type).length;
       return '<button data-type="'+type+'" aria-pressed="'+(filter===type)+'"><span>'+type+'</span><strong>'+count+'</strong></button>';
     }).join('');
-    root.innerHTML='<h2>'+(working?'Job Schedule':'Front Jobs Pick')+'</h2><section class="adm-kpis" aria-label="Monthly workload">'+totals+'</section><div class="ps-tools"><label>Month<input type="month" value="'+esc(month)+'"></label><label>Type of work<select data-filter><option value="">All work</option>'+workloadTypes.map(t=>'<option'+(t===filter?' selected':'')+'>'+t+'</option>').join('')+'</select></label><button type="button" data-queue>'+(working?'Schedule and calendar':'Job queue')+'</button></div><h3 class="ps-sheet-title" id="jobpack-heading">Jobpack · '+(working?'Job Schedule':'Front Registry')+'</h3><div class="adm-top"><div></div></div><div class="adm-scroll ps-register ps-month-sheet" tabindex="0"><table aria-labelledby="jobpack-heading">'+tableHead+'<tbody>'+(body.join('')||'<tr><td colspan="14">No matching work this month.</td></tr>')+'</tbody></table></div><p role="status">'+(working?'Pull Team requests are drafts saved in this browser.':'System allocations')+'</p>';
+    root.innerHTML='<h2>'+(working?'Job Schedule':'Front Jobpack')+'</h2><section class="adm-kpis" aria-label="Monthly workload">'+totals+'</section><div class="ps-tools"><label>Month<input type="month" value="'+esc(month)+'"></label><label>Type of work<select data-filter><option value="">All work</option>'+workloadTypes.map(t=>'<option'+(t===filter?' selected':'')+'>'+t+'</option>').join('')+'</select></label><button type="button" data-queue>'+(working?'Schedule and calendar':'Job queue')+'</button></div><h3 class="ps-sheet-title" id="jobpack-heading">'+(working?'Project Jobpack':'Front Jobpack')+'</h3><div class="adm-top"><div></div></div><div class="adm-scroll ps-register ps-month-sheet" tabindex="0"><table aria-labelledby="jobpack-heading">'+tableHead+'<tbody>'+(body.join('')||'<tr><td colspan="14">No matching work this month.</td></tr>')+'</tbody></table></div><p role="status">'+(working?'Pull Team requests are drafts saved in this browser.':'System allocations')+'</p>';
     root.querySelector('[type=month]').onchange=e=>{if(e.target.value){month=e.target.value;draw();}};
     root.querySelectorAll('[data-type]').forEach(b=>b.onclick=()=>{filter=filter===b.dataset.type?'':b.dataset.type;draw();});
     root.querySelector('[data-filter]').onchange=e=>{filter=e.target.value;draw();};
     root.querySelector('[data-queue]').onclick=onQueue;
+    root.querySelectorAll('[data-explain]').forEach(button=>button.onclick=()=>editReason(button.dataset.explain));
     root.querySelectorAll('[data-open-day]').forEach(button=>button.onclick=()=>openDay(button));
     root.querySelectorAll('[data-client]').forEach(b=>b.onclick=()=>openClientCard(root,clients.get(b.dataset.client)));
     function requestsFor(key){

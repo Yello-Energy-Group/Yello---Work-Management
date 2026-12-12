@@ -5,7 +5,7 @@ assert.deepEqual(sections.map(section => section.title), ['Sales Management', 'G
 assert.deepEqual(workflowGroups.map(group=>group.children), [['order-management','grid-management','stc-management','meter-management'],['job-crossover-check','job-management/completed','managers-review'],['install-management','rectification-workmode'],['inventory-management','payment-management']]);
 assert.deepEqual(sections.filter(section => section.tabs).map(section => [section.title, section.tabs.map(tab => tab.title)]), [
   ['Grid Management', ['Apply Grid Application', 'Apply Net Meter']],
-  ['Install Management', ['Front Jobs Pick', 'Job Schedule', 'Job Booking', 'Allocate Team', 'Partial Install / Install', 'Handover Install']],
+  ['Install Management', ['Front Jobpack', 'Job Schedule', 'Job Booking', 'Allocate Team', 'Partial Install / Install', 'Handover Install']],
   ['Payment Management', ['New Clients', 'Client Ready', 'Outstanding Payment', 'Completed Clients', 'Previous Years']]
 ]);
 assert.equal(new Set(sections.map(section => section.id)).size, sections.length);

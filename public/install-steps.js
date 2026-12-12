@@ -1,5 +1,5 @@
 export const installSteps=[
-  ['front-jobs-pick','Front Jobs Pick'],
+  ['front-jobs-pick','Front Jobpack'],
   ['job-scheduling','Job Schedule'],
   ['job-booking','Job Booking'],
   ['allocate-team','Allocate Team'],

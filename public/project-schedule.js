@@ -1,7 +1,7 @@
 import {renderTeamPlanner} from './project-team-planner.js';
 import {clientCardFields,cardMarkup} from './project-client-card.js';
 import {focusedInstallId} from './install-steps.js';
-import {makePlan,dayPlus,monday,sydneyToday,confirmable,releasedJob} from './project-plan.js';
+import {makePlan,rosterColumns,rosterOpen,dayPlus,monday,sydneyToday,confirmable,releasedJob} from './project-plan.js';
 import {workflowNames} from './workflow-sample-names.js';
 import {bindRegisterScroll} from './admin-board.js';
 import {formatCrmDate} from './crm-standards.js';
@@ -24,11 +24,11 @@ export async function mountProjectSchedule(panel){
   root.textContent='Loading job schedule…';
   const today=sydneyToday(),first=monday(today);
   let view=location.hash.endsWith('/calendar')?'Calendar':'Register',week=first,query='',resource='All teams',source='Released jobs',selected=null;
-  let records=[],sourceRecords=new Map(),exceptions={};
+  let records=[],sourceRecords=new Map(),exceptions={},dayReasons={};
   try{
     const response=await fetch('/api/job-management'),data=await response.json();
     if(!response.ok)throw Error(data.error||'Unable to load released jobs.');
-    exceptions=data.rosterExceptions||{};
+    exceptions=data.rosterExceptions||{};dayReasons=data.dayReasons||{};
     sourceRecords=new Map(data.records.map(r=>[r.id,r]));
     records=data.records.filter(r=>!r.projectCompletion).map(releasedJob);
     if(view==='Calendar'&&data.records.length&&data.records.every(r=>r.workflowSample||String(r.id).startsWith('sample-payment-')))source='10 sample clients';
@@ -75,7 +75,9 @@ export async function mountProjectSchedule(panel){
       for(let i=0;i<28;i++){
         if(i%7===0){const start=dayPlus(week,i);const window=start<first?'Past schedule':start<dayPlus(first,14)?'Client confirmation window':'Tentative allocations';html+='<h3 class="ps-week">'+short(start)+' – '+short(dayPlus(start,6))+' · '+window+'</h3>';}
         const date=dayPlus(week,i),rows=filtered.filter(v=>v.date===date);
-        html+='<section class="'+(date===today?'ps-today':'')+'"><header>'+short(date)+'</header>'+rows.map(v=>'<article class="'+(v.status==='Booked'?'booked':'')+'">'+open(v)+'<small>'+esc(v.work)+' · '+esc(v.status)+'</small><small>'+esc(v.people.join(', ')||'Crew pending')+'</small></article>').join('')+'</section>';
+        const empty=rows.length?'':visits.some(v=>v.date===date)?'No visits match these filters.':
+          (!demo&&dayReasons[date]?.reason)||(rosterColumns.every(p=>!rosterOpen(p,date,demo?{}:exceptions))?'All crews are off roster.':'Reason required · No work allocated.');
+        html+='<section class="'+(date===today?'ps-today':'')+'"><header>'+short(date)+'</header>'+esc(empty)+rows.map(v=>'<article class="'+(v.status==='Booked'?'booked':'')+'">'+open(v)+'<small>'+esc(v.work)+' · '+esc(v.status)+'</small><small>'+esc(v.people.join(', ')||'Crew pending')+'</small></article>').join('')+'</section>';
       }
       root.insertAdjacentHTML('beforeend',html+'</div></div>');
     }else{
@@ -128,6 +130,6 @@ export async function mountProjectSchedule(panel){
     draw();
   };
   if(!focusedInstallId()&&view==='Register'){
-    renderTeamPlanner(panel,root,[...sourceRecords.values()],makePlan(records,today,exceptions),draw,true,exceptions,updated=>makePlan(records,today,exceptions=updated));
+    renderTeamPlanner(panel,root,[...sourceRecords.values()],makePlan(records,today,exceptions),draw,true,exceptions,updated=>makePlan(records,today,exceptions=updated),dayReasons);
   }else draw();
 }

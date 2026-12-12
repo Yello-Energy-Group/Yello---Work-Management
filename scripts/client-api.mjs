@@ -37,6 +37,9 @@ const paymentExamples=role==='management'?await readPaymentExamples(paymentFile)
 }):[];
 let records;
 const rosterFile=path.join(directory,'roster-exceptions.json');
+const dayReasonsFile=path.join(directory,'jobpack-day-reasons.json');
+let dayReasons={};
+try{dayReasons=JSON.parse(await readFile(dayReasonsFile,'utf8'));}catch(error){if(error.code!=='ENOENT')throw error;}
 let rosterExceptions={};
 try{rosterExceptions=JSON.parse(await readFile(rosterFile,'utf8'));}catch(error){if(error.code!=='ENOENT')throw error;}
 let queue=Promise.resolve();
@@ -436,6 +439,24 @@ export async function handleClients(request,response,url,identity){
       });
       queue=job.catch(()=>{});json(response,200,{record:await job});return true;
     }
+    if(url.pathname==='/api/jobpack-day-reasons'){
+      if(context.role!=='management'){json(response,403,{error:'Management permission is required.'});return true;}
+      if(request.method!=='POST'){json(response,405,{error:'Use POST to record a reason.'});return true;}
+      if(!request.headers['content-type']?.startsWith('application/json')){json(response,415,{error:'JSON is required.'});return true;}
+      const {date,reason,previous}=await readBody(request);
+      if(typeof date!=='string'||!/^\d{4}-\d{2}-\d{2}$/.test(date)||new Date(date).toJSON()?.slice(0,10)!==date||
+        typeof reason!=='string'||!reason.trim()||reason.trim().length>500)throw Error('Enter a valid date and a reason of up to 500 characters.');
+      const task=queue.then(async()=>{
+        if((dayReasons[date]?.at||'')!==previous)throw Error('This reason has changed. Refresh the register before editing.');
+        const entry={reason:reason.trim(),by:context.actor||context.userId||context.role,at:new Date().toISOString()};
+        const next={...dayReasons,[date]:entry};
+        await writeFile(dayReasonsFile+'.tmp',JSON.stringify(next),{mode:0o600});
+        await rename(dayReasonsFile+'.tmp',dayReasonsFile);
+        dayReasons=next;
+        return entry;
+      });
+      queue=task.catch(()=>{});json(response,200,{entry:await task});return true;
+    }
     if(url.pathname==='/api/roster-exceptions'){
       if(context.role!=='management'){json(response,403,{error:'Management permission is required.'});return true;}
       if(request.method!=='POST'){json(response,405,{error:'Use POST to approve a day.'});return true;}
@@ -458,7 +479,7 @@ export async function handleClients(request,response,url,identity){
     if(url.pathname==='/api/job-management'){
       if(context.role!=='management'){json(response,403,{error:'Management permission is required.'});return true;}
       if(request.method!=='GET'){json(response,405,{error:'Read-only job inbox.'});return true;}
-      json(response,200,{rosterExceptions,records:records.filter(submitted).map(r=>project(r,context))});return true;
+      json(response,200,{rosterExceptions,dayReasons,records:records.filter(submitted).map(r=>project(r,context))});return true;
     }
     const match=url.pathname.match(/^\/api\/(clients|rep-clients)(?:\/([^/]+))?(?:\/documents(?:\/([^/]+))?)?$/);
     if(!match){json(response,404,{error:'Not found.'});return true;}

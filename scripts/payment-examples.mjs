@@ -1,3 +1,4 @@
+import {workflowNames} from '../public/workflow-sample-names.js';
 import {readFile} from 'node:fs/promises';
 
 const board='https://yelloenergy.monday.com/boards/18272932592';
@@ -34,7 +35,7 @@ export async function readPaymentExamples(path){
 }
 export function samplePaymentClients(now=new Date()){
   const date=new Intl.DateTimeFormat('en-CA',{timeZone:'Australia/Sydney',year:'numeric',month:'2-digit',day:'2-digit'}).format(now);
-  const names=['Maya Hart','Leo Finch','Amelia Reed','Noah Ellis','Isla Lane','Oscar Vale','Grace Moss','Ethan Dean','Ruby Cole','Oliver West'];
+  const names=workflowNames;
   const methods=['Bank','Cash','Finance - Plenti','Finance - Brighte','Finance - Energy Eaze','Cash + Bank'];
   return names.map((name,index)=>{
     const number=index+1, base=420000+index*35000, extra=index%3*15000, stc=95000+index*5000;

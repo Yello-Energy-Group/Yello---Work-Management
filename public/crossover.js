@@ -1,3 +1,4 @@
+import {sydneyToday,monday,dayPlus} from './project-plan.js';
 import {mountOrderReview} from './order-review.js';
 import {mountRepReview} from './review-corrections.js';
 import {formatCrmDate} from './crm-standards.js';
@@ -87,7 +88,7 @@ export async function mountJobInbox(panel,allowBooking){
         ${r.projectCompletion?'<p>Project Complete</p>':allowBooking&&!canBook?'<a href="#install-management/job-scheduling">Schedule this job first →</a>':
         `<form data-install-job="${id}" data-revision="${r.revision}">
           ${allowBooking?schedule?`<p>${esc(schedule.crew)} · Proposed ${date(schedule.date)}</p>`:'':`<label>Installer or crew<input name="crew" value="${esc(schedule?.crew||'')}" required maxlength="200"></label>`}
-          <label>${label}<input type="date" name="date" value="${esc(value||'')}" required></label>
+          <label>${label}<input type="date" name="date" ${allowBooking?'min="'+sydneyToday()+'" max="'+dayPlus(monday(sydneyToday()),13)+'"':''} value="${esc(value||'')}" required></label>
           <button class="sales-button" type="submit">${allowBooking?(r.installBooking?'Update booking':'Confirm booking'):'Save schedule'}</button><p role="status"></p>
         </form>`}</article>`;
     }).join('')||'<p>No jobs submitted yet.</p>'}`;

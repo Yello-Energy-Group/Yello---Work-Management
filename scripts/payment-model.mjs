@@ -1,3 +1,4 @@
+import {confirmable,sydneyToday} from '../public/project-plan.js';
 import {collectionPlan} from './payment-collections.mjs';
 import {randomUUID} from 'node:crypto';
 import {submitted} from '../public/crossover-policy.js';
@@ -33,6 +34,7 @@ export function bookInstall(record,body,context,event){
   if(!submitted(record)||record.projectCompletion)throw Error('Only a released, incomplete job can be booked.');
   if(record.revision!==body.revision)throw Error('The record changed. Refresh before saving.');
   const date=dateOnly(body.date,'installation date');
+  if(!confirmable(date,sydneyToday()))throw Error('Confirm bookings only for today or the remaining dates in the first two scheduling weeks.');
   const at=new Date().toISOString();
   const next=structuredClone(record);
   next.installBooking={date,at,by:context.actor};

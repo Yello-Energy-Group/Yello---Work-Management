@@ -1,3 +1,4 @@
+import {makePlan,releasedJob,sydneyToday} from '../public/project-plan.js';
 import {collectionPlan,collectionEmail,emailConfigured,submitCollectionEmail} from './payment-collections.mjs';
 import {advanceGrid,gridDocumentLabels,sourceDocumentLabel} from '../public/grid-completion.js';
 import {gridStage} from '../public/grid-stages.js';
@@ -73,6 +74,18 @@ let reopened=false;
 for(const record of records){if(record.contracts.length&&!record.reviewRequired){record.reviewRequired=true;reopened=true;}const revision=record.revision;reconcileRelease(record,context,event);if(ensurePayment(record)||revision!==record.revision)reopened=true;}
 if(reopened)await persist(records);
 const reminderContext={role:'management',actor:'System 24-Hour Reminder'};
+function checkCrewAvailability(records,id,date,crew){
+  const assigned=new Set(String(crew||'').toLowerCase().split(/[,;+]/).map(s=>s.trim()).filter(Boolean));
+  for(const other of records){
+    if(other.id===id||!submitted(other)||other.projectCompletion)continue;
+    for(const visit of releasedJob(other).saved){
+      if(visit.date===date&&visit.people.some(p=>assigned.has(p.toLowerCase()))){
+        throw Error('A crew member already has a visit on that date. Review the calendar before saving.');
+      }
+    }
+  }
+}
+
 export async function runCrossoverTimers(now=Date.now()){
   if(context.role!=='management')return;
   const task=queue.then(async()=>{
@@ -374,6 +387,7 @@ export async function handleClients(request,response,url,identity){
         const record=records.find(r=>r.id===id&&accessible(r));
         if(!record)throw Error('Job not found.');
         const next=updateJobWorkspace(record,body,jobContext,event);
+        if(body.action==='schedule')checkCrewAvailability(records,id,body.date,body.crew);
         await persist(records.map(r=>r.id===id?next:r));
         return detail(next);
       });
@@ -390,6 +404,7 @@ export async function handleClients(request,response,url,identity){
         if(!current)throw Error('Job not found.');
         if((!current.installBooking||current.jobSchedule)&&!currentSchedule(current))throw Error('Save a current schedule before confirming the client booking.');
         const next=bookInstall(current,body,context,event);
+        checkCrewAvailability(records,id,body.date,currentSchedule(current)?.crew);
         queueBookingDrafts(next);
         await persist(records.map(r=>r.id===id?next:r));
         return project(next,context);

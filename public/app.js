@@ -1,3 +1,4 @@
+import {mountProjectSchedule} from './project-schedule.js';
 import {mountCrossover as mountJobCrossover,mountJobInbox} from './crossover.js';
 import { mountGrid } from './grid.js';
 import { mountManagement } from './management.js';
@@ -184,7 +185,8 @@ function render() {
   if(section===rectificationWorkspace)panel.innerHTML=`<div class="job-register"><a href="https://yelloenergy.monday.com/boards/9328981859" target="_blank" rel="noopener noreferrer">${icon('completion')}<strong>Open Issue Rectification in Monday.com</strong><span>View and manage existing post-sale complaints and rectification jobs.</span></a></div>`;
   if(section.id==='install-management'){
     if(tab.id==='installation') mountFullCompletion(panel);
-    else mountJobInbox(panel,tab.id==='job-booking');
+    else if(tab.id==='job-scheduling') mountProjectSchedule(panel);
+    else mountJobInbox(panel,true);
   }
   if(section===jobWorkspace){
     document.querySelector('main').classList.add('grid-page');

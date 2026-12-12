@@ -350,3 +350,6 @@ Reviewed `AGENTS.md` (Product and UX rules), `app/app/formatting-standard/page.t
 - Admit a project only after Accounts records full payment in Invoicing. Use the settlement date. Awaiting Payment has no clients on this board.
 - New DC meter work is Required. Existing PV defaults to Not Required. An Admin-requested analogue upgrade or single-to-three-phase change is Special Required.
 - Only an explicit Admin completion approval moves a paid project into Completed Meters. Keep the operational meter status and record the approval actor and time. Submission still requires the actual install date.
+
+## Projects · Job Scheduling and Calendar
+Use one visit list for the front register and four-week calendar. Start weeks on Monday, show dates across month/year boundaries and include every open released client in the register. Reserve people on tentative allocations. The coordinator confirms agreed bookings in the first two weeks. Weeks three and four remain tentative. Track Scott’s 12 additional battery-only days separately from the two installation teams’ approximate 40 combined PV + battery jobs per month. Count each project value once on the installation visit. Calendar layout for review: seven day columns, four week rows, named crew filters, booked and aligned visit labels. Keep sample scenarios separate from released jobs.

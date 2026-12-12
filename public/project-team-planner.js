@@ -36,7 +36,7 @@ export function renderTeamPlanner(panel,root,records,visits,onQueue,working=fals
     const crewSize=v.people.filter(person=>technicians.has(person)).length;
     const load=(working&&draft['Load Type'])||(crewSize===3?'3':crewSize>3&&crewSize<=6?'3+'+(crewSize-3):'');
     const requests=working?(draft.requests|| (groupNames.includes(draft['Pull Team'])?[{team:draft['Pull Team'],work:''}]:[])):[];
-    const client='<button class="ps-name" data-pick="'+esc(r.id)+'" title="Open Job Schedule">'+esc(name)+'</button>';
+    const client=esc(name);
     const dateCell='<td>'+esc(formatCrmDate(v.date))+'</td>';
     const type=workloadType(v.work);
     const plannedDays=new Set(visits.filter(other=>other.job.id===v.job.id&&workloadType(other.work)===type).map(other=>other.date)).size;
@@ -66,15 +66,12 @@ export function renderTeamPlanner(panel,root,records,visits,onQueue,working=fals
       const count=visits.filter(v=>v.date.startsWith(month)&&workloadType(v.work)===type).length;
       return '<button data-type="'+type+'" aria-pressed="'+(filter===type)+'"><span>'+type+'</span><strong>'+count+'</strong></button>';
     }).join('');
-    root.innerHTML='<h2>'+(working?'Job Schedule':'Front Jobs Pick')+'</h2><section class="adm-kpis" aria-label="Monthly workload">'+totals+'</section><div class="ps-tools"><label>Month<input type="month" value="'+esc(month)+'"></label><label>Type of work<select data-filter><option value="">All work</option>'+workloadTypes.map(t=>'<option'+(t===filter?' selected':'')+'>'+t+'</option>').join('')+'</select></label><button type="button" data-queue>'+(working?'Schedule and calendar':'Job queue')+'</button></div><h3 class="ps-sheet-title" id="jobpack-heading">Jobpack · '+(working?'Job Schedule':'Front Registry')+'</h3><div class="adm-top"><div></div></div><div class="adm-scroll ps-register ps-month-sheet" tabindex="0"><table aria-labelledby="jobpack-heading">'+tableHead+'<tbody>'+(body.join('')||'<tr><td colspan="14">No matching work this month.</td></tr>')+'</tbody></table></div><p role="status">'+(working?'Pull Team requests are drafts saved in this browser.':'System allocations · Select a client to review in Job Schedule.')+'</p>';
+    root.innerHTML='<h2>'+(working?'Job Schedule':'Front Jobs Pick')+'</h2><section class="adm-kpis" aria-label="Monthly workload">'+totals+'</section><div class="ps-tools"><label>Month<input type="month" value="'+esc(month)+'"></label><label>Type of work<select data-filter><option value="">All work</option>'+workloadTypes.map(t=>'<option'+(t===filter?' selected':'')+'>'+t+'</option>').join('')+'</select></label><button type="button" data-queue>'+(working?'Schedule and calendar':'Job queue')+'</button></div><h3 class="ps-sheet-title" id="jobpack-heading">Jobpack · '+(working?'Job Schedule':'Front Registry')+'</h3><div class="adm-top"><div></div></div><div class="adm-scroll ps-register ps-month-sheet" tabindex="0"><table aria-labelledby="jobpack-heading">'+tableHead+'<tbody>'+(body.join('')||'<tr><td colspan="14">No matching work this month.</td></tr>')+'</tbody></table></div><p role="status">'+(working?'Pull Team requests are drafts saved in this browser.':'System allocations')+'</p>';
     root.querySelector('[type=month]').onchange=e=>{if(e.target.value){month=e.target.value;draw();}};
     root.querySelectorAll('[data-type]').forEach(b=>b.onclick=()=>{filter=filter===b.dataset.type?'':b.dataset.type;draw();});
     root.querySelector('[data-filter]').onchange=e=>{filter=e.target.value;draw();};
     root.querySelector('[data-queue]').onclick=onQueue;
     root.querySelectorAll('[data-client]').forEach(b=>b.onclick=()=>openClientCard(root,clients.get(b.dataset.client)));
-    root.querySelectorAll('[data-pick]').forEach(button=>button.onclick=()=>{
-      location.hash='install-management/job-scheduling/client/'+encodeURIComponent(button.dataset.pick);
-    });
     function requestsFor(key){
       const draft=drafts[key]??={};
       return draft.requests??=draft['Pull Team']?[{team:draft['Pull Team'],work:''}]:[];

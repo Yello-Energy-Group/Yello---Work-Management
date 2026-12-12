@@ -24,10 +24,11 @@ export async function mountProjectSchedule(panel){
   root.textContent='Loading job schedule…';
   const today=sydneyToday(),first=monday(today);
   let view=location.hash.endsWith('/calendar')?'Calendar':'Register',week=first,query='',resource='All teams',source='Released jobs',selected=null;
-  let records=[],sourceRecords=new Map();
+  let records=[],sourceRecords=new Map(),exceptions={};
   try{
     const response=await fetch('/api/job-management'),data=await response.json();
     if(!response.ok)throw Error(data.error||'Unable to load released jobs.');
+    exceptions=data.rosterExceptions||{};
     sourceRecords=new Map(data.records.map(r=>[r.id,r]));
     records=data.records.filter(r=>!r.projectCompletion).map(releasedJob);
     if(view==='Calendar'&&data.records.length&&data.records.every(r=>r.workflowSample||String(r.id).startsWith('sample-payment-')))source='10 sample clients';
@@ -48,7 +49,7 @@ export async function mountProjectSchedule(panel){
   function draw(){
     panel._adminResize?.disconnect();
     const demo=source==='10 sample clients';
-    const visits=makePlan(demo?sample:records,today);
+    const visits=makePlan(demo?sample:records,today,demo?{}:exceptions);
     const visitKey=v=>v.job.id+'/'+v.work;
     if(demo)for(const v of visits)if(changes[visitKey(v)])v.status='Booked';
     const matches=v=>(!focusedInstallId()||v.job.id===focusedInstallId())&&(resource==='All teams'||(resource==='Team A'?v.people.includes('Anil'):resource==='Team B'?v.people.includes('Venus'):v.people.includes(resource)))&&
@@ -127,6 +128,6 @@ export async function mountProjectSchedule(panel){
     draw();
   };
   if(!focusedInstallId()&&view==='Register'){
-    renderTeamPlanner(panel,root,[...sourceRecords.values()],makePlan(records,today),draw,true);
+    renderTeamPlanner(panel,root,[...sourceRecords.values()],makePlan(records,today,exceptions),draw,true,exceptions,updated=>makePlan(records,today,exceptions=updated));
   }else draw();
 }

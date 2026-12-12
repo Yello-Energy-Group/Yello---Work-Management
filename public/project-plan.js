@@ -16,7 +16,21 @@ export function dayPlus(date,n){
 const weekday=date=>new Date(date+'T12:00:00Z').getUTCDay();
 export const monday=date=>dayPlus(date,-((weekday(date)+6)%7));
 export const confirmable=(date,today)=>date>=today && date<dayPlus(monday(today),14);
-export function makePlan(jobs,today){
+export const rosterColumns=['Matt','Shane','Scott','Team A','Team B'];
+export function rosterFor(person){
+  const name=String(person).trim().toLowerCase();
+  if(name==='matthew')return 'Matt';
+  for(const resource of rosterColumns)if(resource.toLowerCase()===name)return resource;
+  for(const [team,members] of Object.entries(teams))if(members.some(p=>p.toLowerCase()===name))return 'Team '+team;
+  if(name==='pritom')return 'Pritom';
+  return null;
+}
+export function rosterOpen(person,date,exceptions={}){
+  const resource=rosterFor(person);
+  if(!resource)return true;
+  return (electricDays[resource]||[1,2,3,4,5]).includes(weekday(date))||!!exceptions[date]?.[resource];
+}
+export function makePlan(jobs,today,exceptions={}){
   const visits=[],busy=new Map(),scottDays=new Map();
   function add(job,visit){
     const people=visit.people||[];
@@ -45,17 +59,17 @@ export function makePlan(jobs,today){
       if(earliest<today&&!job.sample)earliest=today;
       for(let date=earliest;;date=dayPlus(date,1)){
         const dates=[date];
-        if([0,6].includes(weekday(date)))continue;
+
         while(dates.length<duration){
           const next=dayPlus(dates.at(-1),1);
-          dates.push(weekday(next)===6?dayPlus(next,2):next);
+          dates.push(weekday(next)===6?dayPlus(next,2):weekday(next)===0?dayPlus(next,1):next);
         }
-        const free=(p,d)=>!busy.get(d)?.has(p);
+        const free=(p,d)=>rosterOpen(p,d,exceptions)&&!busy.get(d)?.has(p);
         if(['Rectification Team','Rectification Electrician','Warehouse'].includes(work)){
           let people=[];
           if(work==='Warehouse')people=['Noor','Pritom'].filter(p=>free(p,date));
           else if(work==='Rectification Team')people=['Anil','Venus','Kush'].filter(p=>free(p,date)).slice(0,1);
-          else people=['Matt','Shane'].filter(p=>electricDays[p].includes(weekday(date))&&free(p,date)).slice(0,1);
+          else people=['Matt','Shane'].filter(p=>free(p,date)).slice(0,1);
           if(!people.length)continue;
           add(job,{date,people,work,status:'Aligned'});
           earliest=dayPlus(date,1);break;
@@ -69,7 +83,7 @@ export function makePlan(jobs,today){
         const finish=dates.at(-1);
         const electricalDates=job.extendedElectrical?dates:[finish];
         const electrician=(battery?['Matt','Shane','Scott']:['Matt','Shane']).find(p=>
-          electricalDates.every(d=>electricDays[p].includes(weekday(d))&&free(p,d))&&
+          electricalDates.every(d=>free(p,d))&&
           (p!=='Scott'||(scottDays.get(finish.slice(0,7))?.size||0)<12));
         const crew=battery?[]:crews.find(group=>dates.every(d=>group.every(p=>free(p,d))));
         if(!electrician||!crew)continue;

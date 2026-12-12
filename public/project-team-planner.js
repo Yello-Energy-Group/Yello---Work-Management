@@ -1,6 +1,6 @@
 import {bindRegisterScroll} from './admin-board.js';
 import {clientCardFields,openClientCard} from './project-client-card.js';
-import {sydneyToday,dayPlus,teams,workloadTypes,workloadType} from './project-plan.js';
+import {sydneyToday,dayPlus,teams,rosterOpen,rosterColumns,workloadTypes,workloadType} from './project-plan.js';
 
 import {formatCrmDate} from './crm-standards.js';
 
@@ -19,7 +19,7 @@ const storageKey='front-jobs-pick:team-drafts:v1';
 function select(label,values,current){
   return '<select aria-label="'+label+'" data-choice="'+label+'"><option value="">Choose</option>'+values.map(v=>'<option'+(v===current?' selected':'')+'>'+v+'</option>').join('')+'</select>';
 }
-export function renderTeamPlanner(panel,root,records,visits,onQueue,working=false){
+export function renderTeamPlanner(panel,root,records,visits,onQueue,working=false,exceptions={},replan){
   let month=sydneyToday().slice(0,7);
   let filter='';
   let drafts={};
@@ -42,14 +42,49 @@ export function renderTeamPlanner(panel,root,records,visits,onQueue,working=fals
     const plannedDays=new Set(visits.filter(other=>other.job.id===v.job.id&&workloadType(other.work)===type).map(other=>other.date)).size;
     const days=r.fields['Days Allowed']||plannedDays;
     const details='<button type="button" data-client="'+esc(r.id)+'" title="'+esc(info)+'">Details</button>';
-    const pull=working?select('Pull Team',groupNames,''):'<select aria-label="Pull Team in Job Schedule" disabled><option>—</option></select>';
+    const pull=working?select('Pull Team',groupNames.filter(team=>rosterOpen(team,v.date,exceptions)),''):'<select aria-label="Pull Team in Job Schedule" disabled><option>—</option></select>';
     const main='<tr data-key="'+esc(key)+'"><td>'+esc(type)+'</td><td>'+esc(v.job.workType||'—')+'</td>'+dayCell(v.date)+dateCell+
-      '<td>'+esc(load)+'</td><td>'+esc(days)+'</td><td>'+client+'</td><td>'+details+'</td>'+assigned.map(tickCell).join('')+'<td>'+pull+'</td></tr>';
+      '<td>'+esc(load)+'</td><td>'+esc(days)+'</td><td>'+client+'</td><td>'+details+'</td>'+resourceCells(v.date,assigned)+'<td>'+pull+'</td></tr>';
     return main+requests.map((request,i)=>'<tr class="ps-team-request" data-key="'+esc(key)+'"><td><input data-work="'+i+'" aria-label="Requested type of work" placeholder="Type of work" maxlength="120" value="'+esc(request.work)+'"></td><td>Team request</td>'+
-      dayCell(v.date)+dateCell+'<td></td><td>1</td><td>'+esc(name)+'</td><td>'+details+'</td>'+'<td></td>'.repeat(3)+groupNames.map(t=>tickCell(t===request.team?t:'')).join('')+'<td>'+esc(request.team)+'</td></tr>').join('');
+      dayCell(v.date)+dateCell+'<td></td><td>1</td><td>'+esc(name)+'</td><td>'+details+'</td>'+resourceCells(v.date,['','','',...groupNames.map(t=>t===request.team?t:'')])+'<td>'+esc(request.team)+'</td></tr>').join('');
   }
-  function tickCell(label){
-    return '<td>'+(label?'<span class="ps-assigned" role="img" aria-label="'+esc(label)+' assigned" title="'+esc(label)+'">&#10003;</span>':'')+'</td>';
+  function resourceCells(date,assignments=[]){
+    return rosterColumns.map((resource,index)=>{
+      const name=assignments[index];
+      const tick=name?'<span class="ps-assigned" role="img" aria-label="'+esc(name)+' assigned" title="'+esc(name)+'">&#10003;</span>':'';
+      const approval=exceptions[date]?.[resource];
+      if(approval)return '<td class="ps-approved-day" title="'+esc(approval.by+' · '+approval.reason)+'">'+tick+'Approved day</td>';
+      if(rosterOpen(resource,date))return '<td>'+tick+'</td>';
+      const open=working?'<button type="button" data-open-day="'+date+'" data-worker="'+resource+'" aria-label="Open '+resource+' on '+date+'">Open day</button>':'';
+      return '<td class="ps-blocked-day">'+tick+'Blocked'+open+'</td>';
+    }).join('');
+  }
+  function openDay(button){
+    const resource=button.dataset.worker,date=button.dataset.openDay;
+    const dialog=document.createElement('dialog');
+    dialog.className='grid-dialog';
+    dialog.setAttribute('aria-label','Approve worker day');
+    dialog.innerHTML='<h3>Open '+esc(resource)+' · '+esc(formatCrmDate(date))+'</h3><form><label>Reason<textarea required maxlength="500" name="reason"></textarea></label><p role="status"></p><button type="button">Cancel</button> <button type="submit">Approve day</button></form>';
+    root.append(dialog);
+    dialog.onclose=()=>dialog.remove();
+    dialog.querySelector('[type=button]').onclick=()=>dialog.close();
+    dialog.querySelector('form').onsubmit=async event=>{
+      event.preventDefault();event.stopPropagation();
+      const form=event.currentTarget,reason=form.elements.reason.value.trim(),status=form.querySelector('[role=status]');
+      if(!reason){status.textContent='Enter a reason for opening this day.';return;}
+      const submit=form.querySelector('[type=submit]');
+      submit.disabled=true;
+      try{
+        const response=await fetch('/api/roster-exceptions',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({date,resource,reason})});
+        const result=await response.json();
+        if(!response.ok)throw Error(result.error||'Could not open the day.');
+        exceptions=result.rosterExceptions;
+        visits=replan(exceptions);
+        const scroll=root.querySelector('.adm-scroll'),{scrollLeft,scrollTop}=scroll;
+        dialog.close();draw();root.querySelector('.adm-scroll').scrollTo(scrollLeft,scrollTop);
+      }catch(error){status.textContent=error.message;submit.disabled=false;}
+    };
+    dialog.showModal();
   }
   function save(){
     try{localStorage.setItem(storageKey,JSON.stringify(drafts));}
@@ -60,7 +95,7 @@ export function renderTeamPlanner(panel,root,records,visits,onQueue,working=fals
     for(let date=month+'-01';date.startsWith(month);date=dayPlus(date,1)){
       const entries=visits.filter(v=>v.date===date&&clients.has(v.job.id)&&(!filter||workloadType(v.work)===filter));
       if(entries.length)body.push(...entries.map(visitRow));
-      else if(!filter)body.push('<tr class="ps-open-day"><td></td><td></td>'+dayCell(date)+'<td>'+esc(formatCrmDate(date))+'</td>'+ '<td></td>'.repeat(10)+'</tr>');
+      else if(!filter)body.push('<tr class="ps-open-day"><td></td><td></td>'+dayCell(date)+'<td>'+esc(formatCrmDate(date))+'</td>'+ '<td></td>'.repeat(4)+resourceCells(date)+'<td></td>'+'</tr>');
     }
     const totals=workloadTypes.map(type=>{
       const count=visits.filter(v=>v.date.startsWith(month)&&workloadType(v.work)===type).length;
@@ -71,6 +106,7 @@ export function renderTeamPlanner(panel,root,records,visits,onQueue,working=fals
     root.querySelectorAll('[data-type]').forEach(b=>b.onclick=()=>{filter=filter===b.dataset.type?'':b.dataset.type;draw();});
     root.querySelector('[data-filter]').onchange=e=>{filter=e.target.value;draw();};
     root.querySelector('[data-queue]').onclick=onQueue;
+    root.querySelectorAll('[data-open-day]').forEach(button=>button.onclick=()=>openDay(button));
     root.querySelectorAll('[data-client]').forEach(b=>b.onclick=()=>openClientCard(root,clients.get(b.dataset.client)));
     function requestsFor(key){
       const draft=drafts[key]??={};

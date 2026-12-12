@@ -14,7 +14,7 @@ export async function mountInstallStep(panel,step){
     if(!res.ok)throw Error(data.error||'Could not load jobs.');
     if(!root.isConnected)return;
     const pick=step==='front-jobs-pick',team=step==='allocate-team';
-    const plans=makePlan(data.records.filter(r=>!r.projectCompletion).map(releasedJob),sydneyToday());
+    const plans=makePlan(data.records.filter(r=>!r.projectCompletion).map(releasedJob),sydneyToday(),data.rosterExceptions);
     const focused=focusedInstallId();
     const records=data.records.filter(r=>(!focused||r.id===focused)&&(installStep(r)===step||(step==='handover-install'&&installStep(r)==='handed-over')));
     const title=installSteps.find(([id])=>id===step)[1];
@@ -28,7 +28,7 @@ export async function mountInstallStep(panel,step){
     if(pick){
       const planner=()=>renderTeamPlanner(panel,root,data.records,plans,()=>{
         renderDaily(panel,root,dailyRows(data.records,plans,sydneyToday()),planner);
-      });
+      },false,data.rosterExceptions);
       planner();
     }
     else {bindRegisterScroll(root);panel._adminResize=root._adminResize;}

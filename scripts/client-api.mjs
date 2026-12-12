@@ -1,5 +1,5 @@
 import {installStep} from '../public/install-steps.js';
-import {makePlan,releasedJob,sydneyToday,dayPlus,electricDays} from '../public/project-plan.js';
+import {makePlan,releasedJob,sydneyToday,dayPlus,rosterColumns,rosterOpen} from '../public/project-plan.js';
 import {collectionPlan,collectionEmail,emailConfigured,submitCollectionEmail} from './payment-collections.mjs';
 import {advanceGrid,gridDocumentLabels,sourceDocumentLabel} from '../public/grid-completion.js';
 import {gridStage} from '../public/grid-stages.js';
@@ -36,6 +36,9 @@ const paymentExamples=role==='management'?await readPaymentExamples(paymentFile)
   throw error;
 }):[];
 let records;
+const rosterFile=path.join(directory,'roster-exceptions.json');
+let rosterExceptions={};
+try{rosterExceptions=JSON.parse(await readFile(rosterFile,'utf8'));}catch(error){if(error.code!=='ENOENT')throw error;}
 let queue=Promise.resolve();
 await mkdir(directory,{recursive:true});
 try{records=JSON.parse(await readFile(statePath,'utf8'));}catch{
@@ -77,6 +80,8 @@ if(reopened)await persist(records);
 const reminderContext={role:'management',actor:'System 24-Hour Reminder'};
 function checkCrewAvailability(records,id,date,crew){
   const assigned=new Set(String(crew||'').toLowerCase().split(/[,;+]/).map(s=>s.trim()).filter(Boolean));
+  for(const person of assigned)if(!rosterOpen(person,date,rosterExceptions))
+    throw Error('This worker is off roster. Open the day with a reason in Job Schedule first.');
   for(const other of records){
     if(other.id===id||!submitted(other)||other.projectCompletion)continue;
     for(const visit of releasedJob(other).saved){
@@ -393,15 +398,15 @@ export async function handleClients(request,response,url,identity){
         if(body.action==='schedule'){
           checkCrewAvailability(records,id,body.date,body.crew);
           const jobs=records.filter(r=>submitted(r)&&!r.projectCompletion).map(releasedJob);
-          const visits=makePlan(jobs,sydneyToday()).filter(v=>v.job.id===id);
+          const visits=makePlan(jobs,sydneyToday(),rosterExceptions).filter(v=>v.job.id===id);
           const finish=visits.find(v=>v.work==='Installation');
           const prep=visits.filter(v=>v.work!=='Installation');
           if(prep.length&&finish&&finish.date!==body.date){
             const shift=Math.round((Date.parse(body.date)-Date.parse(finish.date))/86400000);
             for(const v of prep){
               v.date=dayPlus(v.date,shift);
-              const day=new Date(v.date+'T12:00:00Z').getUTCDay();
-              if(day===0||day===6||v.people.some(p=>electricDays[p]&&!electricDays[p].includes(day)))
+
+              if(v.people.some(p=>!rosterOpen(p,v.date,rosterExceptions)))
                 throw Error('The revised date puts preparation outside crew availability. Choose another completion date.');
             }
           }
@@ -431,10 +436,29 @@ export async function handleClients(request,response,url,identity){
       });
       queue=job.catch(()=>{});json(response,200,{record:await job});return true;
     }
+    if(url.pathname==='/api/roster-exceptions'){
+      if(context.role!=='management'){json(response,403,{error:'Management permission is required.'});return true;}
+      if(request.method!=='POST'){json(response,405,{error:'Use POST to approve a day.'});return true;}
+      if(!request.headers['content-type']?.startsWith('application/json')){json(response,415,{error:'JSON is required.'});return true;}
+      const {resource,date,reason}=await readBody(request);
+      if(!rosterColumns.includes(resource)||typeof date!=='string'||!/^\d{4}-\d{2}-\d{2}$/.test(date)||new Date(date).toJSON()?.slice(0,10)!==date||
+        typeof reason!=='string'||!reason.trim()||reason.trim().length>500||rosterOpen(resource,date))
+        throw Error('Choose an off-roster worker day and give a reason (up to 500 characters).');
+      const task=queue.then(async()=>{
+        if(rosterExceptions[date]?.[resource])return rosterExceptions;
+        const entry={reason:reason.trim(),by:context.actor||context.userId||context.role,at:new Date().toISOString()};
+        const next={...rosterExceptions,[date]:{...rosterExceptions[date],[resource]:entry}};
+        await writeFile(rosterFile+'.tmp',JSON.stringify(next),{mode:0o600});
+        await rename(rosterFile+'.tmp',rosterFile);
+        rosterExceptions=next;
+        return next;
+      });
+      queue=task.catch(()=>{});json(response,200,{rosterExceptions:await task});return true;
+    }
     if(url.pathname==='/api/job-management'){
       if(context.role!=='management'){json(response,403,{error:'Management permission is required.'});return true;}
       if(request.method!=='GET'){json(response,405,{error:'Read-only job inbox.'});return true;}
-      json(response,200,{records:records.filter(submitted).map(r=>project(r,context))});return true;
+      json(response,200,{rosterExceptions,records:records.filter(submitted).map(r=>project(r,context))});return true;
     }
     const match=url.pathname.match(/^\/api\/(clients|rep-clients)(?:\/([^/]+))?(?:\/documents(?:\/([^/]+))?)?$/);
     if(!match){json(response,404,{error:'Not found.'});return true;}

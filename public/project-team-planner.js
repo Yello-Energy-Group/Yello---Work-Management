@@ -1,7 +1,7 @@
 import {bindRegisterScroll} from './admin-board.js';
 import {clientCardFields,openClientCard} from './project-client-card.js';
-import {sydneyToday,dayPlus,teams} from './project-plan.js';
-import {installStep} from './install-steps.js';
+import {sydneyToday,dayPlus,teams,workloadTypes,workloadType} from './project-plan.js';
+
 import {formatCrmDate} from './crm-standards.js';
 
 const columns=['Client Name','Client Details','Type of Work','Date for Month','Matt','Shane','Scott','Team A','Team B','Pull Team','Load Type'];
@@ -10,8 +10,9 @@ const storageKey='front-jobs-pick:team-drafts:v1';
 function select(label,values,current){
   return '<select aria-label="'+label+'" data-choice="'+label+'"><option value="">Choose</option>'+values.map(v=>'<option'+(v===current?' selected':'')+'>'+v+'</option>').join('')+'</select>';
 }
-export function renderTeamPlanner(panel,root,records,visits,onQueue){
+export function renderTeamPlanner(panel,root,records,visits,onQueue,working=false){
   let month=sydneyToday().slice(0,7);
+  let filter='';
   let drafts={};
   try{drafts=JSON.parse(localStorage.getItem(storageKey))||{};}catch{}
   const clients=new Map(records.map(r=>[r.id,r]));
@@ -24,11 +25,11 @@ export function renderTeamPlanner(panel,root,records,visits,onQueue){
     for(const members of Object.values(teams))assigned.push(v.people.filter(p=>members.includes(p)).join(', '));
     const technicians=new Set([...Object.values(teams).flat(),'Pritom']);
     const crewSize=v.people.filter(person=>technicians.has(person)).length;
-    const load=draft['Load Type']||(crewSize===3?'3':crewSize>3&&crewSize<=6?'3+'+(crewSize-3):'');
-    const requests=draft.requests|| (groupNames.includes(draft['Pull Team'])?[{team:draft['Pull Team'],work:''}]:[]);
+    const load=(working&&draft['Load Type'])||(crewSize===3?'3':crewSize>3&&crewSize<=6?'3+'+(crewSize-3):'');
+    const requests=working?(draft.requests|| (groupNames.includes(draft['Pull Team'])?[{team:draft['Pull Team'],work:''}]:[])):[];
     const client='<button class="ps-name" data-pick="'+esc(r.id)+'" title="Open Job Schedule">'+esc(name)+'</button>';
     const dateCell='<td>'+esc(formatCrmDate(v.date))+'</td>';
-    const main='<tr data-key="'+esc(key)+'"><td>'+client+'</td><td><button data-client="'+esc(r.id)+'" title="'+esc(info)+'">Details</button></td><td>'+esc(v.work)+'</td>'+dateCell+assigned.map(tickCell).join('')+'<td>'+select('Pull Team',groupNames,'')+'</td><td>'+esc(load)+'</td></tr>';
+    const main='<tr data-key="'+esc(key)+'"><td>'+client+'</td><td><button data-client="'+esc(r.id)+'" title="'+esc(info)+'">Details</button></td><td>'+esc(workloadType(v.work))+'</td>'+dateCell+assigned.map(tickCell).join('')+'<td>'+(working?select('Pull Team',groupNames,''):'<select aria-label="Pull Team in Job Schedule" disabled><option>—</option></select>')+'</td><td>'+esc(load)+'</td></tr>';
     return main+requests.map((request,i)=>'<tr class="ps-team-request" data-key="'+esc(key)+'"><td>'+esc(name)+'</td><td>Team request</td><td><input data-work="'+i+'" aria-label="Requested type of work" placeholder="Type of work" maxlength="120" value="'+esc(request.work)+'"></td>'+dateCell+'<td></td>'.repeat(3)+groupNames.map(t=>tickCell(t===request.team?t:'')).join('')+'<td>'+esc(request.team)+'</td><td></td></tr>').join('');
   }
   function tickCell(label){
@@ -41,27 +42,22 @@ export function renderTeamPlanner(panel,root,records,visits,onQueue){
   function draw(){
     const body=[];
     for(let date=month+'-01';date.startsWith(month);date=dayPlus(date,1)){
-      const entries=visits.filter(v=>v.date===date&&clients.has(v.job.id));
+      const entries=visits.filter(v=>v.date===date&&clients.has(v.job.id)&&(!filter||workloadType(v.work)===filter));
       if(entries.length)body.push(...entries.map(visitRow));
       else body.push('<tr class="ps-open-day"><td>—</td><td></td><td></td><td>'+esc(formatCrmDate(date))+'</td>'+ '<td></td>'.repeat(7)+'</tr>');
     }
-    root.innerHTML='<h2>Front Jobs Pick</h2><div class="ps-tools"><label>Month<input type="month" value="'+esc(month)+'"></label><button type="button" data-queue>Job queue</button></div><div class="adm-top"><div></div></div><div class="adm-scroll ps-register ps-month-sheet" tabindex="0"><table><thead><tr>'+columns.map(h=>'<th scope="col">'+h+'</th>').join('')+'</tr></thead><tbody>'+body.join('')+'</tbody></table></div><p role="status">Select a client to open Job Schedule. Pull Team requests are drafts saved in this browser.</p>';
+    const totals=workloadTypes.map(type=>{
+      const count=visits.filter(v=>v.date.startsWith(month)&&workloadType(v.work)===type).length;
+      return '<button data-type="'+type+'" aria-pressed="'+(filter===type)+'"><span>'+type+'</span><strong>'+count+'</strong></button>';
+    }).join('');
+    root.innerHTML='<h2>'+(working?'Job Schedule':'Front Jobs Pick')+'</h2><section class="adm-kpis" aria-label="Monthly workload">'+totals+'</section><div class="ps-tools"><label>Month<input type="month" value="'+esc(month)+'"></label><label>Type of work<select data-filter><option value="">All work</option>'+workloadTypes.map(t=>'<option'+(t===filter?' selected':'')+'>'+t+'</option>').join('')+'</select></label><button type="button" data-queue>'+(working?'Schedule and calendar':'Job queue')+'</button></div><div class="adm-top"><div></div></div><div class="adm-scroll ps-register ps-month-sheet" tabindex="0"><table><colgroup><col><col><col><col>'+'<col class="ps-worker-col">'.repeat(6)+'<col></colgroup><thead><tr>'+columns.map(h=>'<th scope="col">'+h+'</th>').join('')+'</tr></thead><tbody>'+body.join('')+'</tbody></table></div><p role="status">'+(working?'Pull Team requests are drafts saved in this browser.':'System allocations · Select a client to review in Job Schedule.')+'</p>';
     root.querySelector('[type=month]').onchange=e=>{if(e.target.value){month=e.target.value;draw();}};
+    root.querySelectorAll('[data-type]').forEach(b=>b.onclick=()=>{filter=filter===b.dataset.type?'':b.dataset.type;draw();});
+    root.querySelector('[data-filter]').onchange=e=>{filter=e.target.value;draw();};
     root.querySelector('[data-queue]').onclick=onQueue;
     root.querySelectorAll('[data-client]').forEach(b=>b.onclick=()=>openClientCard(root,clients.get(b.dataset.client)));
-    root.querySelectorAll('[data-pick]').forEach(button=>button.onclick=async()=>{
-      const record=clients.get(button.dataset.pick);
-      button.disabled=true;
-      try{
-        if(installStep(record)==='front-jobs-pick'){
-          const response=await fetch('/api/job-workspace/'+encodeURIComponent(record.id),{
-            method:'POST',headers:{'Content-Type':'application/json'},
-            body:JSON.stringify({action:'front-jobs-pick',revision:record.revision})
-          });
-          if(!response.ok)throw Error((await response.json()).error||'Could not move client to Job Schedule.');
-        }
-        location.hash='install-management/job-scheduling/client/'+encodeURIComponent(record.id);
-      }catch(error){button.disabled=false;root.querySelector('[role=status]').textContent=error.message;}
+    root.querySelectorAll('[data-pick]').forEach(button=>button.onclick=()=>{
+      location.hash='install-management/job-scheduling/client/'+encodeURIComponent(button.dataset.pick);
     });
     function requestsFor(key){
       const draft=drafts[key]??={};

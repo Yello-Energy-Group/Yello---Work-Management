@@ -1,5 +1,11 @@
 import {installStep} from './install-steps.js';
 export const teams = {A:['Anil','Lucas','Mahmood'],B:['Venus','Kush','Noor']};
+export const workloadTypes=['Install','Cable Run','Rectification Team','Rectification Electrician','Warehouse'];
+export function workloadType(work){
+  if(/^cable run$/i.test(work))return 'Cable Run';
+  if(/installation|partial return/i.test(work))return 'Install';
+  return work;
+}
 export const electricDays = {Matt:[1,2,3,5],Shane:[1,2,3,5],Scott:[3,4,5]};
 export const sydneyToday = () => new Intl.DateTimeFormat('en-CA',{timeZone:'Australia/Sydney',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());
 export function dayPlus(date,n){
@@ -36,6 +42,7 @@ export function makePlan(jobs,today){
       const helpers=job.kw>=20?3:job.removalCount>=20?2:1;
       const crews=complex?[['Venus','Kush','Lucas',...['Noor','Pritom','Mahmood'].slice(0,helpers)]]:[teams.A,teams.B];
       const duration=pv&&job.kw>=30?3:1;
+      if(earliest<today&&!job.sample)earliest=today;
       for(let date=earliest;;date=dayPlus(date,1)){
         const dates=[date];
         if([0,6].includes(weekday(date)))continue;
@@ -44,7 +51,16 @@ export function makePlan(jobs,today){
           dates.push(weekday(next)===6?dayPlus(next,2):next);
         }
         const free=(p,d)=>!busy.get(d)?.has(p);
-        if(work==='Cable run'){
+        if(['Rectification Team','Rectification Electrician','Warehouse'].includes(work)){
+          let people=[];
+          if(work==='Warehouse')people=['Noor','Pritom'].filter(p=>free(p,date));
+          else if(work==='Rectification Team')people=['Anil','Venus','Kush'].filter(p=>free(p,date)).slice(0,1);
+          else people=['Matt','Shane'].filter(p=>electricDays[p].includes(weekday(date))&&free(p,date)).slice(0,1);
+          if(!people.length)continue;
+          add(job,{date,people,work,status:'Aligned'});
+          earliest=dayPlus(date,1);break;
+        }
+        if(workloadType(work)==='Cable Run'){
           const helper=['Pritom','Noor'].find(p=>free(p,date));
           if(!helper||!free('Anil',date))continue;
           add(job,{date,people:['Anil',helper],work,status:'Aligned'});
@@ -70,8 +86,19 @@ export function releasedJob(r){
   const f=r.fields,s=r.jobSchedule?.submissionId===r.crossover.submission.id?r.jobSchedule:null;
   const date=r.installBooking?.date||s?.date;
   const people=((r.installTeam?.bookingAt===r.installBooking?.at?r.installTeam?.crew:null)||s?.crew||'').split(/[,;+]/).map(v=>v.trim()).filter(Boolean);
+  const newBuild=/new build/i.test([f['Building Type'],f['Work Type'],f['Site Type']].join(' '));
+  const primary=workloadTypes.find(type=>type.toLowerCase()===String(f['Type of Work']||'').trim().toLowerCase());
+  const work=primary&&primary!=='Install'?[primary]:newBuild?['Cable run','Installation']:['Installation'];
+  // The training records include examples of secondary work. Real records use their own requests.
+  const trainingRequests={'sample-payment-5':['Cable Run'],'sample-payment-6':['Rectification Electrician'],'sample-payment-7':['Rectification Team','Warehouse']};
+  const extraWork=r.projectWorkRequests??(r.workflowSample?trainingRequests[r.id]:null)??[];
+  for(const type of extraWork){
+    if(!workloadTypes.includes(type)||work.some(w=>workloadType(w)===type))continue;
+    if(type==='Cable Run')work.unshift('Cable run');
+    else work.push(type==='Install'?'Installation':type);
+  }
   return {id:r.id,step:installStep(r),revision:r.revision,name:f['Client Name']||f['Preferred Name'],sale:f['Sale ID'],suburb:f.Suburb,email:f['Email 1'],phone:f['Contact 1'],
-    entry:r.crossover.submission.at.slice(0,10),work:/new build/i.test([f['Building Type'],f['Work Type'],f['Site Type']].join(' '))?['Cable run','Installation']:['Installation'],stock:r.crossover.inventory?.status==='Prepared',
+    entry:r.crossover.submission.at.slice(0,10),work,stock:r.crossover.inventory?.status==='Prepared',
     roof:f['Roof Type'],removalCount:Number(f['Panels to Remove'])||0,
     workType:f['Work Type']||((parseFloat(f['System Size'])>=15||/terracotta/i.test(f['Roof Type']||''))?'Complex':f['System Type']?'Standard':'Review scope'),
     extendedElectrical:/large commercial|long cable run|difficult back.?up run/i.test([f['Install Notes'],f['Site Instructions / Rep Advice'],...(r.contracts?.at(-1)?.extras||[]).map(e=>e.name)].join(' ')),

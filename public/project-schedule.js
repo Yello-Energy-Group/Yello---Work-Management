@@ -1,3 +1,4 @@
+import {renderTeamPlanner} from './project-team-planner.js';
 import {clientCardFields,cardMarkup} from './project-client-card.js';
 import {focusedInstallId} from './install-steps.js';
 import {makePlan,dayPlus,monday,sydneyToday,confirmable,releasedJob} from './project-plan.js';
@@ -94,6 +95,7 @@ export async function mountProjectSchedule(panel){
     }
   }
   root.onsubmit=async e=>{
+    if(e.target.method==='dialog')return;
     e.preventDefault();
     if(e.target.hasAttribute('data-align')){
       const form=e.target,notice=form.querySelector('[role=status]');
@@ -124,5 +126,7 @@ export async function mountProjectSchedule(panel){
     else return;
     draw();
   };
-  draw();
+  if(!focusedInstallId()&&view==='Register'){
+    renderTeamPlanner(panel,root,[...sourceRecords.values()],makePlan(records,today),draw,true);
+  }else draw();
 }

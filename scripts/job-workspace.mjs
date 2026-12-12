@@ -114,7 +114,8 @@ export function updateJobWorkspace(record,body,context,event){
     }
     event(next,context,'Install Management',installSteps.find(([id])=>id===body.action)[1]+' confirmed.',at);
   }else if(body.action==='schedule'){
-    if(!['job-scheduling','job-booking'].includes(installStep(record)))throw Error('Pick the released job before scheduling.');
+    if(installStep(record)==='front-jobs-pick'&&body.approvePick===true)next.projectPick={...entry,submissionId:record.crossover.submission.id};
+    if(!['job-scheduling','job-booking'].includes(installStep(next)))throw Error('Pick the released job before scheduling.');
     if(context.role!=='management'||!submitted(record)||record.projectCompletion)throw Error('Only Management can schedule a released, incomplete job.');
     const {date,crew}=body;
     if(typeof date!=='string'||!/^\d{4}-\d{2}-\d{2}$/.test(date)||new Date(date).toJSON()?.slice(0,10)!==date)throw Error('Enter a valid proposed installation date.');

@@ -1,5 +1,5 @@
 import {installStep} from '../public/install-steps.js';
-import {makePlan,releasedJob,sydneyToday} from '../public/project-plan.js';
+import {makePlan,releasedJob,sydneyToday,dayPlus,electricDays} from '../public/project-plan.js';
 import {collectionPlan,collectionEmail,emailConfigured,submitCollectionEmail} from './payment-collections.mjs';
 import {advanceGrid,gridDocumentLabels,sourceDocumentLabel} from '../public/grid-completion.js';
 import {gridStage} from '../public/grid-stages.js';
@@ -390,7 +390,24 @@ export async function handleClients(request,response,url,identity){
         if(!record)throw Error('Job not found.');
         const next=updateJobWorkspace(record,body,jobContext,event);
         if(body.action==='allocate-team')checkCrewAvailability(records,id,record.installBooking.date,body.crew);
-        if(body.action==='schedule')checkCrewAvailability(records,id,body.date,body.crew);
+        if(body.action==='schedule'){
+          checkCrewAvailability(records,id,body.date,body.crew);
+          const jobs=records.filter(r=>submitted(r)&&!r.projectCompletion).map(releasedJob);
+          const visits=makePlan(jobs,sydneyToday()).filter(v=>v.job.id===id);
+          const finish=visits.find(v=>v.work==='Installation');
+          const prep=visits.filter(v=>v.work!=='Installation');
+          if(prep.length&&finish&&finish.date!==body.date){
+            const shift=Math.round((Date.parse(body.date)-Date.parse(finish.date))/86400000);
+            for(const v of prep){
+              v.date=dayPlus(v.date,shift);
+              const day=new Date(v.date+'T12:00:00Z').getUTCDay();
+              if(day===0||day===6||v.people.some(p=>electricDays[p]&&!electricDays[p].includes(day)))
+                throw Error('The revised date puts preparation outside crew availability. Choose another completion date.');
+            }
+          }
+          for(const v of prep)checkCrewAvailability(records,id,v.date,v.people.join(','));
+          next.projectAllocation={submissionId:record.crossover.submission.id,visits:prep.map(({job,...visit})=>visit)};
+        }
         await persist(records.map(r=>r.id===id?next:r));
         return detail(next);
       });

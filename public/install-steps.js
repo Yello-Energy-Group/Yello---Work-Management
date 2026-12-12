@@ -15,3 +15,8 @@ export function installStep(r){
   if(r.jobSchedule&&r.jobSchedule.submissionId===release)return 'job-booking';
   return r.projectPick?.submissionId===release?'job-scheduling':'front-jobs-pick';
 }
+
+export function focusedInstallId(){
+  const parts=location.hash.split('/');
+  return parts[2]==='client'?decodeURIComponent(parts[3]||''):'';
+}

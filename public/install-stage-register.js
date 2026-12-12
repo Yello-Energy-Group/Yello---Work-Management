@@ -1,4 +1,5 @@
-import {installSteps,installStep} from './install-steps.js';
+import {dailyRows,renderDaily} from './project-daily.js';
+import {installSteps,installStep,focusedInstallId} from './install-steps.js';
 import {formatCrmDate} from './crm-standards.js';
 import {makePlan,releasedJob,sydneyToday} from './project-plan.js';
 import {bindRegisterScroll} from './admin-board.js';
@@ -13,7 +14,8 @@ export async function mountInstallStep(panel,step){
     if(!root.isConnected)return;
     const pick=step==='front-jobs-pick',team=step==='allocate-team';
     const plans=makePlan(data.records.filter(r=>!r.projectCompletion).map(releasedJob),sydneyToday());
-    const records=data.records.filter(r=>installStep(r)===step||(step==='handover-install'&&installStep(r)==='handed-over'));
+    const focused=focusedInstallId();
+    const records=data.records.filter(r=>(!focused||r.id===focused)&&(installStep(r)===step||(step==='handover-install'&&installStep(r)==='handed-over')));
     const title=installSteps.find(([id])=>id===step)[1];
     const rows=records.map(r=>{
       const done=installStep(r)==='handed-over',f=r.fields;
@@ -22,8 +24,10 @@ export async function mountInstallStep(panel,step){
       return '<tr><td><a href="#job-management/'+encodeURIComponent(r.id)+'">'+esc(f['Client Name']||f['Preferred Name'])+'</a></td><td>'+esc(done?'Handed over':pick?'Ready to pick':team?'Client booked':'Install complete')+'</td><td>'+esc(formatCrmDate(date))+'</td><td>'+esc(f['Sale ID'])+'</td><td><form data-job="'+esc(r.id)+'" data-revision="'+r.revision+'">'+control+'<span role="status"></span></form></td></tr>';
     }).join('');
     root.innerHTML='<h2>'+title+'</h2><p>'+records.length+' jobs</p><div class="adm-top"><div></div></div><div class="adm-scroll ps-register"><table><thead><tr><th>Client Name</th><th>Status</th><th>'+(pick?'Allocated Date':team?'Booked Date':'Install Date')+'</th><th>Sale ID</th><th>'+title+'</th></tr></thead><tbody>'+rows+'</tbody></table></div>';
-    bindRegisterScroll(root);panel._adminResize=root._adminResize;
+    if(pick)renderDaily(panel,root,dailyRows(data.records,plans,sydneyToday()));
+    else {bindRegisterScroll(root);panel._adminResize=root._adminResize;}
     root.onsubmit=async e=>{
+      if(!e.target.matches('form[data-job]'))return;
       e.preventDefault();const form=e.target,b=form.querySelector('button');b.disabled=true;
       try{
         const response=await fetch('/api/job-workspace/'+encodeURIComponent(form.dataset.job),{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({...Object.fromEntries(new FormData(form)),revision:Number(form.dataset.revision),action:step})});

@@ -1,3 +1,5 @@
+import {installSteps} from './install-steps.js';
+import {mountInstallStep} from './install-stage-register.js';
 import {mountProjectSchedule} from './project-schedule.js';
 import {mountCrossover as mountJobCrossover,mountJobInbox} from './crossover.js';
 import { mountGrid } from './grid.js';
@@ -29,11 +31,7 @@ export const sections = [
     { id: 'apply-net-meter', title: 'Apply Net Meter', label: 'NET METER APPLICATION', headline: 'Organise the Net Meter.', detail: 'Keep the net meter application alongside the job’s grid information.', area: 'Net Meter Applications', empty: 'No Net Meter Applications Yet', emptyDetail: 'Job-linked net meter applications will appear here.', noteTitle: 'Net Meter Workspace', note: 'The required application details and process will be agreed before this section is connected.' }
   ] },
   { id: 'job-crossover-check', title: 'Cross Bridge', short: 'Cross Bridge', icon: 'offload', description: 'Confirm Grid, STC and Inventory readiness before releasing a job to Projects.', label: 'CHECK, APPROVE & RELEASE', headline: 'Three Checks. One Handover.', detail: 'Grid approval, Admin’s STC completion and Inventory readiness must all be checked and approved before allocation or installation booking.', area: 'Jobs Awaiting Crossover Check', empty: 'No Jobs Connected Yet', emptyDetail: 'Job-linked completion evidence and approvals will appear here when the source workflows are connected.', noteTitle: 'Release to Projects', note: 'Only an approved crossover releases a job for allocation. Projects then aligns the job with electricians, technicians and the roofing team before organising installation.' },
-  { id: 'install-management', title: 'Install Management', short: 'Install', icon: 'calendar', description: 'Schedule the crew, confirm the client booking and record the finished installation.', tabs: [
-    { id: 'job-scheduling', title: 'Job Scheduling' },
-    { id: 'job-booking', title: 'Job Booking' },
-    { id: 'installation', title: 'Installation' }
-  ] },
+  { id: 'install-management', title: 'Install Management', short: 'Install', icon: 'calendar', description: 'Schedule the crew, confirm the client booking and record the finished installation.', tabs: installSteps.map(([id,title])=>({id,title})) },
   { id: 'payment-management', title: 'Payment Management', short: 'Payments', icon: 'payment', description: 'Track payments and follow up from order approval through payment completion.', tabs: [
     { id: 'new-clients', title: 'New Clients' },
     { id: 'client-ready', title: 'Client Ready' },
@@ -99,6 +97,7 @@ function routeFromHash() {
   const tab = section.tabs?.find(item => item.id === tabId) || section.tabs?.[0];
   return { section, tab };
 }
+const journeyAccess=typeof document==='undefined'?Promise.resolve(false):fetch('/api/journey-access',{cache:'no-store'}).then(async response=>response.ok&&(await response.json()).shortcuts===true).catch(()=>false);
 function render() {
   document.querySelector('#module-panel')._adminResize?.disconnect();
   document.querySelector('main').classList.remove('admin-register-page');
@@ -155,7 +154,11 @@ function render() {
   document.querySelector('#section-number').textContent = number;
   document.querySelector('#journey-position').textContent = `Stage ${index + 1} of ${sections.length}`;
   document.querySelector('.journey').hidden = isCentral || section.id==='payment-management';
-  document.querySelector('#journey-steps').innerHTML = sections.map((item, i) => `<a href="#${item.id}" class="journey-step${item === section ? ' current' : ''}"${item === section ? ' aria-current="step"' : ''} aria-label="${i + 1}. ${item.title}"><span>${String(i + 1).padStart(2, '0')}</span><strong>${item.short}</strong></a>`).join('');
+  const journey=document.querySelector('#journey-steps');
+  const routeAtRender=location.hash;
+  const steps=enabled=>sections.map((item, i) => `<${enabled?'a href="#'+item.id+'"':'div'} class="journey-step${item === section ? ' current' : ''}"${item === section ? ' aria-current="step"' : ''} aria-label="${i + 1}. ${item.title}"><span>${String(i + 1).padStart(2, '0')}</span><strong>${item.short}</strong></${enabled?'a':'div'}>`).join('');
+  journey.innerHTML=steps(false);
+  journeyAccess.then(enabled=>{if(enabled&&routeAtRender===location.hash)journey.innerHTML=steps(true);});
   const tabList = document.querySelector('#module-tabs');
   const showModuleTabs = Boolean(section.tabs) && section.id !== 'activity-logs';
   tabList.hidden = !showModuleTabs;
@@ -186,7 +189,8 @@ function render() {
   if(section.id==='install-management'){
     if(tab.id==='installation') mountFullCompletion(panel);
     else if(tab.id==='job-scheduling') mountProjectSchedule(panel);
-    else mountJobInbox(panel,true);
+    else if(tab.id==='job-booking') mountJobInbox(panel,true);
+    else mountInstallStep(panel,tab.id);
   }
   if(section===jobWorkspace){
     document.querySelector('main').classList.add('grid-page');

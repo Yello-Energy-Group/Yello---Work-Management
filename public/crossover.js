@@ -1,3 +1,4 @@
+import {installStep} from './install-steps.js';
 import {sydneyToday,monday,dayPlus} from './project-plan.js';
 import {mountOrderReview} from './order-review.js';
 import {mountRepReview} from './review-corrections.js';
@@ -79,7 +80,7 @@ export async function mountJobInbox(panel,allowBooking){
   try{
     const data=await api('/api/job-management');
     if(location.hash!==route||!box.isConnected)return;
-    box.innerHTML=`<h2>${allowBooking?'Job Booking':'Job Scheduling'}</h2><p>${allowBooking?'Confirm the date with the client before saving the booking.':'Assign a crew and propose an installation date for released jobs.'}</p>${data.records.map(r=>{
+    box.innerHTML=`<h2>${allowBooking?'Job Booking':'Job Scheduling'}</h2><p>${allowBooking?'Confirm the date with the client before saving the booking.':'Assign a crew and propose an installation date for released jobs.'}</p>${data.records.filter(r=>!allowBooking||installStep(r)==='job-booking').map(r=>{
       const id=encodeURIComponent(r.id),schedule=r.jobSchedule?.submissionId===r.crossover.submission.id?r.jobSchedule:null;
       const canBook=Boolean(schedule||r.installBooking&&!r.jobSchedule);
       const label=allowBooking?'Confirmed installation date':'Proposed installation date';

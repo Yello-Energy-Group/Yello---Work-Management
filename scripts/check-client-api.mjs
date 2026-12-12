@@ -89,6 +89,9 @@ try{
   const bookingPath='/api/job-management/preview-18/booking';
   const workspacePath='/api/job-workspace/preview-18';
   assert.equal((await request(bookingPath,{revision:job.revision,date:currentDay})).status,400,'A new booking must follow scheduling');
+  const picked=await request(workspacePath,{action:'front-jobs-pick',revision:job.revision});
+  assert.equal(picked.status,200,picked.value.error);
+  job=(await request('/api/clients/preview-18')).value.record;
   const scheduled=await request(workspacePath,{action:'schedule',revision:job.revision,date:currentDay,crew:'Sample crew'});
   assert.equal(scheduled.status,200,scheduled.value.error);
   assert.equal(scheduled.value.job.schedule.crew,'Sample crew');
@@ -105,6 +108,8 @@ try{
   assert.equal(booked.value.record.installBooking.date,currentDay);
   assert.equal((await request('/api/activity/preview-18')).value.events.filter(e=>e.type==='communication'&&e.source==='Job Booking'&&e.status.startsWith('Draft')).length,2);
   assert.equal((await request(bookingPath,{revision:job.revision,date:currentDay})).status,400,'Stale booking must not change the job');
+  const team=await request(workspacePath,{action:'allocate-team',revision:booked.value.record.revision,crew:'Sample crew'});
+  assert.equal(team.status,200,team.value.error);
   let payment=(await request(paymentPath)).value.record;
   assert.equal(payment.status,'Install Scheduled');assert.equal(payment.bookedDate,currentDay);
   assert.equal((await request('/api/payments')).value.records.filter(r=>r.id===job.id).length,1);
@@ -117,6 +122,9 @@ try{
   assert.equal(partial.find(step=>step.id==='partial').status,'Complete');
   assert.equal(partial.find(step=>step.id==='installed').status,'Awaiting record');
   await pay({action:'full-completion',evidence:'Sample completion reference',installDate:currentDay});assert.equal(payment.status,'Missing Data');
+  const handover=await request(workspacePath,{action:'handover-install',revision:payment.revision,note:'Installation reviewed with client.'});
+  assert.equal(handover.status,200,handover.value.error);
+  payment=(await request(paymentPath)).value.record;
   const completedJob=(await request('/api/clients/preview-18')).value.record;
   assert.equal(completedJob.projectCompletion.installDate,currentDay);
   const signOff={action:'sign-off',revision:completedJob.revision,confirmed:true,text:'Excellent handover. Use the photo checklist for training.'};

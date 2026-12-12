@@ -1,3 +1,4 @@
+import {installStep} from './install-steps.js';
 export const teams = {A:['Anil','Lucas','Mahmood'],B:['Venus','Kush','Noor']};
 export const electricDays = {Matt:[1,2,3,5],Shane:[1,2,3,5],Scott:[3,4,5]};
 export const sydneyToday = () => new Intl.DateTimeFormat('en-CA',{timeZone:'Australia/Sydney',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());
@@ -49,8 +50,8 @@ export function makePlan(jobs,today){
 export function releasedJob(r){
   const f=r.fields,s=r.jobSchedule?.submissionId===r.crossover.submission.id?r.jobSchedule:null;
   const date=r.installBooking?.date||s?.date;
-  const people=(s?.crew||'').split(/[,;+]/).map(v=>v.trim()).filter(Boolean);
-  return {id:r.id,revision:r.revision,name:f['Client Name']||f['Preferred Name'],sale:f['Sale ID'],suburb:f.Suburb,email:f['Email 1'],phone:f['Contact 1'],
+  const people=((r.installTeam?.bookingAt===r.installBooking?.at?r.installTeam?.crew:null)||s?.crew||'').split(/[,;+]/).map(v=>v.trim()).filter(Boolean);
+  return {id:r.id,step:installStep(r),revision:r.revision,name:f['Client Name']||f['Preferred Name'],sale:f['Sale ID'],suburb:f.Suburb,email:f['Email 1'],phone:f['Contact 1'],
     entry:r.crossover.submission.at.slice(0,10),work:/new build/i.test([f['Building Type'],f['Work Type'],f['Site Type']].join(' '))?['Cable run','Installation']:['Installation'],stock:r.crossover.inventory?.status==='Prepared',
     battery:/battery only/i.test(f['System Type']),kw:parseFloat(f['System Size']),value:r.contracts?.at(-1)?.price?.['Total Price'],
     saved:[...(r.projectAllocation?.submissionId===r.crossover.submission.id?r.projectAllocation.visits:[]).filter(v=>!date||v.work!=='Installation'),...(date?[{date,people,work:'Installation',status:r.installBooking?'Booked':'Aligned'}]:[])]};

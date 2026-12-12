@@ -26,7 +26,7 @@ export async function mountProjectSchedule(panel){
     const response=await fetch('/api/job-management'),data=await response.json();
     if(!response.ok)throw Error(data.error||'Unable to load released jobs.');
     records=data.records.filter(r=>!r.projectCompletion).map(releasedJob);
-    if(data.records.length&&data.records.every(r=>r.workflowSample||String(r.id).startsWith('sample-payment-')))source='10 sample clients';
+    if(view==='Calendar'&&data.records.length&&data.records.every(r=>r.workflowSample||String(r.id).startsWith('sample-payment-')))source='10 sample clients';
   }catch(e){root.textContent=e.message;return;}
   if(!root.isConnected)return;
   const sample=sampleJobs(today);
@@ -58,7 +58,7 @@ export async function mountProjectSchedule(panel){
     const btn=(action,label,active=false)=>'<button type="button" data-action="'+action+'" aria-pressed="'+active+'">'+label+'</button>';
     const choice=(label,values,active)=>'<label>'+label+'<select name="'+label+'">'+values.map(v=>'<option '+(v===active?'selected':'')+'>'+v+'</option>').join('')+'</select></label>';
     const open=v=>'<button type="button" class="ps-name" data-visit="'+esc(visitKey(v))+'">'+esc(v.job.name)+'</button>';
-    root.innerHTML='<header class="ps-head"><h2>Job Scheduling</h2>'+choice('Register',['Released jobs','10 sample clients'],source)+'</header>'+
+    root.innerHTML='<header class="ps-head"><h2>Job Schedule</h2>'+choice('Register',['Released jobs','10 sample clients'],source)+'</header>'+
       '<section class="adm-kpis" aria-label="Scheduling totals">'+card('Allocated through',short(latest(visits)))+card('Confirmed through',short(latest(visits.filter(v=>v.status==='Booked'))))+card('Scott · days used this month',scott+' / 12')+card('This week · $80k target',sum(installValues.filter(v=>v.date>=first&&v.date<dayPlus(first,7))))+card('This month · $320k target',sum(installValues.filter(v=>v.date.startsWith(month))))+'</section>'+
       '<form class="ps-tools">'+choice('Resource',['All teams','Team A','Team B','Matt','Scott','Shane'],resource)+'<label>Client, suburb or sale ID<input name="query" value="'+esc(query)+'"></label><button>Search</button>'+btn('clear','Clear')+'</form>'+
       '<nav class="ps-nav">'+btn('Register','Register',view==='Register')+btn('Calendar','Calendar',view==='Calendar')+
@@ -82,7 +82,7 @@ export async function mountProjectSchedule(panel){
         const dialog=document.createElement('dialog');dialog.className='grid-dialog';
         dialog.innerHTML='<h2>'+esc(v.job.name)+'</h2><p>'+esc(v.job.sale)+' · '+esc(v.job.suburb)+'</p><p>'+esc(v.work)+' · '+formatCrmDate(v.date)+' · '+esc(v.status)+'</p><p>'+esc(v.people.join(', '))+'</p>'+
           (demo&&v.status!=='Booked'?(confirmable(v.date,today)?btn('confirm','Confirm agreed client booking'):'<p>Client confirmation opens in the first two weeks.</p>'):'')+
-          (!demo&&v.work==='Installation'&&v.status!=='Booked'?'<form data-align><label>Allocated date<input required type="date" name="date" value="'+esc(v.date)+'"></label><label>Assigned crew<input required name="crew" value="'+esc(v.people.join(', '))+'"></label><button>Review allocation</button><p role="status"></p></form>':'')+
+          (!demo&&v.work==='Installation'&&v.job.step==='job-scheduling'?'<form data-align><label>Allocated date<input required type="date" name="date" value="'+esc(v.date)+'"></label><label>Assigned crew<input required name="crew" value="'+esc(v.people.join(', '))+'"></label><button>Review allocation</button><p role="status"></p></form>':'')+
           (!demo?'<a class="sales-button" href="#job-management/'+encodeURIComponent(v.job.id)+'">Open job</a>':'')+btn('close','Close');
         root.append(dialog);dialog.showModal();dialog.oncancel=()=>{selected=null;};
       }

@@ -1,3 +1,4 @@
+import {journeyShortcuts} from './journey-access.mjs';
 import http from 'node:http';
 import {createGate,readAssignedPayments} from './work-auth.mjs';
 import { readFile } from 'node:fs/promises';
@@ -18,6 +19,7 @@ const server = http.createServer(async (request, response) => {
       if(!identity)return;
       const json=(status,data)=>{response.writeHead(status,{'Content-Type':'application/json','Cache-Control':'no-store'});response.end(JSON.stringify(data));};
       if(apiUrl.pathname.startsWith('/api/') || apiUrl.pathname.startsWith('/qa/')){
+        if(apiUrl.pathname==='/api/journey-access'){json(200,{shortcuts:journeyShortcuts(identity.actor)});return;}
         if(apiUrl.pathname==='/qa/assigned-lead' && identity.role==='rep' && request.method==='GET'){
           const result=await fetch('https://bbkgwqoigmznxirztkii.supabase.co/rest/v1/yello_rep_leads?select=lead_id,client_display_name,lead_status,next_action&order=lead_id.asc',{headers:{apikey:process.env.SUPABASE_PUBLISHABLE_KEY,Authorization:'Bearer '+identity.token},cache:'no-store',redirect:'error',signal:AbortSignal.timeout(8000)});
           if(!result.ok){json(503,{error:'Assigned leads unavailable.'});return;}

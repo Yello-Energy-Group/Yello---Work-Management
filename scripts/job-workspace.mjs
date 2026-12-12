@@ -1,3 +1,4 @@
+import {installSteps,installStep} from '../public/install-steps.js';
 import {randomUUID} from 'node:crypto';
 import {settledPaymentDate} from '../public/payment-date.js';
 import {submitted} from '../public/crossover-policy.js';
@@ -97,7 +98,23 @@ export function updateJobWorkspace(record,body,context,event){
     const version=record.contracts.at(-1).version;
     next.jobSignOff={...entry,by:reviewer,reviewerId:context.userId,text:notes,orderVersion:version,completionAt:record.projectCompletion.at};
     event(next,{...context,actor:reviewer},'Job Management',`Final project assessment signed off for order V${version}. Job closed.`,at);
+  }else if(['front-jobs-pick','allocate-team','handover-install'].includes(body.action)){
+    if(context.role!=='management'||!submitted(record)||installStep(record)!==body.action)throw Error('This job is not ready for this step.');
+    const submissionId=record.crossover.submission.id;
+    if(body.action==='front-jobs-pick')next.projectPick={...entry,submissionId};
+    if(body.action==='allocate-team'){
+      const crew=typeof body.crew==='string'?body.crew.trim():'';
+      if(!crew||crew.length>200)throw Error('Enter the assigned crew.');
+      next.installTeam={...entry,submissionId,bookingAt:record.installBooking.at,crew};
+    }
+    if(body.action==='handover-install'){
+      const note=typeof body.note==='string'?body.note.trim():'';
+      if(!note||note.length>1000)throw Error('Enter the handover notes.');
+      next.installHandover={...entry,submissionId,completionAt:record.projectCompletion.at,note};
+    }
+    event(next,context,'Install Management',installSteps.find(([id])=>id===body.action)[1]+' confirmed.',at);
   }else if(body.action==='schedule'){
+    if(!['job-scheduling','job-booking'].includes(installStep(record)))throw Error('Pick the released job before scheduling.');
     if(context.role!=='management'||!submitted(record)||record.projectCompletion)throw Error('Only Management can schedule a released, incomplete job.');
     const {date,crew}=body;
     if(typeof date!=='string'||!/^\d{4}-\d{2}-\d{2}$/.test(date)||new Date(date).toJSON()?.slice(0,10)!==date)throw Error('Enter a valid proposed installation date.');

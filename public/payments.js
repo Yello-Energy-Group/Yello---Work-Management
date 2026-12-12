@@ -1,3 +1,4 @@
+import {installStep} from './install-steps.js';
 import {bindRegisterScroll} from './admin-board.js';
 import {crmYear,formatCrmDate} from './crm-standards.js';
 import {settledPaymentDate} from './payment-date.js';
@@ -316,9 +317,9 @@ export async function mountFullCompletion(panel){
   const route=location.hash;
   try{
     const response=await api('/api/job-management');
-    const records=response.records.filter(r=>r.installBooking||r.projectCompletion);
+    const records=response.records.filter(r=>installStep(r)==='installation');
     if(location.hash!==route)return;
-    panel.innerHTML=`<div class="pm-workspace"><h2>Installation Completion</h2>${records.map(r=>`<section class="pm-card"><h3>${esc(r.fields['Preferred Name'])}</h3><p>${esc(r.fields['Sale ID'])}</p>${r.partialCompletion?`<p>Partially completed ${formatCrmDate(r.partialCompletion.at)} · ${esc(r.partialCompletion.by)}</p>`:''}${r.projectCompletion?`<p>Completed ${formatCrmDate(r.projectCompletion.at)} · ${esc(r.projectCompletion.by)}</p>`:`<form data-id="${esc(r.id)}" data-revision="${r.revision}">${input('Completed installation date','installDate','date','')}${input('Completion evidence or reference','evidence','text','','required maxlength="1000"')}${r.partialCompletion?'':'<button class="sales-button" type="submit" value="partial-completion">Record Partial Completion</button>'}<button class="sales-button primary" type="submit" value="full-completion">Record Full Completion</button><p class="mg-error" role="alert"></p></form>`}</section>`).join('')||'<p>No booked jobs are ready for completion review.</p>'}</div>`;
+    panel.innerHTML=`<div class="pm-workspace"><h2>Partial Install / Install</h2>${records.map(r=>`<section class="pm-card"><h3>${esc(r.fields['Preferred Name'])}</h3><p>${esc(r.fields['Sale ID'])}</p>${r.partialCompletion?`<p>Partially completed ${formatCrmDate(r.partialCompletion.at)} · ${esc(r.partialCompletion.by)}</p>`:''}${r.projectCompletion?`<p>Completed ${formatCrmDate(r.projectCompletion.at)} · ${esc(r.projectCompletion.by)}</p>`:`<form data-id="${esc(r.id)}" data-revision="${r.revision}">${input('Completed installation date','installDate','date','')}${input('Completion evidence or reference','evidence','text','','required maxlength="1000"')}${r.partialCompletion?'':'<button class="sales-button" type="submit" value="partial-completion">Record Partial Completion</button>'}<button class="sales-button primary" type="submit" value="full-completion">Record Full Completion</button><p class="mg-error" role="alert"></p></form>`}</section>`).join('')||'<p>No booked jobs are ready for completion review.</p>'}</div>`;
     panel.querySelectorAll('form').forEach(form=>form.addEventListener('submit',async event=>{
       event.preventDefault();const submit=event.submitter;if(!submit)return;const date=form.elements.installDate;if(submit.value==='full-completion'&&!date.value){date.setCustomValidity('Enter the completed installation date.');date.reportValidity();date.setCustomValidity('');return;}submit.disabled=true;
       try{await api(`/api/payments/${encodeURIComponent(form.dataset.id)}`,{action:submit.value,revision:Number(form.dataset.revision),installDate:date.value,evidence:new FormData(form).get('evidence')});if(location.hash===route)await mountFullCompletion(panel);}

@@ -1,3 +1,4 @@
+import {installStep} from '../public/install-steps.js';
 import {makePlan,releasedJob,sydneyToday} from '../public/project-plan.js';
 import {collectionPlan,collectionEmail,emailConfigured,submitCollectionEmail} from './payment-collections.mjs';
 import {advanceGrid,gridDocumentLabels,sourceDocumentLabel} from '../public/grid-completion.js';
@@ -215,7 +216,7 @@ export async function handleClients(request,response,url,identity){
           next.payment.history.push({at:document.at,actor:context.actor,action:`${document.label} attached`});
           event(next,context,'Payment Management',`${document.label} attached.`,document.at);
         }else if(['partial-completion','full-completion'].includes(body.action)){
-          if(current.revision!==body.revision||!submitted(current)||current.projectCompletion)throw Error('Only a current released job can be marked complete. Refresh before trying again.');
+          if(current.revision!==body.revision||!submitted(current)||installStep(current)!=='installation')throw Error('Only a current released job can be marked complete. Refresh before trying again.');
           const evidence=typeof body.evidence==='string'?body.evidence.trim().slice(0,1000):'';
           if(!evidence)throw Error('Completion evidence or reference is required.');
           next=structuredClone(current);
@@ -363,6 +364,7 @@ export async function handleClients(request,response,url,identity){
       queue=job.catch(()=>{});json(response,200,{record:await job});return true;
     }
     await runCrossoverTimers();
+    if(url.pathname==='/api/journey-access'){json(response,200,{shortcuts:!identity&&context.role==='management'&&['vick','systems'].includes(jobContext.userId)});return true;}
     if(url.pathname==='/api/session'){json(response,200,{...context,mode:'Local sample review — production identity and Sales CRM connection pending'});return true;}
     const workspaceRoute=url.pathname.match(/^\/api\/job-workspace(?:\/([\w-]+))?$/);
     if(workspaceRoute){
@@ -387,6 +389,7 @@ export async function handleClients(request,response,url,identity){
         const record=records.find(r=>r.id===id&&accessible(r));
         if(!record)throw Error('Job not found.');
         const next=updateJobWorkspace(record,body,jobContext,event);
+        if(body.action==='allocate-team')checkCrewAvailability(records,id,record.installBooking.date,body.crew);
         if(body.action==='schedule')checkCrewAvailability(records,id,body.date,body.crew);
         await persist(records.map(r=>r.id===id?next:r));
         return detail(next);

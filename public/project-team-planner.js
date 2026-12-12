@@ -4,7 +4,16 @@ import {sydneyToday,dayPlus,teams,workloadTypes,workloadType} from './project-pl
 
 import {formatCrmDate} from './crm-standards.js';
 
-const columns=['Client Name','Client Details','Type of Work','Date for Month','Matt','Shane','Scott','Team A','Team B','Pull Team','Load Type'];
+const groups=[
+  ['Workflow',['Type of Work','Work Type','Open Day','Date','Load Type','Days Allowed','Client Name','Details']],
+  ['Electrician',['Matthew','Shane','Scott']],
+  ['Technician',['Team A','Team B','Pull Team']]
+];
+const tableHead='<colgroup span="8"></colgroup><colgroup span="3" class="ps-workers"></colgroup><colgroup span="3" class="ps-workers"></colgroup><thead><tr>'+
+  groups.map(([label,fields])=>'<th scope="colgroup" colspan="'+fields.length+'">'+label+'</th>').join('')+'</tr><tr>'+
+  groups.flatMap(([,fields])=>fields.map(field=>'<th scope="col">'+field+'</th>')).join('')+'</tr></thead>';
+const weekday=new Intl.DateTimeFormat('en-AU',{weekday:'long',timeZone:'UTC'});
+const dayCell=date=>'<td>'+weekday.format(new Date(date+'T12:00:00Z'))+'</td>';
 const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const storageKey='front-jobs-pick:team-drafts:v1';
 function select(label,values,current){
@@ -29,8 +38,15 @@ export function renderTeamPlanner(panel,root,records,visits,onQueue,working=fals
     const requests=working?(draft.requests|| (groupNames.includes(draft['Pull Team'])?[{team:draft['Pull Team'],work:''}]:[])):[];
     const client='<button class="ps-name" data-pick="'+esc(r.id)+'" title="Open Job Schedule">'+esc(name)+'</button>';
     const dateCell='<td>'+esc(formatCrmDate(v.date))+'</td>';
-    const main='<tr data-key="'+esc(key)+'"><td>'+client+'</td><td><button data-client="'+esc(r.id)+'" title="'+esc(info)+'">Details</button></td><td>'+esc(workloadType(v.work))+'</td>'+dateCell+assigned.map(tickCell).join('')+'<td>'+(working?select('Pull Team',groupNames,''):'<select aria-label="Pull Team in Job Schedule" disabled><option>—</option></select>')+'</td><td>'+esc(load)+'</td></tr>';
-    return main+requests.map((request,i)=>'<tr class="ps-team-request" data-key="'+esc(key)+'"><td>'+esc(name)+'</td><td>Team request</td><td><input data-work="'+i+'" aria-label="Requested type of work" placeholder="Type of work" maxlength="120" value="'+esc(request.work)+'"></td>'+dateCell+'<td></td>'.repeat(3)+groupNames.map(t=>tickCell(t===request.team?t:'')).join('')+'<td>'+esc(request.team)+'</td><td></td></tr>').join('');
+    const type=workloadType(v.work);
+    const plannedDays=new Set(visits.filter(other=>other.job.id===v.job.id&&workloadType(other.work)===type).map(other=>other.date)).size;
+    const days=r.fields['Days Allowed']||plannedDays;
+    const details='<button type="button" data-client="'+esc(r.id)+'" title="'+esc(info)+'">Details</button>';
+    const pull=working?select('Pull Team',groupNames,''):'<select aria-label="Pull Team in Job Schedule" disabled><option>—</option></select>';
+    const main='<tr data-key="'+esc(key)+'"><td>'+esc(type)+'</td><td>'+esc(v.job.workType||'—')+'</td>'+dayCell(v.date)+dateCell+
+      '<td>'+esc(load)+'</td><td>'+esc(days)+'</td><td>'+client+'</td><td>'+details+'</td>'+assigned.map(tickCell).join('')+'<td>'+pull+'</td></tr>';
+    return main+requests.map((request,i)=>'<tr class="ps-team-request" data-key="'+esc(key)+'"><td><input data-work="'+i+'" aria-label="Requested type of work" placeholder="Type of work" maxlength="120" value="'+esc(request.work)+'"></td><td>Team request</td>'+
+      dayCell(v.date)+dateCell+'<td></td><td>1</td><td>'+esc(name)+'</td><td>'+details+'</td>'+'<td></td>'.repeat(3)+groupNames.map(t=>tickCell(t===request.team?t:'')).join('')+'<td>'+esc(request.team)+'</td></tr>').join('');
   }
   function tickCell(label){
     return '<td>'+(label?'<span class="ps-assigned" role="img" aria-label="'+esc(label)+' assigned" title="'+esc(label)+'">&#10003;</span>':'')+'</td>';
@@ -44,13 +60,13 @@ export function renderTeamPlanner(panel,root,records,visits,onQueue,working=fals
     for(let date=month+'-01';date.startsWith(month);date=dayPlus(date,1)){
       const entries=visits.filter(v=>v.date===date&&clients.has(v.job.id)&&(!filter||workloadType(v.work)===filter));
       if(entries.length)body.push(...entries.map(visitRow));
-      else body.push('<tr class="ps-open-day"><td>—</td><td></td><td></td><td>'+esc(formatCrmDate(date))+'</td>'+ '<td></td>'.repeat(7)+'</tr>');
+      else if(!filter)body.push('<tr class="ps-open-day"><td></td><td></td>'+dayCell(date)+'<td>'+esc(formatCrmDate(date))+'</td>'+ '<td></td>'.repeat(10)+'</tr>');
     }
     const totals=workloadTypes.map(type=>{
       const count=visits.filter(v=>v.date.startsWith(month)&&workloadType(v.work)===type).length;
       return '<button data-type="'+type+'" aria-pressed="'+(filter===type)+'"><span>'+type+'</span><strong>'+count+'</strong></button>';
     }).join('');
-    root.innerHTML='<h2>'+(working?'Job Schedule':'Front Jobs Pick')+'</h2><section class="adm-kpis" aria-label="Monthly workload">'+totals+'</section><div class="ps-tools"><label>Month<input type="month" value="'+esc(month)+'"></label><label>Type of work<select data-filter><option value="">All work</option>'+workloadTypes.map(t=>'<option'+(t===filter?' selected':'')+'>'+t+'</option>').join('')+'</select></label><button type="button" data-queue>'+(working?'Schedule and calendar':'Job queue')+'</button></div><div class="adm-top"><div></div></div><div class="adm-scroll ps-register ps-month-sheet" tabindex="0"><table><colgroup><col><col><col><col>'+'<col class="ps-worker-col">'.repeat(6)+'<col></colgroup><thead><tr>'+columns.map(h=>'<th scope="col">'+h+'</th>').join('')+'</tr></thead><tbody>'+body.join('')+'</tbody></table></div><p role="status">'+(working?'Pull Team requests are drafts saved in this browser.':'System allocations · Select a client to review in Job Schedule.')+'</p>';
+    root.innerHTML='<h2>'+(working?'Job Schedule':'Front Jobs Pick')+'</h2><section class="adm-kpis" aria-label="Monthly workload">'+totals+'</section><div class="ps-tools"><label>Month<input type="month" value="'+esc(month)+'"></label><label>Type of work<select data-filter><option value="">All work</option>'+workloadTypes.map(t=>'<option'+(t===filter?' selected':'')+'>'+t+'</option>').join('')+'</select></label><button type="button" data-queue>'+(working?'Schedule and calendar':'Job queue')+'</button></div><div class="adm-top"><div></div></div><div class="adm-scroll ps-register ps-month-sheet" tabindex="0"><table>'+tableHead+'<tbody>'+(body.join('')||'<tr><td colspan="14">No matching work this month.</td></tr>')+'</tbody></table></div><p role="status">'+(working?'Pull Team requests are drafts saved in this browser.':'System allocations · Select a client to review in Job Schedule.')+'</p>';
     root.querySelector('[type=month]').onchange=e=>{if(e.target.value){month=e.target.value;draw();}};
     root.querySelectorAll('[data-type]').forEach(b=>b.onclick=()=>{filter=filter===b.dataset.type?'':b.dataset.type;draw();});
     root.querySelector('[data-filter]').onchange=e=>{filter=e.target.value;draw();};

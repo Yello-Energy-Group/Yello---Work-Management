@@ -108,7 +108,11 @@ export function bindRegisterScroll(panel){
   function sizeScroll(){
     const overflow=scroll.scrollWidth-scroll.clientWidth;
     top.hidden=overflow<=1;
-    if(!top.hidden)top.firstChild.style.width=(top.clientWidth+overflow)+'px';
+    if(!top.hidden){
+      top.style.setProperty('--register-scroll-width',scroll.clientWidth+'px');
+      top.firstChild.style.width=(top.clientWidth+overflow)+'px';
+      top.scrollLeft=scroll.scrollLeft;
+    }
   }
   sizeScroll();
   panel._adminResize=new ResizeObserver(sizeScroll);

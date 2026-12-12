@@ -1,5 +1,9 @@
 # Work Management CRM
 
+## Preserve the existing structure
+
+Make requested additions, removals, and edits within the existing CRM structure. Keep the established navigation, page layout, section and field order, and workflow in place outside the requested change. Change the structure only when the owner explicitly requests it. If a request requires a structural change the owner has not specified, confirm that change before implementing it.
+
 Systems Management contains Cross Bridge (existing crossover checks), Job Closed (signed-off jobs register) and Managers Review (visible and locked for this version). Defer the Order Management checklist decision until the other modules are complete.
 
 Cross Bridge follows the Work CRM Columns sheet. Admit the current Admin-approved order version and carry its sales approval forward. Show Client Name, Mid Status, per-job progress, the ten workbook checks, creation and update logs, then Submission. Each register check opens its source inside the job. Derive both views from the same saved evidence and approval version. Each completed check contributes 10%. Show blockers in the relevant check. The final rep call requires the other nine checks and STC clearance. Record its outcome before offering confirmed submission. A confirmed handover appears in Final Destination. Retain earlier handovers and carry open work across years.
@@ -356,6 +360,12 @@ Use one visit list for the front register and four-week calendar. Start weeks on
 
 Install Management follows Front Jobs Pick → Job Schedule → Job Booking → Allocate Team → Partial Install / Install → Handover Install. Scheduling reserves provisional crew capacity. Final team assignment follows the client booking. Partial work stays with Installation until full completion. Keep the Job Journey visible wherever the board shows it. Team users see plain stage indicators. Only Systems and Vick receive journey shortcut links. In signed-in deployments configure WORK_CRM_SYSTEMS_USER_IDS (comma-separated authenticated account IDs) and WORK_CRM_OWNER_USER_ID (Vick’s authenticated account ID).
 
+## Jobpack workflow values
+
+- In Front Jobpack and Project Jobpack, show OFP Value after Client Name. Read it from the current approved contract’s `OFP Balance`. Display the amount in Australian dollars and use a dash when the signed amount is missing. Leave the column blank on unallocated days and draft team requests.
+- Give each visible Jobpack column its own bordered cell in every row, including group headings and unallocated days. In Front Jobpack, hide columns with no values or usable controls across the displayed rows. Keep the remaining columns in their existing order.
+- In Front Jobpack, use deep red for Unallocated day and the same light teal for all scheduled work types in the Type of Work column.
+
 ## Jobpack unallocated days
 
-- Every unallocated date must show why. Show the roster reason for a fully blocked day. For an available day with no work, flag the missing explanation until management records the actual reason in Job Schedule. The system-owned Front Jobpack and the Project Jobpack under Job Schedule share the same dated explanation. Show it in the released-job calendar as well.
+- Every unallocated date must show why. In Front Jobpack, keep the row compact and open the dated explanation from the Unallocated day button in Type of Work. For a fully blocked day, show the roster explanation. For an available day with no work, flag a missing explanation and allow Management to record the reason in the pop-up. Use the same dated explanation in Project Jobpack and the released-job calendar.

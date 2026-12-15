@@ -2,7 +2,7 @@ import {renderSidebar,toggleSidebar} from './sidebar.js';
 import {menus,labels,routeHash,parseHash,recordApiPath,orderPages,opaqueSaleId,jobpackLabels,matchRecordedSalesVersions,archiveHash,archiveItemId,archiveRoutes} from './db-routes.js';
 import {salesYear,salesDay,salesPeriod,salesDashboardTotals,signedSaleMeasures,salesSystemTypes} from './sales-management-policy.js';
 import {crmYear,formatCrmDate} from './crm-standards.js';
-import {recordedJobProgress} from './db-job-progress.js';
+import {recordedJobProgress,recordedScheduling} from './db-job-progress.js';
 
 const panel=document.querySelector('#module-panel'),nav=document.querySelector('#workspace-navigation'),title=document.querySelector('#page-title');
 let epoch=0,controller,deadline=0,expiry,timedRefresh,generation,finance=false;
@@ -166,10 +166,11 @@ function payments(route,data,view,protectedReadOnly) {
 }
 function signedPaymentOrders(route,{record,records},view,protectedReadOnly) {
   const block=node('section');
+  const submission=r=>r.submission??'Unavailable';
   block.append(node('p','Values come from the signed order. Invoice, receipt, outstanding balance and settlement details are unavailable in this view.'));
   if(route.id){
     block.append(link('Back to signed orders',routeHash('payment-management',null,'signed-orders')),
-      node('h2',record.clientName),details([['Sale ID',record.saleId],['Signed payment method',record.paymentMethod],
+      node('h2',record.clientName),details([['Sale ID',record.saleId],['Submission',submission(record)],['Signed payment method',record.paymentMethod],
         ['Finance provider','Unavailable'],['Signed OFP Balance',money(record.ofpCents)],
         ['Source version',record.sourceVersion],['Order version',record.orderVersion]]));
     if(protectedReadOnly&&finance){
@@ -184,7 +185,7 @@ function signedPaymentOrders(route,{record,records},view,protectedReadOnly) {
   count.setAttribute('role','status');
   const columns=[
     ['Client Name',r=>link(r.clientName,routeHash('payment-management',r,'signed-orders'))],
-    ['Sale ID',r=>r.saleId],['Signed payment method',r=>r.paymentMethod],
+    ['Submission',submission],['Sale ID',r=>r.saleId],['Signed payment method',r=>r.paymentMethod],
     ['Signed OFP Balance',r=>money(r.ofpCents)],['Order version',r=>r.orderVersion],
   ];
   function draw(){
@@ -541,7 +542,7 @@ function order(route,r,protectedReadOnly) {
 }
 function job(r,role,view,protectedReadOnly) {
   const block=node('section');block.append(link('Back to eligible jobs','#job-management'),node('h2',r.signed.clientName),
-    details([['Job status',r.jobStatus],['Sale ID',r.saleId],['Source version',r.sourceVersion],['Order version',r.orderVersion],['Assigned Rep',r.assignedRep||'Unassigned'],['Signing rep',r.signed.signingRep],['Current release',r.releaseCurrent?'Verified':'Unavailable'],['Scheduling','Unavailable'],['Booking','Unavailable']]));
+    details([['Job status',r.jobStatus],['Sale ID',r.saleId],['Source version',r.sourceVersion],['Order version',r.orderVersion],['Assigned Rep',r.assignedRep||'Unassigned'],['Signing rep',r.signed.signingRep],['Current release',r.releaseCurrent?'Verified':'Unavailable'],['Scheduling',recordedScheduling(r)],['Booking','Unavailable']]));
   block.append(node('p','Posting team messages, changing instructions and final sign-off are unavailable.'));
   const progress=recordedJobProgress(r);
   if(progress.length){

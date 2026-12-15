@@ -11,6 +11,7 @@ import {fileURLToPath,pathToFileURL} from 'node:url';
 import {readHostedConfig} from './hosted-config.mjs';
 import {createHostedServer} from './hosted-runtime.mjs';
 import {parseNativeRoute,projectNativeRead,allowsNativeRole} from './native-read-routes.mjs';
+import {recordedScheduling} from '../public/db-job-progress.js';
 
 const financeAssets=['assigned-invoices.js','crm-standards.js','grid-model.js','grid.css','hosted-invoices.js','management.css','payment-display.js','payments.css','sales.css','styles.css'];
 const assets=[...financeAssets,'db-app.js','db-index.html','db-invalidate.js','db-job-progress.js','db-routes.js','sales-management-policy.js','sidebar.js'];
@@ -60,6 +61,22 @@ if(process.argv[2]==='--jobpack-status'){
   const id='00000000-0000-4000-8000-000000000901';
   const job={id,saleId:'WM-SALE-903',sourceVersion:2,orderVersion:3,releaseCurrent:true,
     signed:{clientName:'Synthetic Job',ofpCents:0,products:[]}};
+  const scheduled={...job,jobStatus:'Scheduled',jobFacts:[{kind:'schedule',sourceVersion:2,orderVersion:3}]};
+  assert.equal(recordedScheduling(scheduled),'Scheduled');
+  for(const change of [{releaseCurrent:false},{orderVersion:4},{sourceVersion:1},{jobFacts:[]},{jobStatus:'Install Booked'}])
+    assert.equal(recordedScheduling({...scheduled,...change}),'Unavailable');
+  for(const kind of ['Approved Submission','Management Approval Submission']){
+    const data={count:1,records:[{...job,signed:{...job.signed,kind}}]};
+    for(const suffix of ['?view=payment-facts','/'+id+'?view=payment-facts&sourceVersion=2&orderVersion=3']){
+      const route=parseNativeRoute({method:'GET',url:'/api/clients'+suffix},'https://example.test');
+      assert.equal(allowsNativeRole(route,'rep'),false);
+      const result=await projectNativeRead(route,'management',data);
+      const row=route.id?result.record:result.records[0];
+      assert.equal(row.submission,kind);
+      assert.equal(row.ofpCents,0);
+      assert.ok(!Object.hasOwn(row,'paid'));
+    }
+  }
   for(const suffix of ['?view=jobpack','/'+id+'?view=jobpack&sourceVersion=2&orderVersion=3']){
     const route=parseNativeRoute({method:'GET',url:'/api/job-management'+suffix},'https://example.test');
     for(const role of ['rep','projects','finance'])assert.equal(allowsNativeRole(route,role),false);

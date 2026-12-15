@@ -138,6 +138,7 @@ export function signedPaymentFacts({id,saleId,sourceVersion,orderVersion,signed}
   if ((paymentMethod!=null && typeof paymentMethod!=='string') || !validSignedCents(ofpCents))
     throw new RequestError(503,'Signed payment facts unavailable.');
   return {id,saleId,sourceVersion,orderVersion,clientName:signed.clientName,
+    submission:signed.kind,
     paymentMethod:paymentMethod?.trim()||null,ofpCents:ofpCents??null};
 }
 

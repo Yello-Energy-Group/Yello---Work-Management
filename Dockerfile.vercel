@@ -1,0 +1,24 @@
+FROM node:22-bookworm-slim
+RUN apt-get update && apt-get install -y --no-install-recommends poppler-utils \
+    && rm -rf /var/lib/apt/lists/*
+WORKDIR /app
+COPY --chown=node:node package.json package-lock.json ./
+RUN npm ci --omit=dev --ignore-scripts
+COPY --chown=node:node public/assigned-invoices.js public/crm-standards.js public/db-app.js \
+    public/db-index.html public/db-invalidate.js public/db-job-progress.js \
+    public/db-routes.js public/grid-model.js public/grid.css \
+    public/hosted-invoices.js public/management.css public/payment-display.js \
+    public/payments.css public/sales-management-policy.js public/sales.css \
+    public/sidebar.js public/styles.css ./public/
+COPY --chown=node:node scripts/assigned-invoices.mjs scripts/hosted-access-app.mjs scripts/hosted-access-db.mjs \
+    scripts/hosted-access-provider.mjs scripts/hosted-access-result.mjs scripts/hosted-access-runtime.mjs \
+    scripts/finance-binding.mjs scripts/hosted-combined-provider.mjs \
+    scripts/hosted-config.mjs scripts/hosted-provider.mjs scripts/hosted-runtime.mjs \
+    scripts/hosted-sign-in.mjs scripts/native-active-reader.mjs scripts/native-archive-reader.mjs \
+    scripts/native-order-projections.mjs \
+    scripts/native-payment-projection.mjs scripts/native-read-routes.mjs scripts/protected-native-ui.mjs \
+    scripts/request-error.mjs scripts/serve-hosted.mjs ./scripts/
+ENV PORT=8080
+EXPOSE 8080
+USER node
+CMD ["node", "scripts/serve-hosted.mjs"]

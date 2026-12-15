@@ -1,0 +1,714 @@
+import {renderSidebar,toggleSidebar} from './sidebar.js';
+import {menus,labels,routeHash,parseHash,recordApiPath,orderPages,opaqueSaleId,jobpackLabels,matchRecordedSalesVersions,archiveHash,archiveItemId,archiveRoutes} from './db-routes.js';
+import {salesYear,salesDay,salesPeriod,salesDashboardTotals,signedSaleMeasures,salesSystemTypes} from './sales-management-policy.js';
+import {crmYear,formatCrmDate} from './crm-standards.js';
+import {recordedJobProgress} from './db-job-progress.js';
+
+const panel=document.querySelector('#module-panel'),nav=document.querySelector('#workspace-navigation'),title=document.querySelector('#page-title');
+let epoch=0,controller,deadline=0,expiry,timedRefresh,generation,finance=false;
+let cancelSessionCheck;
+const protectedNative=Boolean(document.querySelector('meta[name="wm-protected-native"]'));
+const menuToggle=document.querySelector('#menu-toggle');
+function openMenu(open) {
+  document.querySelector('.sidebar').classList.toggle('menu-open',open);
+  menuToggle.setAttribute('aria-expanded',String(open));
+}
+menuToggle.addEventListener('click',()=>openMenu(menuToggle.getAttribute('aria-expanded')!=='true'));
+nav.addEventListener('click',event=>{if(!toggleSidebar(event)&&event.target.closest('a'))openMenu(false);});
+const suspended=()=>document.visibilityState==='hidden';
+const node=(tag,text,cls)=>{const el=document.createElement(tag);if(text!=null)el.textContent=text;if(cls)el.className=cls;return el;};
+const link=(text,href)=>{const el=node('a',text,'sales-button');el.href=href;return el;};
+const button=(text,fn)=>{const el=node('button',text,'sales-button');el.type='button';el.onclick=fn;return el;};
+const money=cents=>Number.isSafeInteger(cents)?new Intl.NumberFormat('en-AU',{style:'currency',currency:'AUD'}).format(cents/100):'Unavailable';
+const show=v=>v===null||v===undefined||v===''?'Unavailable':String(v);
+function clear(message='Checking access…') {
+  ++epoch;controller?.abort();controller=null;deadline=0;clearTimeout(expiry);clearTimeout(timedRefresh);
+  cancelSessionCheck?.();cancelSessionCheck=undefined;
+  nav.replaceChildren();title.textContent='Work Management';panel.replaceChildren(node('p',message));
+}
+function blocked(message) {
+  salesFilter=undefined;drilldown=undefined;
+  clear(message);panel.append(link('Sign in','/auth/login'),button('Check access',mount));
+}
+function showAuthRecovery() {
+  if(!protectedNative||window.wmAuthTransition()!=='expired')return false;
+  clear('Sign-in or sign-out could not be confirmed.');
+  panel.append(link('Retry sign-out','/auth/logout/retry'));
+  return true;
+}
+async function checkSession(view) {
+  if(!protectedNative)return request(view,'/api/session');
+  const waitMs=15_000;
+  const expires=Date.now()+waitMs;
+  const unavailable=()=>{if(view===epoch)blocked('Work Management access is temporarily unavailable.');};
+  let timer,cancel;
+  const wait=new Promise((_,reject)=>{
+    cancel=()=>{clearTimeout(timer);reject(Error('View changed.'));};
+    timer=setTimeout(unavailable,waitMs);
+  });
+  function requireTime(){
+    if(Date.now()<expires)return;
+    unavailable();
+    throw Error('View changed.');
+  }
+  cancelSessionCheck=cancel;
+  let session;
+  try{
+    session=await Promise.race([request(view,'/api/session',undefined,expires),wait]);
+  }catch(error){
+    requireTime();
+    throw error;
+  }finally{
+    clearTimeout(timer);
+    if(cancelSessionCheck===cancel)cancelSessionCheck=undefined;
+  }
+  requireTime();
+  return session;
+}
+function valid(view) {
+  if(view!==epoch||suspended()||window.wmChanging()||generation!==window.wmGeneration())return false;
+  if(Date.now()>=deadline){blocked('Session expired. Sign in again.');return false;}
+  return true;
+}
+async function request(view,path,options,authorizationExpires) {
+  const start=Date.now(),response=await fetch(path,{...options,cache:'no-store',signal:controller.signal});
+  const data=await response.json();
+  if(view!==epoch||suspended()||(authorizationExpires!==undefined&&Date.now()>=authorizationExpires))
+    throw Error('View changed.');
+  const financeGrant=response.headers.get('X-WM-Finance')==='1';
+  if(!response.ok){const err=Error(data.error || 'Request unavailable.');err.status=response.status;err.noteRejected=response.headers.get('X-WM-Note-Rejected')==='1';throw err;}
+  const remaining=response.headers.get('X-WM-Display-Ms');
+  if(remaining===null||!/^\d+$/.test(remaining))throw Error('Session deadline unavailable.');
+  deadline=Math.min(deadline,start+Number(remaining));
+  if(!valid(view))throw Error('Session expired.');
+  finance=financeGrant;
+  clearTimeout(expiry);expiry=setTimeout(()=>{if(view===epoch)blocked('Session expired. Sign in again.');},Math.max(0,deadline-Date.now()));
+  return data;
+}
+function table(columns,entries) {
+  const wrap=node('div',null,'sales-table-scroll'),t=node('table',null,'sales-table'),head=t.createTHead().insertRow();
+  for(const [label] of columns)head.append(node('th',label));
+  const body=t.createTBody();
+  for(const record of entries){
+    const row=body.insertRow();
+    for(const [,getter] of columns){const cell=row.insertCell(),v=getter(record);cell.append(v instanceof Node?v:document.createTextNode(show(v)));}
+    const anchor=row.querySelector('a');
+    if(anchor){row.onclick=e=>{if(!e.target.closest('a,button,input,select'))anchor.click();};row.onkeydown=e=>{if(e.target===row&&e.key==='Enter')anchor.click();};row.tabIndex=0;}
+  }
+  wrap.append(t);if(!entries.length)wrap.append(node('p','No matching records.'));return wrap;
+}
+function details(entries) {
+  const list=node('dl');for(const [label,value] of entries)list.append(node('dt',label),node('dd',show(value)));return list;
+}
+function select(label,values) {
+  const el=node('select');el.setAttribute('aria-label',label);
+  for(const value of values){const o=node('option',value);o.value=value;el.append(o);}return el;
+}
+function recordedSalesDate(value) {
+  if(typeof value!=='string'||!salesYear({fields:{'Sales Date':value.slice(0,10)}}))return null;
+  return salesDay({fields:{'Sales Date':value}})?value:null;
+}
+function policyRecord(record) {
+  const s=record.signed;
+  return {record,fields:{'Sales Date':recordedSalesDate(s.saleDate),'Sale Submission Path':s.kind,'System Type':s.systemType,'Site Type':s.site},
+    contracts:[{systemType:s.systemType,client:{'Site Type':s.site},products:s.products?.map(p=>({group:p.group,fields:{'System Size':p.capacity,'Battery Size':p.capacity}})),
+      extras:s.extras?.map(name=>({name,quantity:1})),price:{'OFP Pay Mode':s.paymentMethod,'Total Price':s.priceCents==null?null:s.priceCents/100,
+      'OFP Balance':s.ofpCents==null?null:s.ofpCents/100,'STC Value':s.stcCents==null?null:s.stcCents/100}}]};
+}
+function timeline(rows,section='sales-management',showInvoiceLinks=true) {
+  const list=node('div');
+  for(const e of rows){const entry=node('article',null,'job-entry');
+    if(e.client && e.sale)entry.append(node('strong',e.client+' | '+e.sale));
+    entry.append(node('small',show(e.person)+' · '+formatCrmDate(e.at)+' · V'+e.orderVersion),node('p',e.text),link('Open source',routeHash(section,{id:e.root,sourceVersion:e.sourceVersion,orderVersion:e.orderVersion})));
+    if(showInvoiceLinks&&e.kind==='payment'&&e.paymentSaleId)entry.append(link('Open invoice',routeHash('payment-management',{id:opaqueSaleId(e.paymentSaleId)})));
+    list.append(entry);
+  }return list;
+}
+function payments(route,data,view,protectedReadOnly) {
+  const block=node('section');
+  if(route.id&&data.missing===true){
+    block.append(link('Back to Payment Register','#payment-management/register'),
+      node('p','No assigned invoice is available for this Sale ID.'));
+    return block;
+  }
+  block.append(node('p','Read-only. Receipt recording, invoice packages, email and attachments are unavailable.'));
+  if(route.id){const r=data.record;block.append(link('Back to Payment Register','#payment-management/register'),node('h2',r.amounts.invoiceNo),
+    details([['Sale ID',r.saleId],['Client',r.name],['Booked',formatCrmDate(r.bookedDate,'Unavailable')],['Completed',formatCrmDate(r.completedDate,'Unavailable')],['Invoice due',formatCrmDate(r.amounts.dueDate,'Unavailable')],
+    ['Invoiced',money(r.totalInvoice)],['Paid',money(r.paid)],...(!protectedReadOnly?[['Outstanding',money(r.balance)]]:[])]));return block;}
+  const filters=node('div'),list=node('div'),error=node('p'),paged=pager(view);
+  error.setAttribute('role','alert');
+  function input(label,type){
+    const wrap=node('label',label),el=node('input');el.type=type;
+    wrap.append(el);filters.append(wrap);return el;
+  }
+  const search=input('Find a payment','search'),month=input('Month','month'),from=input('From','date'),to=input('To','date');
+  const dates=r=>[r.bookedDate,r.completedDate,r.amounts.dueDate].filter(Boolean);
+  const year=select('Payment year',['All years',...new Set(data.records.flatMap(dates).map(d=>d.slice(0,4)).sort().reverse())]);
+  const columns=[['Client Name',r=>link(r.name,routeHash('payment-management',r))],['Sale ID',r=>r.saleId],
+    ['Invoice',r=>r.amounts.invoiceNo],['Due',r=>formatCrmDate(r.amounts.dueDate,'Unavailable')],['Invoiced',r=>money(r.totalInvoice)],['Paid',r=>money(r.paid)]];
+  if(!protectedReadOnly)columns.push(['Outstanding',r=>money(r.balance)]);
+  function draw(){
+    if(!valid(view))return;
+    const invalid=from.value && to.value && from.value>to.value;
+    error.textContent=invalid?'To must be on or after From.':'';
+    const words=search.value.trim().toLowerCase().split(/\s+/);
+    const dateSelected=year.value!=='All years'||month.value||from.value||to.value;
+    const records=data.records.filter(r=>!invalid && words.every(w=>[r.name,r.saleId,r.amounts.invoiceNo].some(v=>String(v??'').toLowerCase().includes(w))) &&
+      (!dateSelected || dates(r).some(d=>(year.value==='All years'||d.startsWith(year.value)) && (!month.value||d.startsWith(month.value)) &&
+        (!from.value||d>=from.value)&&(!to.value||d<=to.value))));
+    list.replaceChildren(paged(columns,records));
+  }
+  const controls=[search,month,from,to,year];
+  for(const el of controls)el.addEventListener('input',draw);
+  filters.append(year,button('Clear filters',()=>{for(const el of controls)el.value=el===year?'All years':'';draw();}));
+  block.append(filters,node('p','Dates match booking, completion or invoice due date. Payment type and payment status classifications are unavailable.'),error,list);
+  draw();return block;
+}
+function signedPaymentOrders(route,{record,records},view,protectedReadOnly) {
+  const block=node('section');
+  block.append(node('p','Values come from the signed order. Invoice, receipt, outstanding balance and settlement details are unavailable in this view.'));
+  if(route.id){
+    block.append(link('Back to signed orders',routeHash('payment-management',null,'signed-orders')),
+      node('h2',record.clientName),details([['Sale ID',record.saleId],['Signed payment method',record.paymentMethod],
+        ['Finance provider','Unavailable'],['Signed OFP Balance',money(record.ofpCents)],
+        ['Source version',record.sourceVersion],['Order version',record.orderVersion]]));
+    if(protectedReadOnly&&finance){
+      block.append(link('Check assigned invoice for this sale',
+        routeHash('payment-management',{id:opaqueSaleId(record.saleId)})),
+        node('p','The invoice lookup uses the Sale ID across order versions.'));
+    }
+    return block;
+  }
+  const search=node('input'),rows=node('div'),count=node('p'),paged=pager(view);
+  search.type='search';search.setAttribute('aria-label','Search client or Sale ID');
+  count.setAttribute('role','status');
+  const columns=[
+    ['Client Name',r=>link(r.clientName,routeHash('payment-management',r,'signed-orders'))],
+    ['Sale ID',r=>r.saleId],['Signed payment method',r=>r.paymentMethod],
+    ['Signed OFP Balance',r=>money(r.ofpCents)],['Order version',r=>r.orderVersion],
+  ];
+  function draw(){
+    if(!valid(view))return;
+    const query=search.value.trim().toLowerCase();
+    const filtered=records.filter(r=>[r.clientName,r.saleId].some(value=>value.toLowerCase().includes(query)));
+    count.textContent=filtered.length+' of '+records.length+' signed orders';
+    rows.replaceChildren(paged(columns,filtered));
+  }
+  search.addEventListener('input',draw);
+  block.append(search,count,rows);
+  draw();return block;
+}
+function pager(view) {
+  let page=0;
+  return (columns,records)=>{
+    const pages=Math.max(1,Math.ceil(records.length/20));
+    page=Math.min(page,pages-1);
+    const wrap=node('div');
+    function draw(){
+      if(!valid(view))return;
+      const prev=button('Previous',()=>{if(valid(view)&&page>0){page--;draw();}});
+      const next=button('Next',()=>{if(valid(view)&&page<pages-1){page++;draw();}});
+      prev.disabled=page===0;next.disabled=page===pages-1;
+      wrap.replaceChildren(table(columns,records.slice(page*20,page*20+20)),prev,node('span',' Page '+(page+1)+' of '+pages+' '),next);
+    }
+    draw();return wrap;
+  };
+}
+const completedFields=[
+  ['Year','year'],['Sales Date','saleDate',true],['Historical Rep','historicalRep'],['System Size','systemSize'],
+  ['Retailer','retailer'],['Site Type','siteType'],
+];
+const completedDetailFields=[
+  ['Connection Type','connectionType'],['Roof Type','roofType'],['Height','height'],['Phase Type','phaseType'],['Grid Provider','gridProvider'],
+];
+const gridFields=[
+  ['Grid Status','status'],['Approval Number','approvalNumber'],['NMI','nmi'],['Grid Provider','provider'],
+  ['Grid Applied Date','appliedDate',true],['Grid Approval Date','approvalDate',true],
+];
+const archiveClient=r=>r.clientName||'Client name not recorded';
+const archiveText=value=>String(value??'').normalize('NFKC').trim().toLowerCase();
+const archiveField=(r,key,date)=>date?formatCrmDate(r[key]):r[key];
+function archiveRecord(r,boardId){
+  return r?.boardId===boardId&&typeof r.itemId==='string'&&archiveItemId.test(r.itemId);
+}
+const archiveSourceYear=r=>Number.isSafeInteger(r.year)?String(r.year):'unrecorded';
+const archiveChoices=(records,key)=>[...new Set(records.map(r=>r[key]).filter(Boolean))].sort((a,b)=>a.localeCompare(b,'en-AU'));
+const archiveMonthName=new Intl.DateTimeFormat('en-AU',{timeZone:'UTC',month:'long'});
+const archiveMonths=Array.from({length:12},(_,i)=>[String(i+1).padStart(2,'0'),archiveMonthName.format(new Date(Date.UTC(2026,i,1)))]);
+const archiveOptions=values=>values.map(value=>[value,value]);
+function archiveSearch(name,label,accessibleName=label){
+  const field=node('label',label+' '),input=node('input');
+  input.type='search';input.name=name;input.setAttribute('aria-label',accessibleName);
+  field.append(input);return field;
+}
+function archiveSelect(name,label,options){
+  const field=node('label',label+' '),input=node('select');input.name=name;
+  for(const [value,text] of [['','All'],...options]){
+    const option=node('option',text);option.value=value;input.append(option);
+  }
+  field.append(input);return field;
+}
+function archiveChoicesMenu(name,label,allLabel,options){
+  const field=node('div',null,'mg-filter-field'),menu=node('details'),summary=node('summary');
+  summary.setAttribute('aria-label',label);
+  const selection=node('span'),group=node('fieldset'),choices=node('div',null,'mg-filter-options');
+  group.append(node('legend',label,'mg-visually-hidden'),choices);summary.append(selection);
+  const checks=[['',allLabel],...options].map(([value,text])=>{
+    const input=node('input'),choice=node('label');input.type='checkbox';input.name=name;input.value=value;
+    input.defaultChecked=value==='';choice.append(input,node('span',text));choices.append(choice);
+    return {input,text};
+  });
+  const all=checks[0].input;
+  const update=()=>{
+    const selected=checks.slice(1).filter(({input})=>input.checked);
+    selection.textContent=selected.length===1?selected[0].text:selected.length?selected.length+' selected':allLabel;
+  };
+  menu.addEventListener('change',event=>{
+    if(event.target===all&&all.checked)for(const {input} of checks.slice(1))input.checked=false;
+    all.checked=!checks.slice(1).some(({input})=>input.checked);
+    update();
+  });
+  menu.addEventListener('keydown',event=>{
+    if(event.key==='Escape'&&menu.open){menu.open=false;summary.focus();}
+  });
+  menu.append(summary,group);field.append(node('span',label),menu);update();
+  return {field,close(){menu.open=false;update();}};
+}
+function filterCompletedArchive(records,filters){
+  const selected=key=>{const values=filters.getAll(key);return values.includes('')?[]:values;};
+  const years=selected('year'),months=selected('month'),reps=new Set(selected('rep').map(archiveText));
+  const name=archiveText(filters.get('client'));
+  return records.filter(r=>(!years.length||years.includes(archiveSourceYear(r)))
+    && (!months.length||months.includes(r.saleDate?.slice(5,7)))
+    && (!reps.size||reps.has(archiveText(r.historicalRep)))&&archiveText(r.clientName).includes(name));
+}
+function filterGridArchive(records,filters){
+  const client=archiveText(filters.get('client')),nmi=archiveText(filters.get('nmi'));
+  const status=filters.get('status'),provider=filters.get('provider'),year=filters.get('year'),month=filters.get('month');
+  return records.filter(r=>archiveText(r.clientName).includes(client)&&archiveText(r.nmi).includes(nmi)
+    && (!status||r.status===status)&&(!provider||r.provider===provider)
+    && (!year||r.appliedDate?.slice(0,4)===year)&&(!month||r.appliedDate?.slice(5,7)===month));
+}
+function archiveRegister(route,records,fields,view){
+  const completed=route.archive==='completedSales';
+  const block=node('section'),rows=node('div'),count=node('p'),form=node('form',null,'mg-register-tools mg-sales-filters');
+  const submit=node('button','Submit','sales-button primary');submit.type='submit';
+  const actions=node('div',null,'mg-filter-actions'),menus=[];
+  actions.append(submit,button('Clear',()=>{form.reset();apply(records);}));form.append(actions);
+  form.setAttribute('aria-label',completed?'Completed Sales filters':'Grid History filters');
+  if(completed){
+    const observedYears=new Set(records.map(archiveSourceYear));
+    const unrecorded=observedYears.delete('unrecorded');
+    const current=crmYear(),recordedYears=[...observedYears].map(Number);
+    const years=archiveOptions([
+      ...recordedYears.filter(year=>year<=current).sort((a,b)=>b-a),
+      ...recordedYears.filter(year=>year>current).sort((a,b)=>a-b),
+    ].map(String));
+    if(unrecorded)years.push(['unrecorded','Year Not Recorded']);
+    menus.push(archiveChoicesMenu('year','Sales year','All Years',years),
+      archiveChoicesMenu('month','Sales Date month','All Months',archiveMonths),
+      archiveChoicesMenu('rep','Historical Rep','All Reps',archiveOptions(archiveChoices(records,'historicalRep'))));
+    form.append(...menus.map(menu=>menu.field),archiveSearch('client','Client Name','Search completed sales'));
+  }else{
+    const years=[...new Set(records.map(r=>r.appliedDate?.slice(0,4)).filter(Boolean))].sort().reverse();
+    form.append(archiveSelect('status','Grid Status',archiveOptions(archiveChoices(records,'status'))),
+      archiveSelect('year','Year',archiveOptions(years)),archiveSelect('month','Month',archiveMonths),
+      archiveSearch('client','Client Name'),archiveSelect('provider','Grid Provider',archiveOptions(archiveChoices(records,'provider'))),
+      archiveSearch('nmi','NMI'));
+  }
+  count.setAttribute('role','status');
+  const referenceCount=node('strong'),dateCount=node('strong'),totals=node('div');
+  if(!completed){
+    totals.setAttribute('role','group');totals.setAttribute('aria-label','Recorded fields in matching archive rows');
+    for(const [label,value] of [['Approval reference recorded',referenceCount],['Approval date recorded',dateCount]]){
+      const item=node('p');item.append(node('span',label),document.createTextNode(' '),value);totals.append(item);
+    }
+  }
+  const columns=[['Client Name',r=>link(archiveClient(r),archiveHash(route.archive,r.itemId))],
+    ...fields.map(([label,key,date])=>[label,r=>archiveField(r,key,date)])];
+  function apply(matching){
+    if(!valid(view))return;
+    for(const menu of menus)menu.close();
+    count.textContent=matching.length+' of '+records.length+' archive records';
+    if(!completed){
+      referenceCount.textContent=matching.filter(r=>r.approvalNumber).length;
+      dateCount.textContent=matching.filter(r=>r.approvalDate).length;
+    }
+    rows.replaceChildren(pager(view)(columns,matching));
+  }
+  form.addEventListener('submit',event=>{
+    event.preventDefault();if(!valid(view))return;
+    const filters=new FormData(form);
+    apply(completed?filterCompletedArchive(records,filters):filterGridArchive(records,filters));
+  });
+  block.append(form,count,...(completed?[]:[totals]),rows);apply(records);return block;
+}
+async function archivedRecords(route,view){
+  const completed=route.archive==='completedSales';
+  const back=()=>link(completed?'Back to Completed Sales':'Back to Grid History',archiveHash(route.archive));
+  try{
+    const {record,records,count}=await request(view,recordApiPath(route));
+    const {boardId}=archiveRoutes[route.archive],fields=completed?completedFields:gridFields;
+    if(route.id){
+      if(!archiveRecord(record,boardId)||record.itemId!==route.id)throw Error('Archive record unavailable.');
+      const block=node('section'),detailFields=completed?[...fields,...completedDetailFields]:fields;
+      block.append(back(),node('h2',archiveClient(record)),details([
+        ['Source Item ID',record.itemId],...detailFields.map(([label,key,date])=>[label,archiveField(record,key,date)]),
+      ]));
+      return block;
+    }
+    if(!Array.isArray(records)||records.length!==count||records.some(r=>!archiveRecord(r,boardId))
+      ||new Set(records.map(r=>r.itemId)).size!==records.length)throw Error('Archive records unavailable.');
+    return archiveRegister(route,records,fields,view);
+  }catch(error){
+    if(error.status===401||!valid(view))throw error;
+    const message=error.status===403?'Archive access is denied.':error.status===404?'Archive record unavailable.':'Archive records are temporarily unavailable.';
+    const block=node('section');
+    if(route.id)block.append(back());
+    block.append(node('p',message));
+    return block;
+  }
+}
+function register(route,records,view) {
+  const paged=pager(view);
+  const block=node('section'),rows=node('div'),search=node('input');search.type='search';search.setAttribute('aria-label','Search records');
+  const years=[...new Set(records.map(r=>salesYear(policyRecord(r))||'Year Not Recorded'))].sort().reverse();
+  const year=select('Sales year',['All Years',...years]),rep=select('Assigned Rep',['All Reps',...new Set(records.map(r=>r.assignedRep||'Unassigned'))]);
+  const isJobRegister=route.area==='job-workspace'||route.area==='job-management';
+  const statuses=isJobRegister?[...new Set(records.map(r=>r.jobStatus).filter(Boolean))].sort():null;
+  const status=statuses?select('Job status',['All statuses',...statuses]):null;
+  if(status)status.options[0].value='';
+  const count=isJobRegister?node('p'):null;
+  function draw(){
+    if(!valid(view))return;
+    const filtered=records.filter(r=>(year.value==='All Years'||year.value===(salesYear(policyRecord(r))||'Year Not Recorded')) &&
+      (rep.value==='All Reps'||rep.value===(r.assignedRep||'Unassigned'))&&(!status?.value||r.jobStatus===status.value)&&
+      [r.signed.clientName,r.saleId,r.clientId,route.area==='admin'?r.signed.location:''].join(' ').toLowerCase().includes(search.value.toLowerCase()));
+    const cols=[['Client',r=>link(r.signed.clientName,routeHash(route.section,r))],['Sale ID',r=>r.saleId],['Client ID',r=>r.clientId],
+      ['Assigned Rep',r=>r.assignedRep||'Unassigned'],['Sales Date',r=>formatCrmDate(r.signed.saleDate)],['Submission',r=>r.signed.kind],['Order Version',r=>r.orderVersion]];
+    if(route.area==='admin')cols.push(['Location',r=>r.signed.location],['Release status',r=>r.releaseCurrent?'Released':'Release unverified'],['Crossover checks',()=>'Unavailable']);
+    if(route.area==='rep-clients')cols.push(['Latest shared note',r=>r.events.find(e=>e.kind==='shared-note')?.text || '—']);
+    if(isJobRegister){
+      cols.push(['Job status',r=>r.jobStatus]);
+      count.textContent=filtered.length+(filtered.length===1?' matching job':' matching jobs')+' out of '+records.length;
+    }
+    rows.replaceChildren(paged(cols.map(([label,fn])=>[label,typeof fn==='function'?fn:()=>fn]),filtered));
+  }
+  const controls=status?[year,rep,status,search]:[year,rep,search];
+  for(const el of controls)el.addEventListener('input',draw);
+  block.append(...controls);
+  if(count)block.append(count);
+  block.append(rows);draw();return block;
+}
+function jobpackRegister(route,records,view) {
+  const paged=pager(view),block=node('section'),rows=node('div'),count=node('p');
+  const search=node('input');search.type='search';search.setAttribute('aria-label','Search client or Sale ID');
+  count.setAttribute('role','status');
+  const columns=[
+    ['Client Name',r=>link(r.clientName,routeHash('job-management',r))],
+    ['OFP Value',r=>r.ofpCents==null?'—':money(r.ofpCents)],
+    ['System Type',r=>r.systemType?.trim()||'-'],
+    ['Status',()=> 'Release verified'],['Sale ID',r=>r.saleId],
+    ['Source version',r=>r.sourceVersion],['Order version',r=>r.orderVersion],
+    ['Details',r=>link('Signed Products',routeHash('install-management/'+route.page,r))],
+  ];
+  function draw(){
+    if(!valid(view))return;
+    const query=search.value.trim().toLowerCase();
+    const filtered=records.filter(r=>[r.clientName,r.saleId].some(value=>value.toLowerCase().includes(query)));
+    count.textContent=filtered.length+' of '+records.length+' released orders';
+    rows.replaceChildren(paged(columns,filtered));
+  }
+  search.addEventListener('input',draw);
+  block.append(node('p','Booking dates, crew, availability and day reasons are unavailable in the database view.'),
+    search,count,rows);
+  draw();return block;
+}
+function jobpackDetails(route,record) {
+  const block=node('section');
+  block.append(link('Back to Jobpack','#install-management/'+route.page),node('h2',record.clientName),
+    details([['Site Type',record.siteType],['System Type',record.systemType]]),
+    record.products==null?node('p','Signed products unavailable.'):
+      table([['Product',p=>p.name],['Quantity',p=>p.quantity],['Capacity',p=>p.capacity]],record.products));
+  return block;
+}
+let salesFilter;
+let drilldown;
+function salesScreen(route,records,view) {
+  const paged=pager(view);
+  const today=salesPeriod({}).period;
+  if(!salesFilter || salesFilter.generation!==generation) {
+    salesFilter={generation,year:today.slice(0,4),months:[today.slice(5)],reps:[],systems:[],search:'',metric:null};
+  }
+  const f=salesFilter,section=node('section'),form=node('form'),body=node('div');
+  const selectedYear=f.year==='Year Not Recorded'?[]:[f.year];
+  const years=[...new Set([today.slice(0,4),...selectedYear,...records.map(r=>salesYear(policyRecord(r))).filter(Boolean)])].sort().reverse();
+  const year=select('Sales year',[...years,'Year Not Recorded']);year.value=f.year;
+  const search=node('input');search.type='search';search.setAttribute('aria-label','Search records');search.value=f.search;
+  function choices(label,options,selected,display=value=>value) {
+    const group=node('fieldset');group.append(node('legend',label));
+    for(const value of options){
+      const wrap=node('label'),input=node('input');input.type='checkbox';input.value=value;input.checked=selected.includes(value);
+      wrap.append(input,document.createTextNode(display(value)));group.append(wrap);
+    }
+    form.append(group);
+    return ()=>Array.from(group.querySelectorAll('input:checked'),el=>el.value);
+  }
+  form.append(year,search);
+  const monthName=new Intl.DateTimeFormat('en-AU',{month:'long',timeZone:'UTC'});
+  const months=choices('Month',Array.from({length:12},(_,n)=>String(n+1).padStart(2,'0')),f.months,
+    value=>monthName.format(new Date(Date.UTC(2000,Number(value)-1,1))));
+  const monthGroup=form.querySelector('fieldset');
+  monthGroup.append(button('All months',()=>{for(const input of monthGroup.querySelectorAll('input'))input.checked=false;}));
+  const reps=choices('Rep name',[...new Set(records.map(r=>r.signed.signingRep).filter(Boolean))].sort(),f.reps);
+  const systems=choices('System type',salesSystemTypes,f.systems);
+  const submit=node('button','Submit');submit.type='submit';
+  form.append(submit,button('Clear',()=>{salesFilter=undefined;drilldown=undefined;mount();}));section.append(form,body);
+  form.onsubmit=e=>{
+    e.preventDefault();if(!valid(view))return;
+    Object.assign(f,{year:year.value,months:months(),reps:reps(),systems:systems(),search:search.value.trim(),metric:null});
+    if(drilldown){drilldown=undefined;mount();}else draw();
+  };
+  function draw(){
+    if(!valid(view))return;
+    const chosen=records.map(policyRecord).filter(item=>{
+      const r=item.record,day=salesDay(item);
+      return (day?day.slice(0,4)===f.year:f.year==='Year Not Recorded') &&
+        (!day || !f.months.length || f.months.includes(day.slice(5,7))) &&
+        (!f.reps.length || f.reps.includes(r.signed.signingRep)) && (!f.systems.length || f.systems.includes(r.signed.systemType)) &&
+        (!f.search || [r.signed.clientName,r.clientId,r.saleId,r.signed.location].join(' ').toLowerCase().includes(f.search.toLowerCase()));
+    });
+    const values=salesDashboardTotals(chosen,{}),totals=values.totals;
+    const metrics=node('div'),dashboard=route.section==='sales-dashboard';
+    function metric(key,label,value) {
+      const b=button(label,()=>{
+        if(!valid(view))return;
+        f.metric=key;
+        if(dashboard){
+          const cohort=values.ordersByMetric.orders;
+          drilldown={generation,versions:cohort.map(({record:r})=>({id:r.id,sv:r.sourceVersion,ov:r.orderVersion}))};
+          location.hash='#sales-management';
+        }else if(drilldown){mount();}else draw();
+      });
+      metrics.append(b,node('span',value));
+    }
+    metric('orders','Total No. of Sales',totals.orders);
+    const number=(m,k,unit)=>m.missing.includes(k)?'Unavailable':m[k]/1000+' '+unit;
+    for(const [key,label,value] of [
+      ['totalValue','Total Value',totals.missing.includes('totalValue')?'Unavailable':money(totals.totalValue)],
+      ['ofp','Total OFP Price',totals.missing.includes('ofp')?'Unavailable':money(totals.ofp)],
+      ['pv','PV sold',number(totals,'pv','kW')],['battery','Battery sold',number(totals,'battery','kWh')],
+      ...Object.entries(values.payments).map(([k,v])=>[k,k+' orders',v.orders+' / '+(v.missing.includes('value')?'Unavailable':money(v.value))]),
+      ...Object.entries({batteryOnly:'Battery Only',pvBattery:'PV + Battery',commercial:'Commercial',residential:'Residential',backup:'Backup Protection'}).map(([k,label])=>[k,label,totals.missing.includes(k)?'Unavailable':totals[k]])
+    ])metric(key,label,value);
+    metrics.append(node('p','Bank + Cash orders: '+totals.mixed));
+    if(f.metric)metrics.append(button('Clear metric',()=>{f.metric=null;drilldown=undefined;mount();}));
+    const visible=(f.metric?values.ordersByMetric[f.metric]:dashboard?values.ordersByMetric.orders:chosen)||[];
+    const cols=[['Client',r=>link(r.record.signed.clientName,routeHash('sales-management',r.record))],
+      ['Sale ID',r=>r.record.saleId],['Client ID',r=>r.record.clientId],['Sales Date',r=>formatCrmDate(r.fields['Sales Date'])],
+      ['Rep Name',r=>r.record.signed.signingRep],['System Type',r=>r.record.signed.systemType],['Site Type',r=>r.record.signed.site],
+      ['PV sold',r=>number(signedSaleMeasures(r),'pv','kW')],['Battery sold',r=>number(signedSaleMeasures(r),'battery','kWh')],
+      ['OFP Price',r=>money(r.record.signed.ofpCents)],['Signed price',r=>money(r.record.signed.priceCents)],
+      ['Submission',r=>r.record.signed.kind],['Completion',()=>'Unavailable']];
+    body.replaceChildren(metrics,paged(cols,visible));
+  }
+  draw();return section;
+}
+function order(route,r,protectedReadOnly) {
+  const block=node('section'),s=r.signed,page=route.page||'client',tabs=node('nav',null,'mg-status-filters');
+  for(const [slug,label] of Object.entries(orderPages))tabs.append(link(label,routeHash(route.section,r,slug)));
+  block.append(link('Back to register',routeHash(route.section==='job-source'?'job-management':route.section)),node('h2',s.clientName),tabs);
+  const outcomeStatus=route.section==='release-inbox'
+    ? [['Crossover release',r.releaseCurrent?'Verified':'Unavailable'],['Job status',r.jobStatus]]
+    : [['Completion status','Unavailable']];
+  const salesDate=route.section==='sales-management'?recordedSalesDate(s.saleDate):s.saleDate;
+  const fields={client:[['Sale ID',r.saleId],['Client ID',r.clientId],['Assigned Rep',r.assignedRep||'Unassigned'],['Signing rep',s.signingRep],['Sales Date',formatCrmDate(salesDate)]],
+    project:[['System Type',s.systemType],['Site',s.site],['Location',s.location],['Connection Type',s.connectionType]],
+    grid:[['Grid Provider',s.gridProvider],['NMI',s.nmi?.trim()||'Not given']],price:[['Signed total',money(s.priceCents)],['OFP',money(s.ofpCents)],['STC',money(s.stcCents)],['Payment method',s.paymentMethod]],
+    outcome:[['Signed submission',s.kind],['Source version',r.sourceVersion],['Order version',r.orderVersion],['Outstanding items',s.outstanding?.join(', ')||'None recorded'],...outcomeStatus]};
+  if(page==='products'){
+    block.append(s.products==null?node('p','Signed products unavailable.'):
+      table([['Product',p=>p.name],['Quantity',p=>p.quantity],['Capacity',p=>p.capacity]],s.products));
+    block.append(details([['Extras',s.extras==null?'Unavailable':s.extras.join(', ')||'None recorded']]));
+  }
+  else if(fields[page])block.append(details(fields[page]));else block.append(node('p','Documents or selected order page unavailable.'));
+  if(route.area==='clients')block.append(link('View client history',routeHash('activity-logs',r)));
+  if(route.area==='rep-clients')block.append(node('h3','Shared notes'),timeline(r.events,route.section));
+  if(route.section==='job-source')block.append(link('Back to job',routeHash('job-management',r)));
+  if(route.area==='admin')block.append(details([['Submission',s.kind],['Outstanding items',s.outstanding?.join(', ')||'None recorded'],['Release',r.releaseCurrent?'Verified':'Unavailable']]));
+  return block;
+}
+function job(r,role,view,protectedReadOnly) {
+  const block=node('section');block.append(link('Back to eligible jobs','#job-management'),node('h2',r.signed.clientName),
+    details([['Job status',r.jobStatus],['Sale ID',r.saleId],['Source version',r.sourceVersion],['Order version',r.orderVersion],['Assigned Rep',r.assignedRep||'Unassigned'],['Signing rep',r.signed.signingRep],['Current release',r.releaseCurrent?'Verified':'Unavailable'],['Scheduling','Unavailable'],['Booking','Unavailable']]));
+  block.append(node('p','Posting team messages, changing instructions and final sign-off are unavailable.'));
+  const progress=recordedJobProgress(r);
+  if(progress.length){
+    block.append(node('h3','Recorded evidence for this signed version'),details(progress));
+    block.append(node('p','These timestamps show when the evidence was recorded. Actual installation dates and crew are unavailable.'));
+  }
+  const newest=(a,b)=>Date.parse(b.at)-Date.parse(a.at)||String(b.id).localeCompare(String(a.id));
+  const facts=[...r.jobFacts].sort(newest);
+  const instructions=facts.filter(f=>f.kind==='instruction');
+  const describe=f=>node('p',[formatCrmDate(f.at),f.signer,f.description].filter(Boolean).join(' | '));
+  block.append(node('h3','Current instructions'),instructions.length?describe(instructions[0]):node('p','No current instructions recorded.'));
+  if(instructions.length>1){
+    const history=node('details');history.append(node('summary','Previous instructions'),...instructions.slice(1).map(describe));block.append(history);
+  }
+  const events=[...r.events,...facts.map(f=>({...f,root:r.id,person:f.signer||f.kind,text:f.description||f.kind,communication:f.kind==='conversation'}))].sort(newest);
+  const section=role==='projects'?'job-source':role==='rep'?(protectedReadOnly?'job-source':'assigned-records'):'sales-management';
+  const filters=node('nav'),list=node('div');filters.setAttribute('aria-label','Job timeline filters');
+  function draw(filter) {
+    if(!valid(view))return;
+    for(const item of filters.children)item.setAttribute('aria-pressed',String(item.textContent===filter));
+    list.replaceChildren(timeline(events.filter(e=>filter==='All activity'||Boolean(e.communication)===(filter==='Communication Logs')),
+      section,!protectedReadOnly||finance));
+  }
+  for(const label of ['All activity','System Logs','Communication Logs'])filters.append(button(label,()=>draw(label)));
+  block.append(node('h3','Job Timeline'),filters,list);draw('All activity');return block;
+}
+const receiptKey='wm-note-operations';
+function operations(){return JSON.parse(sessionStorage.getItem(receiptKey)||'[]');}
+function operationId(entry){return typeof entry==='string'?entry:entry.id;}
+function retain(entry){
+  if(!operations().some(current=>operationId(current)===entry.id))sessionStorage.setItem(receiptKey,JSON.stringify([...operations(),entry]));
+}
+function resolved(op){sessionStorage.setItem(receiptKey,JSON.stringify(operations().filter(entry=>operationId(entry)!==op)));}
+async function activity(route,data,view,actor,draft,protectedReadOnly) {
+  const block=node('section'),r=data.record,bar=node('nav');for(const [tab,label] of [['all','All Logs'],['communication','2-Way Logs']])
+    bar.append(link(label,routeHash('activity-logs',r,tab)));
+  block.append(bar);if(r)block.append(node('h2',r.signed.clientName),link('View all activity','#activity-logs/all'));
+  if(route.page==='communication' && !data.communicationsMapped)block.append(node('p','Two-way communication history is unavailable.'));
+  block.append(timeline(route.page==='communication'?data.events.filter(event=>event.communication):data.events,
+    'sales-management',!protectedReadOnly||finance));
+  if(protectedReadOnly||!r?.canNote||!data.form)return block;
+  const form=node('form'),label=node('label','Activity note'),input=node('textarea'),submit=node('button','Add note','sales-button'),
+    message=node('p');message.setAttribute('role','status');submit.type='submit';label.append(input);form.append(label,submit,message);block.append(form);
+  let pending,busy=false,unconfirmed=false;
+  const scope={actor,root:r.id,sourceVersion:r.sourceVersion,orderVersion:r.orderVersion};
+  if(draft && Object.entries(scope).every(([key,value])=>draft[key]===value))input.value=draft.text;
+  const reloadDraft=button('Reload note form',()=>{if(valid(view))mount({...scope,text:input.value});});
+  async function startSeparateNote(){
+    if(!valid(view))return;
+    unconfirmed=false;submit.disabled=false;startSeparate.remove();
+    message.textContent='The earlier note may still be saved. You can enter a separate note.';
+    input.focus();
+  }
+  const startSeparate=button('Start a separate note',startSeparateNote);
+  async function send(event) {
+    event.preventDefault();if(busy||unconfirmed||!valid(view))return;
+    if(!input.value.isWellFormed()||!input.value.trim()||[...input.value].length>4000){message.textContent='Enter between 1 and 4,000 characters.';return;}
+    if(pending&&pending.text!==input.value){message.textContent='Resolve the previous note before entering another.';return;}
+    const retrying=Boolean(pending);
+    pending??={operation:crypto.randomUUID(),text:input.value,form:data.form,revision:r.revision,sourceVersion:r.sourceVersion,orderVersion:r.orderVersion};
+    busy=true;submit.disabled=true;
+    try {retain({id:pending.operation,...scope});await request(view,'/api/activity/'+r.id+'/notes',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(pending)});
+      if(valid(view)){resolved(pending.operation);await mount();}
+    }catch(e){if(view!==epoch)return;
+      if(!retrying && e.noteRejected){
+        resolved(pending.operation);pending=undefined;
+        if(e.status===409){
+          unconfirmed=true;message.textContent='The record changed. Reload the note form to keep editing your draft.';
+          form.append(reloadDraft);return;
+        }
+      }
+      if(e.status===401||e.status===403||(e.status===404&&e.noteRejected)){blocked(e.message);return;}
+      if(!pending){message.textContent=e.message;return;}
+      message.textContent='Result unconfirmed. Retry this same note or check its receipt after signing in.';submit.textContent='Retry same note';
+    }finally{busy=false;submit.disabled=unconfirmed;}
+  }
+  form.addEventListener('submit',send);
+  for(const entry of operations()){
+    if(typeof entry!=='string' && Object.entries(scope).some(([key,value])=>entry[key]!==value))continue;
+    const op=operationId(entry);
+    try {const receipt=await request(view,'/api/note-receipts/'+op+'?root='+r.id+'&sourceVersion='+r.sourceVersion+'&orderVersion='+r.orderVersion);if(valid(view)){message.textContent='Previously submitted note confirmed · '+receipt.eventId;resolved(op);}}
+    catch(e){if(e.status!==404)throw e;unconfirmed=true;}
+  }
+  if(unconfirmed && valid(view)){
+    message.textContent='An earlier note is still unconfirmed. Refresh to check its receipt.';
+    submit.disabled=true;form.append(startSeparate);
+  }
+  return block;
+}
+async function mount(draft){
+  clear();if(suspended()||showAuthRecovery()||window.wmChanging())return;generation=window.wmGeneration();const view=epoch;controller=new AbortController();deadline=Infinity;
+  try {
+    const session=await checkSession(view);
+    const protectedReadOnly=session.protectedReadOnly===true;
+    const defaultHash=protectedReadOnly&&session.role==='rep'?'#job-management':'';
+    const archives=protectedNative&&protectedReadOnly&&session.role==='management'?session.archives:undefined;
+    const route=parseHash(location.hash||defaultHash,session.role,finance,archives);
+    if(drilldown && (generation!==drilldown.generation || route.section!=='sales-management'))drilldown=undefined;
+    if(route.redirect){location.replace(route.redirect);return;}
+
+    let content=node('p','This workflow is unavailable in the test database.');
+    if(route.archive)content=await archivedRecords(route,view);
+    else if(!route.unavailable){
+      const selection=route.area==='clients'&&!route.id?drilldown?.versions:undefined;
+      const data=selection&&!protectedReadOnly
+        ? await request(view,'/api/clients/versioned-register',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(selection)})
+        : await request(view,recordApiPath(route)).catch(error=>{
+          if(protectedReadOnly&&route.area==='payments'&&route.id&&error.status===404)return {missing:true};
+          throw error;
+        });
+      if(selection&&protectedReadOnly)data.records=matchRecordedSalesVersions(data.records,selection);
+      if(route.jobpack)content=route.id?jobpackDetails(route,data.record):jobpackRegister(route,data.records,view);
+      else if(route.signedPayments)content=signedPaymentOrders(route,data,view,protectedReadOnly);
+      else if(route.area==='payments')content=payments(route,data,view,protectedReadOnly);
+      else if(route.area==='activity')content=await activity(route,data,view,session.actor,draft,protectedReadOnly);
+      else if(!route.id && route.area==='clients')content=salesScreen(route,data.records,view);
+      else if(route.id)content=route.section==='job-source'?order(route,data.job,protectedReadOnly):route.area==='job-workspace'?job(data.job,session.role,view,protectedReadOnly):order(route,data.record,protectedReadOnly);
+      else content=register(route,data.records||data.jobs,view);
+    }
+    if(!valid(view))return;
+    const role=session.role,sections=menus[role],shortcuts=[];
+    if(role==='rep' && !protectedReadOnly && route.section!=='assigned-records')shortcuts.push(link('Assigned Records','#assigned-records'));
+    if(role==='management' && route.area==='payments')
+      shortcuts.push(link('Signed payment orders',routeHash('payment-management',null,'signed-orders')));
+    if(route.signedPayments && finance)shortcuts.push(link('Payment Register',routeHash('payment-management')));
+    if(role==='projects'||role==='management'){
+      if(route.section!=='release-inbox')shortcuts.push(link('Release Inbox','#release-inbox'));
+      if(route.section==='job-management'||route.section==='release-inbox')
+        shortcuts.push(link('Front Jobpack','#install-management/front-jobs-pick'));
+      if(route.jobpack)for(const [page,label] of Object.entries(jobpackLabels)){
+        if(page!==route.page)shortcuts.push(link(label,'#install-management/'+page));
+      }
+    }
+    function destination(id,group){
+      if(group)return null;
+      if(protectedReadOnly&&['assigned-records','admin-management','job-crossover-check'].includes(id))return null;
+      if(id==='dashboards/company-view' && role==='management')return '#sales-dashboard';
+      if(id==='dashboards/finance')return finance?'#'+id:null;
+      if(id==='payment-management'){
+        if(finance)return routeHash(id);
+        return role==='management'?routeHash(id,null,'signed-orders'):null;
+      }
+      if(id==='install-management/job-scheduling' && (role==='projects'||role==='management'))return '#'+id;
+      if(id==='job-crossover-check' && sections.includes('admin-management'))return '#'+id;
+      if(id.startsWith('activity-logs/') && sections.includes('activity-logs'))return '#'+id;
+      if(id==='completed-sales')return archives?.completedSales===true?archiveHash('completedSales'):null;
+      if(id==='grid-management')return archives?.gridHistory===true?archiveHash('gridHistory'):null;
+      if(id==='finance-management')return null;
+      return sections.includes(id)?'#'+id:null;
+    }
+    const active=route.section==='sales-dashboard'?'dashboards/company-view':route.section==='job-source'?'job-management':route.section;
+    renderSidebar(nav,{active,tab:route.page,destination});
+    title.textContent=(route.signedPayments?'Signed payment orders':route.jobpack?jobpackLabels[route.page]:labels[route.section])||'Work Management';
+    panel.replaceChildren(button('Refresh',mount),...shortcuts,content);
+    if(route.section==='job-crossover-check')timedRefresh=setTimeout(mount,60000);
+  }catch(e){if(view===epoch)blocked(e.message||'Workspace unavailable.');}
+}
+document.querySelector('.skip-link').addEventListener('click',event=>{event.preventDefault();document.querySelector('#main').focus();});
+window.addEventListener('hashchange',mount);
+window.addEventListener('pagehide',()=>clear());
+window.addEventListener('pageshow',mount);
+window.addEventListener('focus',mount);
+window.addEventListener('blur',()=>clear());
+document.addEventListener('visibilitychange',()=>suspended()?clear():mount());
+window.addEventListener('wm-session-change',()=>{if(!showAuthRecovery())clear();});
+window.addEventListener('wm-session-complete',()=>{
+  if(showAuthRecovery())return;
+  if(protectedNative&&window.wmChanging()){clear();return;}
+  if(window.wmChanging() || generation!==window.wmGeneration())blocked('Account changed. Check access again.');
+});
+mount();

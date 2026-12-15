@@ -1,0 +1,224 @@
+import {Socket} from 'node:net';
+import {checkServerIdentity} from 'node:tls';
+import {unavailable} from './hosted-access-provider.mjs';
+import {validAccessResult} from './hosted-access-result.mjs';
+import {validFinanceBinding} from './finance-binding.mjs';
+
+export const maxJsonReplyBytes=4*1024*1024;
+const textOid=25,cleanupMs=25;
+const signatures={
+  readiness:[],
+  open:['text','uuid','uuid','timestamptz','timestamptz','timestamptz','text'],
+  read:['text','text','text'],
+  retire:['text'],
+  pending:[],
+  finish:['text','bool']
+};
+const operations={
+  wm_preview_app:['readiness','open','read','retire','finish'],
+  wm_preview_worker:['pending','finish']
+};
+
+const label='[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?';
+const poolerHost=new RegExp('^(?:'+label+'\\.)+pooler\\.supabase\\.com$(?![\\s\\S])');
+
+export function databaseConfig(env,ref,worker){
+  const host=env.WORK_CRM_DB_HOST,password=env.WORK_CRM_DB_PASSWORD,ca=env.WORK_CRM_DB_TLS_CA;
+  const direct=host==='db.'+ref+'.supabase.co';
+  if(typeof host!=='string'||host.length>253||(!direct&&!poolerHost.test(host))
+    ||typeof password!=='string'||password.length===0
+    ||(ca!==undefined&&(typeof ca!=='string'||ca.trim().length===0))){
+    throw Error('Invalid hosted Work Management configuration.');
+  }
+  const role=worker?'wm_preview_worker':'wm_preview_app';
+  return {host,port:direct?5432:6543,user:direct?role:role+'.'+ref,role,password,ca};
+}
+
+// No application function calls or row access. Return a single boolean only.
+const readiness=`with expected(signature,body_hash,reader_role) as (values
+  ('wm_access.wm_access_read(text,text,text)','bd5e948daed7b9c3de1a6266a5195cacde2c38e13c402b3740d7298a026d3565','wm_preview_app'),
+  ('public.wm_records(text,uuid,integer,integer,jsonb)','a3f1b1312de8a5280bc0ca3cdcfee9182aad25b54d13aefd2c8063b95469aef5','authenticated')
+)
+select session_user='wm_preview_app' and current_user='wm_preview_app'
+  and current_setting('transaction_read_only')='on'
+  and count(*)=2 and bool_and(coalesce(
+    p.proowner='postgres'::regrole and p.prosecdef and p.prorettype='jsonb'::regtype
+    and not p.proretset and p.prolang=(select oid from pg_language where lanname='plpgsql')
+    and p.proconfig=array[case when reader_role='wm_preview_app'
+      then 'search_path=pg_catalog, pg_temp' else 'search_path=""' end]
+    and encode(sha256(convert_to(p.prosrc,'UTF8')),'hex')=body_hash
+    and has_function_privilege(reader_role,p.oid,'EXECUTE')
+    and has_function_privilege('wm_preview_app',p.oid,'EXECUTE')=(reader_role='wm_preview_app')
+    and not has_function_privilege('anon',p.oid,'EXECUTE')
+    and not has_function_privilege('wm_preview_worker',p.oid,'EXECUTE')
+    and (reader_role='authenticated' or (
+      not has_function_privilege('authenticated',p.oid,'EXECUTE')
+      and not has_function_privilege('service_role',p.oid,'EXECUTE')))
+    and p.proacl is not null and not exists (
+      select from aclexplode(p.proacl) a where a.grantee<>p.proowner
+        and (a.is_grantable or a.grantor<>p.proowner or
+          (a.grantee<>reader_role::regrole and
+            (reader_role<>'authenticated' or a.grantee<>'service_role'::regrole))))
+  ,false)) as ready from expected join pg_proc p on p.oid=to_regprocedure(signature)`;
+
+function statement(role,name){
+  if(name==='readiness')return readiness;
+  const args=signatures[name].map((type,index)=>'($'+(index+1)+'::pg_catalog.text)::pg_catalog.'+type);
+  const call='wm_access.wm_access_'+name+'('+args.join(',')+')';
+  const identity="session_user = '"+role+"' and current_user = '"+role+"'";
+  if(name==='finish'){
+    return `with result as materialized (select ${call} where ${identity})
+      select true as acknowledged from result`;
+  }
+  return `with result as materialized (
+      select coalesce(pg_catalog.to_json(${call})::pg_catalog.text,'null') as payload where ${identity}
+    ), sized as (
+      select payload,pg_catalog.octet_length(pg_catalog.convert_to(payload,'UTF8'))>${maxJsonReplyBytes} as overflow
+      from result
+    )
+    select overflow,case when overflow then null else payload end as payload from sized`;
+}
+
+function parseResult(name,values,rows){
+  if(!Array.isArray(rows)||rows.length!==1)throw unavailable();
+  const [row]=rows;
+  if(name==='readiness'){
+    if(row?.ready!==true||Object.keys(row).length!==1)throw unavailable();
+    return true;
+  }
+  if(name==='finish'){
+    if(row?.acknowledged!==true||Object.keys(row).length!==1)throw unavailable();
+    return;
+  }
+  if(row?.overflow!==false||typeof row.payload!=='string'||Object.keys(row).length!==2
+    ||Buffer.byteLength(row.payload,'utf8')>maxJsonReplyBytes)throw unavailable();
+  const value=JSON.parse(row.payload);
+  const finance=name==='read'&&values[1]==='finance-binding';
+  if(!(finance?validFinanceBinding(values,value):validAccessResult(name,values,value)))throw unavailable();
+  return value;
+}
+
+function socketFor(host,port,sockets,requireTime){
+  let allocated=false;
+  return (_options,targetHost,targetPort)=>new Promise((resolve,reject)=>{
+    requireTime();
+    if(allocated||targetHost!==host||targetPort!==port)throw unavailable();
+    allocated=true; // The driver may try to reconnect after a startup disconnect.
+    const socket=new Socket();
+    sockets.add(socket);
+    function settle(error){
+      socket.off('connect',connected);
+      socket.off('error',settle);
+      socket.off('close',closed);
+      if(error)reject(error);
+      else resolve(socket);
+    }
+    function closed(){settle(unavailable());}
+    function connected(){
+      try{requireTime();socket.setNoDelay(true);settle();}
+      catch(error){settle(error);}
+    }
+    socket.once('error',settle);
+    socket.once('close',closed);
+    socket.once('connect',connected);
+    try{socket.connect({host,port});}
+    catch(error){settle(error);}
+  });
+}
+
+async function endClient(client){
+  let timer;
+  try{
+    await Promise.race([
+      new Promise(resolve=>{timer=setTimeout(resolve,cleanupMs);}),
+      Promise.resolve().then(()=>client.end({timeout:0})).catch(()=>{})
+    ]);
+  }finally{clearTimeout(timer);}
+}
+
+const setTimeouts=`select pg_catalog.set_config('statement_timeout',$1::pg_catalog.text,true),
+  pg_catalog.set_config('idle_in_transaction_session_timeout',$1::pg_catalog.text,true)`;
+
+function denyOfflineSocket(){
+  throw Error('Offline Work Management cannot open database sockets.');
+}
+
+export function createDatabaseRpc(config,{createClient,timeoutMs=8000,offline=false}={}){
+  const {host,port,user,role,password,ca}=config;
+  if(!Object.hasOwn(operations,role)||((offline||createClient!==undefined)&&typeof createClient!=='function')||
+    !Number.isInteger(timeoutMs)||timeoutMs<1||timeoutMs>8000){
+    throw Error('Invalid hosted Work Management transport.');
+  }
+  const statements=new Map(operations[role].map(name=>[name,statement(role,name)]));
+  const limit=role==='wm_preview_worker'?8:4;
+  let active=0;
+  return async (name,values)=>{
+    if(!statements.has(name)||active>=limit||!Array.isArray(values)||values.length!==signatures[name].length){
+      throw unavailable();
+    }
+    const expires=performance.now()+timeoutMs;
+    active++;
+    const sockets=new Set();
+    let client,timer,closed=false;
+    function closeSockets(){
+      closed=true;
+      for(const socket of sockets)socket.destroy();
+      sockets.clear();
+    }
+    function requireTime(){
+      const remaining=expires-performance.now();
+      if(closed||remaining<=0){
+        closeSockets();
+        throw unavailable();
+      }
+      return remaining;
+    }
+    async function exchange(){
+      requireTime();
+      const connect=createClient??(await import('postgres')).default;
+      requireTime();
+      client=connect({host,port,user,password,database:offline?'wm-native-rehearsal':'postgres',
+        max:1,min:0,prepare:false,fetch_types:false,
+        connect_timeout:8,query_timeout:0,debug:false,onnotice:()=>{},sslnegotiation:'postgres',
+        ssl:{rejectUnauthorized:true,checkServerIdentity:(_name,cert)=>checkServerIdentity(host,cert),
+          ...(ca===undefined?{}:{ca})},
+        socket:offline?denyOfflineSocket:socketFor(host,port,sockets,requireTime)});
+      requireTime();
+      const result=await client.begin(async tx=>{
+        requireTime();
+        if(name==='readiness'||(name==='read'&&['native-active-read','finance-binding'].includes(values[1])))
+          await tx.unsafe('set transaction read only');
+        await tx.unsafe('set local search_path = pg_catalog, pg_temp');
+        const remaining=Math.ceil(requireTime());
+        await tx.unsafe(setTimeouts,[tx.typed(String(remaining),textOid)]);
+        requireTime();
+        const args=values.map(value=>tx.typed(value===null?null:String(value),textOid));
+        requireTime();
+        const rows=await tx.unsafe(statements.get(name),args,{simple:false});
+        requireTime();
+        const value=parseResult(name,values,rows);
+        requireTime();
+        return value;
+      });
+      requireTime();
+      return result;
+    }
+    try{
+      const deadline=new Promise((_,reject)=>{
+        timer=setTimeout(()=>{
+          closeSockets();
+          reject(unavailable());
+        },timeoutMs);
+      });
+      const result=await Promise.race([deadline,exchange()]);
+      requireTime();
+      return result;
+    }catch{throw unavailable();}
+    finally{
+      clearTimeout(timer);
+      closeSockets();
+      if(client)await endClient(client);
+      active--;
+    }
+  };
+}

@@ -48,6 +48,12 @@ reject(d => d.evidence.at(-1).resourceIds = []);
 reject(d => d.evidence.at(-2).assignmentId = id(25));
 reject(d => d.visits[0].assignment.date = later);
 reject(d => d.evidence.at(-1).kind = 'dispatch');
+// A completion at midnight Sydney is valid, one second earlier is the prior day.
+const midnight=structuredClone(data);
+midnight.evidence.at(-1).at='2026-12-14T13:00:00Z';
+assert.equal(reviewVisitDay(scope,midnight,today)[0].state,'completed');
+reject(d => d.evidence.at(-1).at='2026-12-14T12:59:59Z');
+reject(d => d.visits[0].date = d.evidence.at(-1).date = later);
 reject(d => d.evidence.at(-1).verified = false);
 reject(d => d.evidence.at(-1).visitId = id(10));
 reject(d => d.visits[0].date = d.evidence.at(-1).date = '2026-02-30');

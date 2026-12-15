@@ -33,7 +33,7 @@ function invoiceRecords(body,saleId){
 }
 
 export function createNativeActiveReader({rpc,unseal,verify,exchange,archiveReader}){
-  return async function readNative(id,route){
+  return async function readNative(id,route,discoverArchives=false){
     if(!id)throw signedOut();
     let until=Infinity;
     function observeTime(value){
@@ -110,23 +110,38 @@ export function createNativeActiveReader({rpc,unseal,verify,exchange,archiveRead
         return validateNativeRows(route,{count:body.count,records:body.records});
       }
       await read('identity');
+      const archiveScope=target=>Object.freeze({token,nativeSessionId:id,actorId:binding.userId,
+        providerSessionId:binding.providerId,boardId:archiveBoard(target)});
+      const designated=async selection=>archiveDesignation(
+        await callArchiveAdapter(()=>archiveReader.authorize(selection)),selection);
       if(!route){
+        const archives={};
+        if(discoverArchives===true&&binding.role==='management'&&archiveReader){
+          const names=['completedSales','gridHistory'];
+          const decisions=await Promise.all(names.map(async archive=>{
+            try{return await designated(archiveScope({area:'archive',archive,id:null}));}
+            catch(error){
+              if(error instanceof AccessError&&error.status===401)throw error;
+              return false;
+            }
+          }));
+          for(const [index,name] of names.entries())if(decisions[index]===true)archives[name]=true;
+        }
         await read('identity');
         await activeBinding(binding);
-        return {output:{actor:binding.actor,role:binding.role},until,finance:invoiceRoleAllowed&&finance};
+        return {output:{actor:binding.actor,role:binding.role},until,finance:invoiceRoleAllowed&&finance,
+          ...(Object.keys(archives).length?{archives}:{})};
       }
       if(archive){
         if(!archiveReader)throw unavailable();
-        const selection=Object.freeze({token,nativeSessionId:id,actorId:binding.userId,
-          providerSessionId:binding.providerId,boardId:archiveBoard(route)});
-        const designated=async()=>archiveDesignation(await callArchiveAdapter(()=>archiveReader.authorize(selection)),selection);
-        if(!await designated())throw denied();
+        const selection=archiveScope(route);
+        if(!await designated(selection))throw denied();
         const exact=Object.freeze({...selection,itemId:route.id});
         const result=await callArchiveAdapter(()=>archiveReader.read(exact));
         await read('identity');
         await activeBinding(binding);
         // The adapter's last decision binds the current session, native role and board together.
-        if(!await designated())throw denied();
+        if(!await designated(selection))throw denied();
         const output=projectArchiveRead(result,route,selection);
         return {output,until,finance:invoiceRoleAllowed&&finance};
       }

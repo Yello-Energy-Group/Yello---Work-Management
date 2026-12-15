@@ -109,7 +109,6 @@ export function createProtectedNativeUi(capability,{financeEntry=false}={}){
   const assignedInvoices=capability.assignedInvoices===true;
   const archiveReads=Object.hasOwn(capability,'archiveReads')?capability.archiveReads:false;
   if(typeof archiveReads!=='boolean')throw Error('Invalid protected Work Management archive capability.');
-  const archives=archiveReads?{completedSales:true,gridHistory:true}:null;
   const plain='text/html; charset=utf-8';
   const json=(response,result)=>sendNativeJson(response,result,{assignedInvoices});
   const login=financeEntry?loginPage.replace('</main>','<p><a href="/finance">Assigned Invoices sign-in</a></p></main>'):loginPage;
@@ -151,11 +150,17 @@ export function createProtectedNativeUi(capability,{financeEntry=false}={}){
         return send(response,plain,body,{head});
       }
       if(get&&path==='/api/session'){
-        const session=await capability.readNative(id,null);
+        const session=await capability.readNative(id,null,archiveReads);
         const {actor,role}=session.output;
         if(typeof actor!=='string'||!actor||!['management','rep'].includes(role))
           throw new AccessError(503,'Work Management is unavailable.');
-        const archiveCapability=role==='management'&&archives?{archives}:{};
+        const archives={};
+        if(archiveReads&&role==='management'&&session.archives){
+          for(const key of ['completedSales','gridHistory']){
+            if(Object.hasOwn(session.archives,key)&&session.archives[key]===true)archives[key]=true;
+          }
+        }
+        const archiveCapability=Object.keys(archives).length?{archives}:{};
         return json(response,{...session,output:{actor,role,protectedReadOnly:true,...archiveCapability}});
       }
       if(get&&(path==='/api/payments'||path?.startsWith('/api/payments/'))){
@@ -163,7 +168,7 @@ export function createProtectedNativeUi(capability,{financeEntry=false}={}){
         return json(response,await capability.readNative(id,paymentRoute(path)));
       }
       const archiveRoute=parseArchiveRoute(request);
-      if(archiveRoute&&archives)return json(response,await capability.readNative(id,archiveRoute));
+      if(archiveRoute&&archiveReads)return json(response,await capability.readNative(id,archiveRoute));
       if(get&&unavailableRead.test(path??'')){
         const session=await capability.readNative(id,null);
         if(archive.test(path)&&session.output.role!=='management')throw new AccessError(403,'Work Management access denied.');

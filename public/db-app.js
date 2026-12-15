@@ -226,7 +226,20 @@ const gridFields=[
   ['Grid Status','status'],['Approval Number','approvalNumber'],['NMI','nmi'],['Grid Provider','provider'],
   ['Grid Applied Date','appliedDate',true],['Grid Approval Date','approvalDate',true],
 ];
-const archiveClient=r=>r.clientName||'Client name not recorded';
+function archiveClient(r){
+  const name=r.clientName?.trim();
+  if(name)return name;
+  const item='Item '+r.itemId;
+  let description;
+  if(r.boardId===archiveRoutes.completedSales.boardId){
+    description=formatCrmDate(r.saleDate,'') || (Number.isSafeInteger(r.year)?'Archive year '+r.year:'')
+      || r.retailer?.trim() || (r.historicalRep?.trim()?'Rep '+r.historicalRep.trim():'');
+  }else{
+    description=r.approvalNumber?.trim()?'Approval '+r.approvalNumber.trim():
+      r.provider?.trim()||formatCrmDate(r.appliedDate,'')||r.status?.trim();
+  }
+  return description?item+' · '+description:item;
+}
 const archiveText=value=>String(value??'').normalize('NFKC').trim().toLowerCase();
 const archiveField=(r,key,date)=>date?formatCrmDate(r[key]):r[key];
 function archiveRecord(r,boardId){
@@ -281,17 +294,20 @@ function filterCompletedArchive(records,filters){
   const name=archiveText(filters.get('client'));
   return records.filter(r=>(!years.length||years.includes(archiveSourceYear(r)))
     && (!months.length||months.includes(r.saleDate?.slice(5,7)))
-    && (!reps.size||reps.has(archiveText(r.historicalRep)))&&archiveText(r.clientName).includes(name));
+    && (!reps.size||reps.has(archiveText(r.historicalRep)))&&archiveText(archiveClient(r)).includes(name));
 }
 function filterGridArchive(records,filters){
   const client=archiveText(filters.get('client')),nmi=archiveText(filters.get('nmi'));
   const status=filters.get('status'),provider=filters.get('provider'),year=filters.get('year'),month=filters.get('month');
-  return records.filter(r=>archiveText(r.clientName).includes(client)&&archiveText(r.nmi).includes(nmi)
+  return records.filter(r=>archiveText(archiveClient(r)).includes(client)&&archiveText(r.nmi).includes(nmi)
     && (!status||r.status===status)&&(!provider||r.provider===provider)
     && (!year||r.appliedDate?.slice(0,4)===year)&&(!month||r.appliedDate?.slice(5,7)===month));
 }
 function archiveRegister(route,records,fields,view){
+  if(!records.length)return node('p','No archive records available.');
   const completed=route.archive==='completedSales';
+  const anonymous=!records.some(r=>r.clientName?.trim());
+  const searchLabel=anonymous?'Item ID or label':'Client Name';
   const block=node('section'),rows=node('div'),count=node('p'),form=node('form',null,'mg-register-tools mg-sales-filters');
   const submit=node('button','Submit','sales-button primary');submit.type='submit';
   const actions=node('div',null,'mg-filter-actions'),menus=[];
@@ -306,16 +322,16 @@ function archiveRegister(route,records,fields,view){
       ...recordedYears.filter(year=>year>current).sort((a,b)=>a-b),
     ].map(String));
     if(unrecorded)years.push(['unrecorded','Year Not Recorded']);
-    menus.push(archiveChoicesMenu('year','Sales year','All Years',years),
+    menus.push(archiveChoicesMenu('year',anonymous?'Archive year':'Sales year','All Years',years),
       archiveChoicesMenu('month','Sales Date month','All Months',archiveMonths),
       archiveChoicesMenu('rep','Historical Rep','All Reps',archiveOptions(archiveChoices(records,'historicalRep'))));
-    form.append(...menus.map(menu=>menu.field),archiveSearch('client','Client Name','Search completed sales'));
+    form.append(...menus.map(menu=>menu.field),archiveSearch('client',searchLabel,anonymous?searchLabel:'Search completed sales'));
   }else{
     const years=[...new Set(records.map(r=>r.appliedDate?.slice(0,4)).filter(Boolean))].sort().reverse();
     form.append(archiveSelect('status','Grid Status',archiveOptions(archiveChoices(records,'status'))),
       archiveSelect('year','Year',archiveOptions(years)),archiveSelect('month','Month',archiveMonths),
-      archiveSearch('client','Client Name'),archiveSelect('provider','Grid Provider',archiveOptions(archiveChoices(records,'provider'))),
-      archiveSearch('nmi','NMI'));
+      archiveSearch('client',searchLabel),archiveSelect('provider','Grid Provider',archiveOptions(archiveChoices(records,'provider'))));
+    if(records.some(r=>Object.hasOwn(r,'nmi')))form.append(archiveSearch('nmi','NMI'));
   }
   count.setAttribute('role','status');
   const referenceCount=node('strong'),dateCount=node('strong'),totals=node('div');
@@ -325,8 +341,9 @@ function archiveRegister(route,records,fields,view){
       const item=node('p');item.append(node('span',label),document.createTextNode(' '),value);totals.append(item);
     }
   }
-  const columns=[['Client Name',r=>link(archiveClient(r),archiveHash(route.archive,r.itemId))],
-    ...fields.map(([label,key,date])=>[label,r=>archiveField(r,key,date)])];
+  const columns=[[anonymous?'Archive item':'Client Name',r=>link(archiveClient(r),archiveHash(route.archive,r.itemId))],
+    ...fields.filter(([,key])=>!anonymous||records.some(r=>Object.hasOwn(r,key)))
+      .map(([label,key,date])=>[label,r=>archiveField(r,key,date)])];
   function apply(matching){
     if(!valid(view))return;
     for(const menu of menus)menu.close();
@@ -342,6 +359,7 @@ function archiveRegister(route,records,fields,view){
     const filters=new FormData(form);
     apply(completed?filterCompletedArchive(records,filters):filterGridArchive(records,filters));
   });
+  if(anonymous)block.append(node('p','Client names are unavailable in this view. Use the source item ID to identify a record.'));
   block.append(form,count,...(completed?[]:[totals]),rows);apply(records);return block;
 }
 async function archivedRecords(route,view){
@@ -353,8 +371,11 @@ async function archivedRecords(route,view){
     if(route.id){
       if(!archiveRecord(record,boardId)||record.itemId!==route.id)throw Error('Archive record unavailable.');
       const block=node('section'),detailFields=completed?[...fields,...completedDetailFields]:fields;
-      block.append(back(),node('h2',archiveClient(record)),details([
-        ['Source Item ID',record.itemId],...detailFields.map(([label,key,date])=>[label,archiveField(record,key,date)]),
+      block.append(back(),node('h2',archiveClient(record)));
+      if(!record.clientName?.trim())block.append(node('p','Client name unavailable in this view.'));
+      block.append(details([
+        ['Source Item ID',record.itemId],...detailFields.filter(([,key])=>Object.hasOwn(record,key))
+          .map(([label,key,date])=>[label,archiveField(record,key,date)]),
       ]));
       return block;
     }

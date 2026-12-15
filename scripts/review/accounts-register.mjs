@@ -1,6 +1,7 @@
 import {recordedPaymentFacts} from '../native-payment-projection.mjs';
 import {RequestError} from '../request-error.mjs';
 import {projectAssignedInvoices} from '../assigned-invoices.mjs';
+import {sydneyEvidenceDay} from './evidence-day.mjs';
 
 // Proposed private reader output. Only the authenticated, assignment-scoped RPC
 // may supply the Accounts evidence. No request fields or local workflow state.
@@ -45,7 +46,8 @@ function verifiedDay(event,invoice,today){
   if(event.saleId!==invoice.saleId||event.invoiceId!==invoice.id)throw invalid();
   if(event.verified!==true||!text(event.reference)||!text(event.by)||!text(event.at))return null;
   const date=day(event.date);
-  if(!date||date>today||!Number.isFinite(Date.parse(event.at)))throw invalid();
+  const verified=sydneyEvidenceDay(event.at);
+  if(!date||!verified||date>verified||verified>today)throw invalid();
   return date;
 }
 
@@ -103,7 +105,7 @@ export function reviewAccountsRegister(result,saleId,today){
     else if(row.approved_intake===true)register='New Clients';
     // Never chase an unexplained split or a fully covered invoice. Accounts
     // must reconcile an overpayment before either portion can be aged.
-    const ageFrom=invoice.customerBalance>0 && invoice.lenderBalance>=0 &&
+    const ageFrom=invoice.customerBalance>0 && invoice.lenderBalance>=0 && !row.accountsInvoice?.completion?.verified &&
       facts.totalInvoice>facts.paid ? invoice.delivered : null;
     return {saleId:facts.saleId,clientName:facts.name,registerDate,register,issued:invoice.issued,
       delivered:invoice.delivered,customerBalance:invoice.customerBalance,lenderBalance:invoice.lenderBalance,ageFrom};

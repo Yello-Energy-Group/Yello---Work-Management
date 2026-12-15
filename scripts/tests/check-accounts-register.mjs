@@ -23,6 +23,13 @@ assert.equal(read(null,{booked_date:null}).register,null);
 assert.equal(read(null).issued,null);
 assert.equal(read(null).customerBalance,null);
 assert.equal(read(invoice).ageFrom,null);
+for(const at of ['2026-12-01T12:59:59Z','2026-12-16T00:00:00Z','2026-02-30T00:00:00Z','2026-12-02']){
+  assert.throws(()=>read({...invoice,issue:{...invoice.issue,at}}),{status:503});
+}
+assert.equal(read({...invoice,issue:{...invoice.issue,at:'2026-12-01T13:00:00Z'}}).issued,'2026-12-02');
+assert.equal(read({...delivered,completion}).ageFrom,null);
+assert.equal(read({...delivered,completion}).register,'Client Ready');
+assert.equal(read({...delivered,receipts:[customer,payout]}).ageFrom,null);
 assert.equal(read(invoice).lenderBalance,8000);
 assert.equal(read({...delivered,remittanceAdvice:'pending',customerCents:0,lenderCents:10000}).ageFrom,null);
 assert.equal(read({...delivered,remittanceAdvice:'pending'}).customerBalance,2000);

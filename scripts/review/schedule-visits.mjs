@@ -1,5 +1,6 @@
 // Offline reference only. The trusted source must supply a complete, scoped
 // snapshot and independently verified evidence. This is not an access check.
+import {sydneyEvidenceDay} from './evidence-day.mjs';
 const positive = n => Number.isSafeInteger(n) && n > 0;
 const uuid = s => typeof s === 'string' && /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/.test(s);
 const day = s => typeof s === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(s) &&
@@ -49,6 +50,7 @@ export function reviewVisitDay(scope, snapshot, date, resourceId = null) {
       continue;
     }
     requireValid(day(v.date));
+    if (v.state === 'completed') requireValid(v.date <= sydneyEvidenceDay(proof.at));
     const a = v.assignment;
     requireValid(proof.assignmentId === (a?.id ?? null) && Array.isArray(proof.resourceIds));
     if (a === null) requireValid(proof.resourceIds.length === 0);

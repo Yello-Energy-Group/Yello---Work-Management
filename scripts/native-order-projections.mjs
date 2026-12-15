@@ -158,6 +158,14 @@ export function projectsSignedDetail(record) {
     gridProvider:optionalText(s.gridProvider),nmi:optionalText(s.nmi),products:operationalProducts(s.products)}};
 }
 
+// Only these wm_records states describe scheduling for the current release.
+// Other job statuses can include earlier-version facts. Never infer a visit.
+function jobpackSchedule(record,role) {
+  if(role!=='management')return {};
+  const status=record.jobStatus;
+  return {scheduleStatus:status==='Scheduled'||status==='Ready to Schedule'?status:null};
+}
+
 function jobpackSignedDetail({id,saleId,sourceVersion,orderVersion,signed:s}) {
   if (!isObject(s)) throw workspaceUnavailable();
   return {id,saleId:requiredText(saleId),sourceVersion,orderVersion,clientName:requiredText(s.clientName),
@@ -177,7 +185,7 @@ export async function readReleaseInbox(url,id,rpc,role) {
   if (records.some(record=>record.releaseCurrent!==true)) throw new RequestError(503,'Release Inbox unavailable.');
   if (id) {
     const record=exactOrderRecord(records,id,version);
-    return {record:jobpack?jobpackSignedDetail(record):role==='projects'?projectsSignedDetail(record):record};
+    return {record:jobpack?{...jobpackSignedDetail(record),...jobpackSchedule(record,role)}:role==='projects'?projectsSignedDetail(record):record};
   }
   if (jobpack) return {records:records.map(record=>{
     const {id,saleId,sourceVersion,orderVersion,signed}=record;
@@ -185,7 +193,8 @@ export async function readReleaseInbox(url,id,rpc,role) {
     if (!validSignedCents(ofpCents))
       throw new RequestError(503,'Jobpack unavailable.');
     return {id,saleId:requiredText(saleId),sourceVersion,orderVersion,
-      clientName:requiredText(signed?.clientName),systemType:optionalText(signed?.systemType),ofpCents:ofpCents??null};
+      clientName:requiredText(signed?.clientName),systemType:optionalText(signed?.systemType),ofpCents:ofpCents??null,
+      ...jobpackSchedule(record,role)};
   })};
   return {records:records.map(record=>workspaceRecord(record,false))};
 }

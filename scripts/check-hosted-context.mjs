@@ -10,6 +10,7 @@ import {join,resolve} from 'node:path';
 import {fileURLToPath,pathToFileURL} from 'node:url';
 import {readHostedConfig} from './hosted-config.mjs';
 import {createHostedServer} from './hosted-runtime.mjs';
+import {parseNativeRoute,projectNativeRead,allowsNativeRole} from './native-read-routes.mjs';
 
 const financeAssets=['assigned-invoices.js','crm-standards.js','grid-model.js','grid.css','hosted-invoices.js','management.css','payment-display.js','payments.css','sales.css','styles.css'];
 const assets=[...financeAssets,'db-app.js','db-index.html','db-invalidate.js','db-job-progress.js','db-routes.js','sales-management-policy.js','sidebar.js'];
@@ -54,6 +55,27 @@ for(const [,path] of (await read('public/db-index.html')).matchAll(/(?:src|href)
 assert.ok(!sourceFiles.some(name=>/fixture|\/tests\/|client-api|revocation-store|start-local|serve-native-hosted/i.test(name)));
 console.log('Protected Docker context contains the explicit Finance and native read dependency graph, non-root launcher and locked dependency.');
 if(process.argv.length===3&&process.argv[2]==='--package-only')process.exit(0);
+
+if(process.argv[2]==='--jobpack-status'){
+  const id='00000000-0000-4000-8000-000000000901';
+  const job={id,saleId:'WM-SALE-903',sourceVersion:2,orderVersion:3,releaseCurrent:true,
+    signed:{clientName:'Synthetic Job',ofpCents:0,products:[]}};
+  for(const suffix of ['?view=jobpack','/'+id+'?view=jobpack&sourceVersion=2&orderVersion=3']){
+    const route=parseNativeRoute({method:'GET',url:'/api/job-management'+suffix},'https://example.test');
+    for(const role of ['rep','projects','finance'])assert.equal(allowsNativeRole(route,role),false);
+    const read=overrides=>projectNativeRead(route,'management',{count:1,records:[{...job,...overrides}]});
+    for(const jobStatus of ['Scheduled','Ready to Schedule','Install Booked','Ready for sign-off','Closed',null]){
+      const output=await read({jobStatus});
+      const row=route.id?output.record:output.records[0];
+      assert.equal(row.scheduleStatus,['Scheduled','Ready to Schedule'].includes(jobStatus)?jobStatus:null);
+      assert.ok(!Object.hasOwn(row,'bookedDate'));
+    }
+    await assert.rejects(read({releaseCurrent:false}));
+    if(route.id)await assert.rejects(read({orderVersion:4}));
+  }
+  console.log('Jobpack list and detail verified for current release, exact version and Management scope.');
+  process.exit(0);
+}
 
 const portProbe=createServer().listen(0,'127.0.0.1');
 await once(portProbe,'listening');

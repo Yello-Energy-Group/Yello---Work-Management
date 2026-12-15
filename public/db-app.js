@@ -408,7 +408,7 @@ function jobpackRegister(route,records,view) {
     ['Client Name',r=>link(r.clientName,routeHash('job-management',r))],
     ['OFP Value',r=>r.ofpCents==null?'—':money(r.ofpCents)],
     ['System Type',r=>r.systemType?.trim()||'-'],
-    ['Status',()=> 'Release verified'],['Sale ID',r=>r.saleId],
+    ['Status',r=>r.scheduleStatus??'Release verified'],['Sale ID',r=>r.saleId],
     ['Source version',r=>r.sourceVersion],['Order version',r=>r.orderVersion],
     ['Details',r=>link('Signed Products',routeHash('install-management/'+route.page,r))],
   ];
@@ -420,14 +420,15 @@ function jobpackRegister(route,records,view) {
     rows.replaceChildren(paged(columns,filtered));
   }
   search.addEventListener('input',draw);
-  block.append(node('p','Booking dates, crew, availability and day reasons are unavailable in the database view.'),
+  block.append(node('p','All listed orders have a verified release. Scheduling does not confirm a visit. Booking dates, crew, availability and day reasons are unavailable in the database view.'),
     search,count,rows);
   draw();return block;
 }
 function jobpackDetails(route,record) {
   const block=node('section');
   block.append(link('Back to Jobpack','#install-management/'+route.page),node('h2',record.clientName),
-    details([['Site Type',record.siteType],['System Type',record.systemType]]),
+    details([['Site Type',record.siteType],['System Type',record.systemType],
+      ...(record.scheduleStatus?[['Scheduling',record.scheduleStatus]]:[])]),
     record.products==null?node('p','Signed products unavailable.'):
       table([['Product',p=>p.name],['Quantity',p=>p.quantity],['Capacity',p=>p.capacity]],record.products));
   return block;

@@ -136,7 +136,10 @@ async function endClient(client){
   }finally{clearTimeout(timer);}
 }
 
-const setTimeouts=`select pg_catalog.set_config('statement_timeout',$1::pg_catalog.text,true),
+// Apply all three transaction-local settings in one round trip. Keep the
+// read-only declaration first, and execute the reader only after setup succeeds.
+const setupTransaction=`select pg_catalog.set_config('search_path','pg_catalog, pg_temp',true),
+  pg_catalog.set_config('statement_timeout',$1::pg_catalog.text,true),
   pg_catalog.set_config('idle_in_transaction_session_timeout',$1::pg_catalog.text,true)`;
 
 function denyOfflineSocket(){
@@ -188,9 +191,8 @@ export function createDatabaseRpc(config,{createClient,timeoutMs=8000,offline=fa
         requireTime();
         if(name==='readiness'||(name==='read'&&['native-active-read','finance-binding'].includes(values[1])))
           await tx.unsafe('set transaction read only');
-        await tx.unsafe('set local search_path = pg_catalog, pg_temp');
         const remaining=Math.ceil(requireTime());
-        await tx.unsafe(setTimeouts,[tx.typed(String(remaining),textOid)]);
+        await tx.unsafe(setupTransaction,[tx.typed(String(remaining),textOid)]);
         requireTime();
         const args=values.map(value=>tx.typed(value===null?null:String(value),textOid));
         requireTime();

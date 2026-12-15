@@ -703,7 +703,9 @@ async function mount(draft){
 document.querySelector('.skip-link').addEventListener('click',event=>{event.preventDefault();document.querySelector('#main').focus();});
 window.addEventListener('hashchange',mount);
 window.addEventListener('pagehide',()=>clear());
-window.addEventListener('pageshow',mount);
+// The module starts the initial read below. Only a restored document needs
+// another pageshow read; a normal pageshow would abort and restart sign-in checks.
+window.addEventListener('pageshow',event=>{if(event.persisted)mount();});
 window.addEventListener('focus',mount);
 window.addEventListener('blur',()=>clear());
 document.addEventListener('visibilitychange',()=>suspended()?clear():mount());

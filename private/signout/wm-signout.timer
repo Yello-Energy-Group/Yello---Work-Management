@@ -1,0 +1,11 @@
+[Unit]
+Description=Poll for Work Management test sign-outs once a minute
+
+[Timer]
+OnActiveSec=1min
+OnUnitActiveSec=1min
+AccuracySec=1s
+Unit=wm-signout.service
+
+[Install]
+WantedBy=timers.target

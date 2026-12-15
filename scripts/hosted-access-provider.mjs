@@ -54,6 +54,7 @@ export function createHostedAccessProvider({auth,rpc,key,nativeReader}){
     try{confirmed=(await logout(decrypt(encryptedToken,id))).status===204;}
     catch{return;/* A transient provider failure leaves retirement material queued. */}
     await rpc('finish',[id,confirmed]);
+    return confirmed;
   }
 
   return {
@@ -94,7 +95,9 @@ export function createHostedAccessProvider({auth,rpc,key,nativeReader}){
     },
     async retrySignOut(){
       const pending=await rpc('pending',[]);
-      await Promise.allSettled(pending.map(({id,token})=>retireAtProvider(id,token)));
+      const results=await Promise.allSettled(pending.map(({id,token})=>retireAtProvider(id,token)));
+      const confirmed=results.filter(r=>r.status==='fulfilled'&&r.value===true).length;
+      return {leased:pending.length,confirmed,unconfirmed:pending.length-confirmed};
     }
   };
 }

@@ -176,5 +176,5 @@ export function createNativeAccessRuntime(env,options){
 }
 
 export async function retireHostedAccess(env,options){
-  await runtime(env,true,options).provider.retrySignOut();
+  return runtime(env,true,options).provider.retrySignOut();
 }

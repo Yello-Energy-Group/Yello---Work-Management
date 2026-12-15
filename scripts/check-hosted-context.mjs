@@ -231,6 +231,14 @@ try{
   const other=await login('other@example.test');
   const empty=await login('empty@example.test');
   const sales=await login('sales@example.test');
+  const shell=(await expect(get('/',finance),200)).body;
+  assert.deepEqual([...shell.matchAll(/href="([^"]+\.css)"/g)].map(m=>m[1]),['/invoice-styles.css']);
+  assert.match(shell,/Loading assigned invoices/);
+  await expect(get('/invoice-styles.css'),401);
+  await expect(get('/invoice-styles.css',sales),403);
+  const styles=(await expect(get('/invoice-styles.css',finance),200)).body;
+  assert.equal(styles.replaceAll('\r\n','\n'),(await Promise.all(
+    ['styles','sales','grid','management','payments'].map(name=>read('public/'+name+'.css')))).join('\n'));
   const list=JSON.parse((await expect(get(invoicePath,finance),200)).body);
   assert.equal(list.readOnly,true);
   assert.deepEqual(list.records.map(row=>row.saleId),[own.sale_id,missing.sale_id]);

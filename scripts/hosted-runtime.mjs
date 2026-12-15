@@ -32,6 +32,11 @@ const assets=new Map([
   ['/management.css','text/css; charset=utf-8'],
   ['/payments.css','text/css; charset=utf-8'],
 ]);
+// Finance assets each require a live session read. Keep the initial stylesheet
+// fan-out to one request so the module graph stays within the four RPC slots.
+const financeStyles=[...assets].filter(([,type])=>type.startsWith('text/css')).map(([path])=>path);
+const bundlePath='/invoice-styles.css';
+assets.set(bundlePath,'text/css; charset=utf-8');
 const securityHeaders={
   'Cache-Control':'private, no-store',
   'Content-Security-Policy':"default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'",
@@ -50,7 +55,7 @@ function json(response,status,body){
 }
 
 function page(body,finance=false,mount=''){
-  const styles=[...assets].filter(([,type])=>type.startsWith('text/css')).map(([href])=>'<link rel="stylesheet" href="'+mount+href+'">').join('');
+  const styles='<link rel="stylesheet" href="'+mount+bundlePath+'">';
   return '<!doctype html><html lang="en-AU"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">'+
     '<title>Work Management | Yello Energy Group</title>'+(finance?styles+'<script type="module" src="'+mount+'/hosted-invoices.js"></script>':'')+
     '</head><body>'+body+'</body></html>';
@@ -235,13 +240,16 @@ function handleRequest(config,provider,mount=''){
       }
       if(invoice){await invoiceResponse(response,provider,sessionId,actor.actorId,path);return;}
       if(asset){
-        const content=await readFile(new URL('../public'+path,import.meta.url));
+        const content=path===bundlePath
+          ?(await Promise.all(financeStyles.map(file=>readFile(new URL('../public'+file,import.meta.url),'utf8')))).join('\n')
+          :await readFile(new URL('../public'+path,import.meta.url));
         send(response,200,asset,request.method==='HEAD'?undefined:content);
         return;
       }
       html(response,200,'<header class="topbar"><strong>Work Management</strong>'+signOut(mount)+'</header>'+
         '<main><div class="page-heading"><h1>Payment Management</h1></div><section class="module-content" aria-label="Assigned invoices">'+
-        '<div id="module-panel"></div></section></main><noscript>Enable JavaScript to use Assigned Invoices.</noscript>',true,mount);
+        '<div id="module-panel"><p role="status">Loading assigned invoices…</p>'+
+        '<a href="'+(mount||'/')+'">Reload assigned invoices</a></div></section></main><noscript>Enable JavaScript to use Assigned Invoices.</noscript>',true,mount);
     }catch{
       if(response.headersSent)response.destroy();
       else json(response,503,{error:'Work Management is temporarily unavailable.'});

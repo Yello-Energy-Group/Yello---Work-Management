@@ -1,5 +1,3 @@
-import {mountAssignedInvoices} from './assigned-invoices.js';
-
 const panel=document.querySelector('#module-panel');
 const route='#payment-management/assigned-invoices';
 const unavailable=['#project-management','#install-management','#job-management','#grid-management','#completed-sales'];
@@ -20,7 +18,7 @@ function render(){
   panel.replaceChildren(notice);
 }
 
-window.addEventListener('hashchange',render);
+let mountAssignedInvoices;
 window.addEventListener('pagehide',()=>{
   leaving=true;
   panel.replaceChildren();
@@ -28,4 +26,13 @@ window.addEventListener('pagehide',()=>{
 window.addEventListener('pageshow',event=>{
   if(event.persisted)location.reload();
 });
-render();
+try{
+  ({mountAssignedInvoices}=await import('./assigned-invoices.js'));
+  window.addEventListener('hashchange',render);
+  render();
+}catch{
+  if(!leaving){
+    const notice=panel.querySelector('[role="status"]');
+    if(notice)notice.textContent='Assigned invoices could not load. Please reload.';
+  }
+}

@@ -97,7 +97,7 @@ const own={
   invoice_no:'SYNTHETIC-OWN-001',due_date:'2026-12-31',invoice_cents:125050,paid_cents:0,email:'PRIVATE-FIELD-CANARY',
 };
 const missing={...own,sale_id:'YEG-002002',invoice_no:'SYNTHETIC-NO-DUE',due_date:null,invoice_cents:null,paid_cents:null};
-const foreign={...own,sale_id:'YEG-002003',invoice_no:'SYNTHETIC-OTHER',client_name:'Outside assignment'};
+const foreign={...own,sale_id:'WM-SALE-903',invoice_no:'SYNTHETIC-OTHER',client_name:'Outside assignment'};
 const invoicePath='/api/assigned-invoices';
 const invoiceUrl=invoicePath+'/'+own.sale_id;
 const nativeHash='/#payment-management/assigned-invoices';
@@ -253,6 +253,8 @@ try{
   await expect(get(invoicePath+'/'+foreign.sale_id,finance),404);
   await expect(get(invoicePath+'/YEG-999999',finance),404);
   await expect(get(invoicePath+'/YEG-123',finance),404);
+  await expect(get(invoicePath+'/WM-SALE-9030',other),404);
+  await expect(get(invoicePath+'/WM-LEAD-903',other),404);
   assert.deepEqual(JSON.parse((await expect(get(invoicePath,empty),200)).body),{records:[],readOnly:true});
   for(const route of ['/',invoicePath,invoiceUrl,'/assigned-invoices.js'])await expect(get(route,sales),403);
   for(const route of ['/api/job-management','/api/job-workspace/YEG-002001','/api/clients','/api/grid-approvals/history/13556013267',

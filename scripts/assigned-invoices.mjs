@@ -1,5 +1,6 @@
 export function isAssignedInvoiceId(value){
-  return typeof value==='string'&&value.length===10&&/^YEG-\d{6}$/.test(value);
+  // Preserve the original identifier from either assigned-invoice source.
+  return typeof value==='string'&&/^(?:YEG-\d{6}|WM-SALE-\d{3})(?![\s\S])/.test(value);
 }
 
 export function projectAssignedInvoices(rows,saleId){

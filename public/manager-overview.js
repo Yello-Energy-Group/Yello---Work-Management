@@ -1,3 +1,4 @@
+import {installSteps} from './install-steps.js';
 import {esc} from './admin-board.js';
 import {departments} from './manager-work.js';
 import {formatCrmDate} from './crm-standards.js';
@@ -23,8 +24,14 @@ export function overviewHTML(key,rows,today){
   const alerts=open.filter(t=>t.notification&&t.dept===key).sort((a,b)=>Number(b.status==='Resubmitted')-Number(a.status==='Resubmitted')||a.date.localeCompare(b.date));
   const due=open.filter(t=>t.today),done=rows.filter(t=>t.done);
   const slices=[risk,due.filter(t=>!t.risk),open.filter(t=>!t.risk&&!t.today)];
-  const areas=all?Object.entries(departments):[...new Set(rows.map(t=>t.area))].map(a=>[a,a]);
-  const totals=areas.map(([id,label])=>({id,label,list:open.filter(t=>(all?t.dept:t.area)===id)}));
+  const group=t=>all?t.dept:key==='projects'?t.status:t.area;
+  const sequence={
+    admin:['Order','Grid','STC','Meter'],
+    projects:installSteps.map(([,name])=>name),
+    finance:['Price & Extras','Inventory','Payments']
+  };
+  const areas=all?Object.entries(departments):[...new Set([...sequence[key],...open.map(group)])].map(a=>[a,a]);
+  const totals=areas.map(([id,label])=>({id,label,list:open.filter(t=>group(t)===id)}));
   const max=Math.max(1,...totals.map(t=>t.list.length));
   const recent=[...done].sort((a,b)=>b.date.localeCompare(a.date));
   const days=Array.from({length:7},(_,i)=>{
@@ -36,7 +43,7 @@ export function overviewHTML(key,rows,today){
   return '<section class="adm-kpis">'+cards.map(([mode,label,n])=>'<button data-mode="'+mode+'"><span>'+label+'</span><strong>'+n+'</strong></button>').join('')+'</section>'+
     '<div class="mo-grid"><section><h3>Open workload</h3><div class="mo-mix"><button class="mo-ring" data-mode="open">'+ring(slices)+'<span><strong>'+open.length+'</strong>items</span></button><div>'+
     ['Exceptions','Today · on track','Other open work'].map((label,i)=>'<button class="mo-legend" data-slice="'+i+'"><i class="seg'+i+'"></i>'+label+'<b>'+slices[i].length+'</b></button>').join('')+'</div></div></section>'+
-    '<section><h3>'+(all?'Department workload':'Work by board')+'</h3><div class="mo-bars">'+(totals.map(({id,label,list})=>
+    '<section><h3>'+(all?'Department workload':key==='projects'?'Installation stages':key==='finance'?'Accounts workload':'Admin workload')+'</h3><div class="mo-bars">'+(totals.map(({id,label,list})=>
       '<button data-group="'+esc(id)+'"><span>'+esc(label)+'</span><svg viewBox="0 0 100 10" preserveAspectRatio="none" aria-hidden="true"><rect width="100" height="10" fill="#e9eff3"/><rect width="'+100*list.length/max+'" height="10" fill="#16847a"/><rect width="'+100*list.filter(t=>t.risk).length/max+'" height="10" fill="#c65543"/></svg><b>'+list.length+'</b></button>').join('')||'<p>No open work</p>')+
       '<small>Open items · exceptions in red</small></div></section>'+
     '<section><h3>'+(all?'Systems notifications':'Notifications')+'</h3><div class="mo-feed">'+(alerts.slice(0,4).map(t=>link(t,t.status+' · '+t.next)).join('')||'<p>You’re up to date.</p>')+'</div><button data-mode="alerts">View all notifications →</button></section>'+

@@ -17,7 +17,15 @@ async function load(path){
   if(!res.ok)throw Error(res.status===403?'Your account has no assigned dashboard.':'Unable to load the dashboard. Please retry.');
   return res.json();
 }
-export function mountManagers(panel){
+export function dashboardViews(data,requested){
+  const keys=data.scope==='systems'?Object.keys(departments):[data.scope];
+  const alias=requested==='accounts'?'finance':requested;
+  const key=keys.includes(alias)?alias:data.scope;
+  const choices=keys.map(id=>({key:id,id:id==='finance'?'accounts':id,title:id==='systems'?'Systems & Company':departments[id]}));
+  return {key,choices,rows:key==='systems'?data.rows:data.rows.filter(t=>t.dept===key),
+    week:['systems','projects'].includes(key)?data.week:[]};
+}
+export function mountManagers(panel,navigate){
   document.querySelector('main').classList.add('admin-register-page');
   let key,overview,today=sydneyToday(),rows=[],week=[],loading=false,state;
   panel.innerHTML='<div class="adm manager"><header><h2>Dashboard</h2><small role="status">Loading…</small><button data-refresh>Refresh</button></header><div class="mgr-body"></div></div>';
@@ -91,15 +99,18 @@ export function mountManagers(panel){
     try{
       const data=await load('manager-dashboard');
       if(!root.isConnected)return;
-      const changed=key!==data.scope;
-      key=data.scope;overview=key==='systems';rows=data.rows;week=data.week;today=sydneyToday();
+      const view=dashboardViews(data,location.hash.split('/')[1]);
+      const changed=key!==view.key||root.dataset.scope!==data.scope;
+      root.dataset.scope=data.scope;
+      key=view.key;overview=key==='systems';rows=view.rows;week=view.week;today=sydneyToday();
+      if(changed)navigate(view.choices,key);
       root.dataset.dept=key;
-      root.querySelector('h2').textContent=overview?'Company overview':departments[key]+' overview';
+      root.querySelector('h2').textContent=({systems:'Company overview',admin:'Applications and approvals',projects:'Scheduling and installation',finance:'Payments and inventory'})[key];
       document.querySelector('#page-title').textContent=overview?'Systems & Company Dashboard':departments[key]+' Dashboard';
       document.querySelector('#page-description').textContent=overview?'Admin, Projects and Accounts report to the Systems Manager.':'Reports to the Systems Manager';
       if(changed||!state||!body.firstChild){
         const expanded=body.querySelector('details')?.open;
-        home();if(expanded&&body.querySelector('details'))body.querySelector('details').open=true;
+        home();if((expanded||key==='projects')&&body.querySelector('details'))body.querySelector('details').open=true;
       }else draw();
       status.textContent='Updated '+new Date().toLocaleTimeString('en-AU',{timeZone:CRM_TIME_ZONE,hour:'numeric',minute:'2-digit'})+' Sydney';
     }catch(error){body.replaceChildren();status.textContent=error.message;}

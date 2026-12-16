@@ -59,3 +59,18 @@ assert.deepEqual(dashboardData(scopeFor('c'),clients,[invoice],{}),dashboardData
 assert.equal(financeDashboard([],today).rows.length,0);
 assert.throws(()=>dashboardData(null,clients,[],{}));
 console.log('Dashboard checks passed for departmental isolation, missing and conflicting roles, and shared company oversight.');
+
+const {dashboardViews}=await import('../public/manager-dashboard.js');
+const shared=dashboardData('systems',clients,[invoice],{});
+assert.deepEqual(dashboardViews(shared,'company-view'),dashboardViews(shared,'systems'));
+assert.deepEqual(dashboardViews(shared,'systems').choices.map(c=>c.id),['systems','admin','projects','accounts']);
+for(const dept of ['admin','projects','finance']){
+  const direct=dashboardViews(dashboardData(dept,clients,[invoice],{}),'systems');
+  assert.equal(direct.choices.length,1);
+  assert.equal(direct.key,dept);
+  const fromOverview=dashboardViews(shared,dept==='finance'?'accounts':dept);
+  assert.equal(fromOverview.key,dept);
+  assert.deepEqual(fromOverview.rows.map(t=>t.r.id),direct.rows.map(t=>t.r.id));
+  assert.deepEqual(fromOverview.week,direct.week);
+}
+console.log('Dashboard navigation passed for shared and department-only views.');

@@ -205,7 +205,21 @@ function render(event) {
     panel.innerHTML = `<div class="job-register">${links.join('')}</div>`;
   }
   if(section===inventoryWorkspace)mountInventory(panel);
-  if(section.id==='dashboards')mountManagers(panel);
+  if(section.id==='dashboards')mountManagers(panel,(choices,key)=>{
+    const parent=document.querySelector('#workspace-navigation a[href="#dashboards"]');
+    const active=choices.find(c=>c.key===key);
+    const path='#dashboards/'+active.id;
+    if(location.hash!==path)history.replaceState(history.state,'',path);
+    const links=choices.map(c=>navItem({id:'dashboards/'+c.id,title:c.title,icon:'dashboard'},'',c.key===key));
+    document.getElementById('sidebar-dashboards')?.remove();
+    parent.outerHTML=navItem(section,'',false,true)+submenu(section,true,links.join(''));
+    tabList.hidden=false;
+    tabList.innerHTML=choices.map(c=>'<button class="module-tab" id="tab-'+c.id+'" role="tab" aria-controls="module-panel" aria-selected="'+(c.key===key)+'" tabindex="'+(c.key===key?0:-1)+'" data-route="dashboards/'+c.id+'">'+c.title+'</button>').join('');
+    panel.setAttribute('role','tabpanel');
+    panel.setAttribute('aria-labelledby','tab-'+active.id);
+    document.title=active.title+' Dashboard | Work Management';
+    document.querySelector('#breadcrumb-current').textContent='Dashboard / '+active.title;
+  });
   if(section.id==='training')mountTraining(panel);
   watchReviews();
   if(section===rectificationWorkspace)panel.innerHTML=`<div class="job-register"><a href="https://yelloenergy.monday.com/boards/9328981859" target="_blank" rel="noopener noreferrer">${icon('completion')}<strong>Open Issue Rectification in Monday.com</strong><span>View and manage existing post-sale complaints and rectification jobs.</span></a></div>`;

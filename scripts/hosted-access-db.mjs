@@ -8,6 +8,7 @@ export const maxJsonReplyBytes=4*1024*1024;
 const textOid=25,cleanupMs=25;
 const signatures={
   readiness:[],
+  archive:['text','uuid','uuid','text','text','text'],
   open:['text','uuid','uuid','timestamptz','timestamptz','timestamptz','text'],
   read:['text','text','text'],
   retire:['text'],
@@ -15,7 +16,7 @@ const signatures={
   finish:['text','bool']
 };
 const operations={
-  wm_preview_app:['readiness','open','read','retire','finish'],
+  wm_preview_app:['readiness','open','read','retire','finish','archive'],
   wm_preview_worker:['pending','finish']
 };
 
@@ -66,12 +67,19 @@ function statement(role,name){
   const args=signatures[name].map((type,index)=>'($'+(index+1)+'::pg_catalog.text)::pg_catalog.'+type);
   const call='wm_access.wm_access_'+name+'('+args.join(',')+')';
   const identity="session_user = '"+role+"' and current_user = '"+role+"'";
+  const gate=name==='archive'?identity+` and current_setting('transaction_read_only')='on'
+    and exists(select from pg_proc p where p.oid=to_regprocedure('wm_access.wm_access_archive(text,uuid,uuid,text,text,text)')
+    and p.proowner='postgres'::regrole and p.prosecdef and p.provolatile='s'
+    and p.proconfig=array['search_path=pg_catalog, pg_temp']
+    and encode(sha256(convert_to(p.prosrc,'UTF8')),'hex')='2b7465bd462ca674dfa1bd03231fada7fb440b0bea290ff8b3fd80bc55b1a45b'
+    and p.proacl is not null and not exists(select from aclexplode(p.proacl) a
+      where a.grantee<>p.proowner and (a.grantee<>'wm_preview_app'::regrole or a.is_grantable)))`:identity;
   if(name==='finish'){
     return `with result as materialized (select ${call} where ${identity})
       select true as acknowledged from result`;
   }
   return `with result as materialized (
-      select coalesce(pg_catalog.to_json(${call})::pg_catalog.text,'null') as payload where ${identity}
+      select coalesce(pg_catalog.to_json(${call})::pg_catalog.text,'null') as payload where ${gate}
     ), sized as (
       select payload,pg_catalog.octet_length(pg_catalog.convert_to(payload,'UTF8'))>${maxJsonReplyBytes} as overflow
       from result
@@ -93,6 +101,11 @@ function parseResult(name,values,rows){
   if(row?.overflow!==false||typeof row.payload!=='string'||Object.keys(row).length!==2
     ||Buffer.byteLength(row.payload,'utf8')>maxJsonReplyBytes)throw unavailable();
   const value=JSON.parse(row.payload);
+  if(name==='archive'){
+    if(!value||value.nativeSessionId!==values[0]||value.actorId!==values[1]||
+      value.providerSessionId!==values[2]||value.boardId!==values[3])throw unavailable();
+    return value;
+  }
   const finance=name==='read'&&values[1]==='finance-binding';
   if(!(finance?validFinanceBinding(values,value):validAccessResult(name,values,value)))throw unavailable();
   return value;
@@ -189,7 +202,7 @@ export function createDatabaseRpc(config,{createClient,timeoutMs=8000,offline=fa
       requireTime();
       const result=await client.begin(async tx=>{
         requireTime();
-        if(name==='readiness'||(name==='read'&&['native-active-read','finance-binding'].includes(values[1])))
+        if(name==='archive'||name==='readiness'||(name==='read'&&['native-active-read','finance-binding'].includes(values[1])))
           await tx.unsafe('set transaction read only');
         const remaining=Math.ceil(requireTime());
         await tx.unsafe(setupTransaction,[tx.typed(String(remaining),textOid)]);

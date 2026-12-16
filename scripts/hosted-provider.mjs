@@ -11,8 +11,10 @@ export async function loadHostedProvider(config,settings){
     headers:{...options.headers,apikey:config.publishableKey}},readJson);
   const rpc=createDatabaseRpc(databaseConfig(settings,config.projectRef,false));
   await rpc('readiness',[]);
-  const provider=createCombinedProvider({auth,rpc,key:config.sessionKey,assignedInvoices:true});
+  const archiveTrial=config.projectRef==='bbkgwqoigmznxirztkii'&&
+    config.origin==='https://yello-work-management-git-patrick-han-ba116d-yello-energy-group.vercel.app';
+  const provider=createCombinedProvider({auth,rpc,key:config.sessionKey,assignedInvoices:true,archiveTrial});
   if(!Object.hasOwn(provider,'nativeAccess')||provider.nativeAccess?.version!=='wm-native-active-v1'||
-    provider.nativeAccess.archiveReads!==false)throw Error('Incomplete protected Work Management provider.');
+    provider.nativeAccess.archiveReads!==archiveTrial)throw Error('Incomplete protected Work Management provider.');
   return provider;
 }

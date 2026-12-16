@@ -4,6 +4,7 @@ import {historySource} from '../review/monday-history-detail.mjs';
 import {createProtectedNativeUi} from '../protected-native-ui.mjs';
 import {archiveHash,parseHash} from '../../public/db-routes.js';
 import {scopedHistoryProvider} from '../review/monday-history-provider.mjs';
+import {hostedHistory} from '../hosted-history.mjs';
 
 const actorId='00000000-0000-4000-8000-000000000001',providerSessionId='00000000-0000-4000-8000-000000000002';
 const nativeSessionId='a'.repeat(64),exp=Math.floor(Date.now()/1000)+120,expiresAt=exp*1000;
@@ -158,3 +159,36 @@ mode='revoke-files';await assert.rejects(lookup('1'),{status:403});
 mode='';await assert.rejects(lookup('1'),{status:403});
 console.log('Exact item attachment counts, concurrent reads and revocation passed.');
 console.log('Archive discovery, session scope, exact membership and independent revocation checks passed.');
+const until=Date.now()+60000;
+const trial=hostedHistory({...dependencies,async rpc(name,args){
+  if(name==='read')return dependencies.rpc();
+  assert.equal(name,'archive');
+  const [native,actor,provider,boardId,itemId,kind]=args;
+  assert.deepEqual([native,actor,provider],[nativeSessionId,actorId,providerSessionId]);
+  const scope={actorId,providerSessionId,nativeSessionId,boardId};
+  if(grant!==boardId)return {...scope,status:'denied'};
+  if(kind==='check')return {...scope,status:'authorized',until:mode==='expired'?1:until};
+  assert.equal(kind,'read');
+  if(mode==='revoke')grant=null;
+  const proof=boardId===sales?'c2672b18fa8a8493c3ec9635c26f23015cf17c5e91df9c018abf662a4bf45ca8':
+    '0ad0fec20a13d3504d99913bde4d52ffbc866bd0e331f375d117bb2f08f4015c';
+  return {...scope,status:'ok',itemId,until,proof:mode==='stale-pin'?'':proof,
+    rows:ports.readSnapshot({...historySource,boardId,itemId}).rows,
+    attachments:itemId===null?null:{total:2,sampled:mode==='over'?3:1}};
+}});
+for(const archive of ['completedSales','gridHistory']){
+  const detail=(id='1')=>trial(nativeSessionId,{area:'archive',archive,id});
+  grant=null;mode='';
+  await assert.rejects(detail(),{status:403});
+  grant=archive==='completedSales'?sales:grid;
+  assert.deepEqual((await trial(nativeSessionId,null,true)).archives,{[archive]:true});
+  const result=await detail();
+  assert.deepEqual(result.output.attachments,{total:2,sampled:1});
+  assert.equal(result.output.record.boardId,grant);
+  assert.equal(result.until,until);
+  // Fictional lists cannot match the independent real-board digest.
+  await assert.rejects(detail(null),{status:503});
+  for(mode of ['expired','over','raw','stale-pin'])await assert.rejects(detail(),{status:503});
+  mode='revoke';await assert.rejects(detail(),{status:403});
+}
+console.log('Private archive trial expiry, scope, pinned membership and counts passed.');

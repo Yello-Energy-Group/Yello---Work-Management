@@ -1,6 +1,6 @@
 import {archiveBoard,projectArchiveField} from '../native-archive-reader.mjs';
 
-// Offline projection only. Receipt metadata must come from the trusted loader.
+// Shared scalar projection. Receipt metadata must come from the trusted loader.
 // This does not verify a live table, grant access or bind the sealed archive.
 const receipt='98da3e88995f0d109d8bdef46df4cd8d88ee16ed885ddef0bb9df866ad8fda2e';
 export const historySource=Object.freeze({table:'wm_monday_history.snapshot_20261216',transferSha256:receipt});

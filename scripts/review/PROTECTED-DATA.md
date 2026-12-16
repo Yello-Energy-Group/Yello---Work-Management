@@ -1,6 +1,6 @@
 # Protected data boundaries
 
-The review modules are excluded from the web image. No import, permissions, new service or database migration is part of this change.
+Only the exact five-field historical projection from this directory is packaged for the test preview. Other review modules remain outside the web image.
 
 ## Visits
 
@@ -16,7 +16,13 @@ Keep the hosted provider disabled for archive reads until the private original-u
 
 Run the four offline checks under scripts/tests named check-schedule-visits, check-accounts-register, check-monday-history-reader and check-archive-labels with Node. These checks use fictional examples. They do not establish live data availability.
 
-## Historical attachment counts
+## Sydney QA trial
+
+The branch preview alone uses the private wm_access archive reader through the existing read-only server connection. The two board designations are independently revocable and limited to 24 hours. Recheck native session, original provider identity, active Management membership, grant version and designation before and after each read. An absent window denies access. Archive access does not imply file access.
+
+The reader checks complete ordered board membership and projected values against two SHA-256 roots calculated from the independently verified manifests. The web process repeats the root check for lists. Exact details expose counts only after checking the board root and exact item. No private manifests are packaged. The original draft public RPCs are not used. To disable early, revoke the two test windows in private storage. Restore the preceding branch build if required.
+
+## Earlier offline attachment candidate
 
 The review candidate defaults to attachmentCounts=false. An enabled detail read uses the exact original-user RPC wm_history_20261216_detail only after a separate board check. Check the pinned item and repeat session and designation checks before releasing counts. The CRM displays sampled and total references for that item only. No document name, path, storage identifier, credential or file body belongs in this response. Zero references differs from unavailable access. Keep document downloads disabled pending file-specific authorisation, content checks and verified storage readback.
 

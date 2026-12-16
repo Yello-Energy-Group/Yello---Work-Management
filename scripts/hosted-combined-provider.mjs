@@ -4,6 +4,7 @@ import {validAccessResult} from './hosted-access-result.mjs';
 import {hostedProviderVersion} from './hosted-runtime.mjs';
 import {isAssignedInvoiceId,projectAssignedInvoices} from './assigned-invoices.mjs';
 import {createNativeActiveReader} from './native-active-reader.mjs';
+import {hostedHistory} from './hosted-history.mjs';
 
 import {createFinanceLookup} from './finance-binding.mjs';
 
@@ -15,7 +16,7 @@ const digest = value => {
 const denied = () => ({status:'denied'});
 const expired = () => ({status:'unauthenticated'});
 
-export function createCombinedProvider({auth,rpc,key,assignedInvoices}={}){
+export function createCombinedProvider({auth,rpc,key,assignedInvoices,archiveTrial=false}={}){
   if(typeof auth!=='function'||typeof rpc!=='function'||!Buffer.isBuffer(key)||key.length!==32||
     typeof assignedInvoices!=='boolean') throw unavailable();
   const lookupFinanceBinding=createFinanceLookup(rpc);
@@ -101,8 +102,9 @@ export function createCombinedProvider({auth,rpc,key,assignedInvoices}={}){
       }catch{throw unavailable();}
     }
   };
-  const native=createHostedAccessProvider({auth,rpc,key,nativeReader:createNativeActiveReader});
+  if(typeof archiveTrial!=='boolean')throw unavailable();
+  const native=createHostedAccessProvider({auth,rpc,key,nativeReader:archiveTrial?hostedHistory:createNativeActiveReader});
   const nativeAccess=Object.freeze({version:'wm-native-active-v1',signIn:native.signIn,
-    signOut:native.signOut,readNative:native.readNative,assignedInvoices,archiveReads:false});
+    signOut:native.signOut,readNative:native.readNative,assignedInvoices,archiveReads:archiveTrial});
   return Object.freeze({...financeProvider,nativeAccess});
 }

@@ -5,7 +5,7 @@ import {historySource} from './monday-history-detail.mjs';
 import {pinnedManifest} from './monday-history-proof.mjs';
 import {historyProvider} from './monday-history-provider.mjs';
 
-export async function prepareHistoryCandidate(dependencies,{enabled=false,loadPrivateBytes}={}){
+export async function prepareHistoryCandidate(dependencies,{enabled=false,loadPrivateBytes,attachmentCounts=false}={}){
   if(typeof enabled!=='boolean')throw unavailable();
   const base=createCombinedProvider(dependencies);
   if(base.nativeAccess.archiveReads!==false)throw unavailable();
@@ -21,7 +21,7 @@ export async function prepareHistoryCandidate(dependencies,{enabled=false,loadPr
   // retains the sign-in, retirement, session and assigned-invoice paths.
   const {auth,rpc,key}=dependencies;
   const {readNative}=createHostedAccessProvider({auth,rpc,key,
-    nativeReader:historyProvider({enabled:true,loadPrivateBytes})});
+    nativeReader:historyProvider({enabled:true,loadPrivateBytes,attachmentCounts})});
   if(typeof readNative!=='function')throw unavailable();
   return Object.freeze({...base,nativeAccess:Object.freeze({...base.nativeAccess,readNative,archiveReads:true})});
 }

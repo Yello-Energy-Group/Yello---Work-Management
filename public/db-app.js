@@ -366,7 +366,7 @@ async function archivedRecords(route,view){
   const completed=route.archive==='completedSales';
   const back=()=>link(completed?'Back to Completed Sales':'Back to Grid History',archiveHash(route.archive));
   try{
-    const {record,records,count}=await request(view,recordApiPath(route));
+    const {record,records,count,attachments}=await request(view,recordApiPath(route));
     const {boardId}=archiveRoutes[route.archive],fields=completed?completedFields:gridFields;
     if(route.id){
       if(!archiveRecord(record,boardId)||record.itemId!==route.id)throw Error('Archive record unavailable.');
@@ -376,6 +376,8 @@ async function archivedRecords(route,view){
       block.append(details([
         ['Source Item ID',record.itemId],...detailFields.filter(([,key])=>Object.hasOwn(record,key))
           .map(([label,key,date])=>[label,archiveField(record,key,date)]),
+        ...(attachments ? [['Historical attachments',attachments.total===0?'No file references recorded':
+          attachments.sampled+' of '+attachments.total+' files imported. Viewing unavailable.']] : []),
       ]));
       return block;
     }

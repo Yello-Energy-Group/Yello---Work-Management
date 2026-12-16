@@ -64,6 +64,11 @@ for(const [archive,{boardId,endpoint}] of Object.entries(archiveRoutes)){
     assert.equal(detail.querySelector('h2').textContent,labels[index]);
     assert.equal(detail.querySelector('a').href,home);
     assert.match(detail.text,/Client name unavailable/);
+    assert.doesNotMatch(detail.text,/Historical attachments/);
+    payload={record,attachments:{total:4,sampled:2}};
+    assert.match((await render(route)).text,/2 of 4 files imported. Viewing unavailable/);
+    payload={record,attachments:{total:0,sampled:0}};
+    assert.match((await render(route)).text,/No file references recorded/);
     payload={record:items[1-index]};
     assert.equal((await render(route)).find('h2').length,0);
   }

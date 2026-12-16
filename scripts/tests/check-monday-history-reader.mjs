@@ -3,6 +3,7 @@ import {reviewHistoryFactory,detailDigest} from '../review/monday-history-reader
 import {historySource} from '../review/monday-history-detail.mjs';
 import {createProtectedNativeUi} from '../protected-native-ui.mjs';
 import {archiveHash,parseHash} from '../../public/db-routes.js';
+import {scopedHistoryProvider} from '../review/monday-history-provider.mjs';
 
 const actorId='00000000-0000-4000-8000-000000000001',providerSessionId='00000000-0000-4000-8000-000000000002';
 const nativeSessionId='a'.repeat(64),exp=Math.floor(Date.now()/1000)+120,expiresAt=exp*1000;
@@ -51,7 +52,7 @@ const ports={
 };
 assert.equal(reviewHistoryFactory({...ports,enabled:false}),undefined);
 assert.throws(()=>reviewHistoryFactory({...ports,verifiedManifest:null}));
-const native=reviewHistoryFactory(ports)({
+const dependencies={
   rpc:async()=>({status:'ok',binding:{id:nativeSessionId,userId:actorId,providerId:providerSessionId,actor:'test',
     role,token:'sealed',expiresAt,providerExpiresAt:expiresAt,authExpiresAt:null}}),
   unseal:()=> 'fictional',verify:()=>({sub:actorId,session_id:providerSessionId,exp}),
@@ -59,7 +60,8 @@ const native=reviewHistoryFactory(ports)({
     assert.equal(path,'/rest/v1/rpc/wm_identity');
     return {ok:true,status:200,body:{actor:actorId,role,finance:false,expiresAt}};
   }
-});
+};
+const native=reviewHistoryFactory(ports)(dependencies);
 const read=async (id,archive='completedSales')=>(await native(nativeSessionId,{area:'archive',archive,id})).output;
 const sale=(await read('1')).record;
 assert.equal(checks,2);
@@ -117,4 +119,42 @@ assert.equal(reads,beforeDiscovery);
 mode='withdraw';
 await assert.rejects(read(null),{status:403});
 mode='';await expectAccess();
+grant=sales;
+let detailCalls=0;
+const sampleReader=flag=>scopedHistoryProvider(ports.verifiedManifest,flag)({...dependencies,
+  async exchange(path,options){
+    if(path.endsWith('/wm_identity'))return dependencies.exchange(path);
+    const args=JSON.parse(options.body);
+    assert.equal(args.p_native_id,nativeSessionId);
+    const boardId=args.p_board_id,itemId=args.p_item_id;
+    const scope={actorId,providerSessionId,nativeSessionId,boardId};
+    const ok=body=>({ok:true,status:200,body});
+    if(args.p_authorize_only)return ok({...scope,status:grant===boardId?'authorized':'denied'});
+    const {rows}=ports.readSnapshot({...historySource,boardId,itemId});
+    const base={...scope,status:'ok',itemId,rows};
+    if(path.endsWith('_exact'))return ok(base);
+    assert.equal(path,'/rest/v1/rpc/wm_history_20261216_detail');
+    assert.ok(itemId);
+    assert.equal(Object.hasOwn(args,'p_authorize_only'),false);
+    detailCalls++;
+    if(mode==='revoke-files')grant=null;
+    if(mode==='stale-session')base.providerSessionId=actorId;
+    if(mode==='wrong-item')base.itemId='2';
+    const attachments={total:4,sampled:mode==='invalid-count'?5:Number(itemId)};
+    if(mode==='path')attachments.url='private';
+    return ok({...base,attachments});
+  }
+});
+const details=sampleReader(true);
+const lookup=(id,reader=details)=>reader(nativeSessionId,{area:'archive',archive:'completedSales',id});
+assert.equal((await lookup('1',sampleReader(false))).output.attachments,undefined);
+assert.equal((await lookup(null)).output.attachments,undefined);
+role='rep';await assert.rejects(lookup('1'),{status:403});role='management';
+assert.equal(detailCalls,0);
+const results=await Promise.all(['1','2'].map(id=>lookup(id)));
+assert.deepEqual(results.map(r=>r.output.attachments),[{total:4,sampled:1},{total:4,sampled:2}]);
+for(mode of ['wrong-item','path','invalid-count','stale-session'])await assert.rejects(lookup('1'),{status:503});
+mode='revoke-files';await assert.rejects(lookup('1'),{status:403});
+mode='';await assert.rejects(lookup('1'),{status:403});
+console.log('Exact item attachment counts, concurrent reads and revocation passed.');
 console.log('Archive discovery, session scope, exact membership and independent revocation checks passed.');

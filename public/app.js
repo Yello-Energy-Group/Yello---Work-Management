@@ -98,7 +98,27 @@ function routeFromHash() {
   return { section, tab };
 }
 const journeyAccess=typeof document==='undefined'?Promise.resolve(false):fetch('/api/journey-access',{cache:'no-store'}).then(async response=>response.ok&&(await response.json()).shortcuts===true).catch(()=>false);
-function render() {
+function showBridgeReturn(panel, previousHash) {
+  const priorLink = document.getElementById('bridge-return');
+  priorLink?.remove();
+  const [path, query] = location.hash.split('?');
+  const record = path.match(/^#(?:order-management\/job|grid-management(?:\/job)?|sales-management|activity-logs)\/([^/]+)(?:\/.*)?$/);
+  if (!record) return;
+  const id = record[1];
+  const prefix = '#job-crossover-check/' + id + '/';
+  const check = new URLSearchParams(query).get('fromBridge');
+  const origin = check ? prefix + check : history.state?.bridgeReturn || priorLink?.hash || previousHash;
+  if (!origin?.startsWith(prefix) || !/^(order|check-[a-z]+)$/.test(origin.slice(prefix.length))) return;
+  history.replaceState({...history.state, bridgeReturn: origin}, '');
+  const back = document.createElement('a');
+  back.id = 'bridge-return';
+  back.className = 'sales-button';
+  back.href = origin;
+  back.textContent = '← Back to Cross Bridge';
+  panel.before(back);
+}
+
+function render(event) {
   document.querySelector('#module-panel')._adminResize?.disconnect();
   document.querySelector('main').classList.remove('admin-register-page');
   document.querySelector('#module-panel')._jobStepperCleanup?.();
@@ -164,6 +184,7 @@ function render() {
   tabList.hidden = !showModuleTabs;
   tabList.innerHTML = showModuleTabs ? section.tabs.map(item => `<button id="tab-${item.id}" class="module-tab" type="button" role="tab" aria-selected="${item === tab}" aria-controls="module-panel" tabindex="${item === tab ? '0' : '-1'}" data-route="${section.id}/${item.id}">${item.title}</button>`).join('') : '';
   const panel = document.querySelector('#module-panel');
+  showBridgeReturn(panel, event?.oldURL && new URL(event.oldURL).hash);
   if (showModuleTabs) { panel.setAttribute('role', 'tabpanel'); panel.setAttribute('aria-labelledby', `tab-${tab.id}`); } else { panel.removeAttribute('role'); panel.removeAttribute('aria-labelledby'); }
   panel.innerHTML = content.headline?`<div class="module-banner"><div><span class="banner-label">${content.label}</span><h2>${content.headline}</h2><p>${content.detail}</p></div><div class="banner-icon">${icon(section.icon)}</div></div><div class="section-title"><h2>${content.area}</h2><span class="not-connected">Awaiting Setup</span></div><div class="empty-state"><div class="empty-icon">${icon(section.icon)}</div><h3>${content.empty}</h3><p>${content.emptyDetail}</p></div><aside class="context-note"><span class="note-mark" aria-hidden="true">i</span><div><h3>${content.noteTitle}</h3><p>${content.note}</p></div></aside>`:'';
   const next = isCentral ? null : sections[index + 1];
@@ -201,13 +222,13 @@ function render() {
   if(section.id==='payment-management') mountPayments(panel,tab.id,location.hash.split('/')[2]);
   if(section.id==='sales-management'||section===completedSales) mountManagement(panel,location.hash.slice(1));
   const boardKey=section.id.replace(/-management$/,'');
-  const parts=location.hash.slice(1).split('/');
+  const parts=location.hash.slice(1).split('?')[0].split('/');
   if(Object.hasOwn(boards,boardKey) && (parts.length===1||parts[1]==='job'||(boardKey==='grid'&&parts[1]==='completed-orders')||(boardKey==='order'&&parts[1]==='completed-projects')||(boardKey==='stc'&&parts[1]==='completed-stcs')||(boardKey==='meter'&&parts[1]==='completed-meters'))){
     document.querySelector('main').classList.toggle('admin-register-page',parts[1]!=='job');
     document.querySelector('.journey').hidden=true;
     tabList.hidden=true;
     mountAdmin(panel,boardKey,parts[2]&&decodeURIComponent(parts[2]),(boardKey==='grid'&&parts.at(-1)==='completed-orders')||(boardKey==='order'&&parts.at(-1)==='completed-projects')||(boardKey==='stc'&&parts.at(-1)==='completed-stcs')||(boardKey==='meter'&&parts.at(-1)==='completed-meters'));
-  }else if(section.id==='grid-management') mountGrid(panel,location.hash.slice(1));
+  }else if(section.id==='grid-management') mountGrid(panel,location.hash.slice(1).split('?')[0]);
   if(section.id==='activity-logs') mountActivityLogs(panel,location.hash.split('/').slice(1));
 }
 

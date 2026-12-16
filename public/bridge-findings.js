@@ -42,7 +42,7 @@ export function mountFindings(host,r,key,act){
   const approval=bridgeApproval(r);
   host.innerHTML=`<h3>Findings · ${count} open</h3>
     ${approval?`<p>Order approved · ${esc(approval.by||approval.actor||'Admin')} · ${formatCrmDate(approval.at)}
-      <a href="#order-management/job/${encodeURIComponent(r.id)}">Review original order</a></p>`:''}
+      <a href="#order-management/job/${encodeURIComponent(r.id)}?fromBridge=${encodeURIComponent(location.hash.split('/').at(-1))}">Review original order</a></p>`:''}
     ${create?`<details><summary>Raise finding</summary><form data-step="raise">
       <label>Project check<select name="key" required>${checks.map(([id,title])=>
         `<option value="${id}" ${id===key?'selected':''}>${title}</option>`).join('')}</select></label>

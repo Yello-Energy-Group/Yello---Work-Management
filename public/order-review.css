@@ -16,6 +16,7 @@
 
 .bridge-job-checks { display:grid;grid-template-columns:minmax(12rem,16rem) minmax(0,1fr);gap:.75rem;margin:1rem 0; }
 .bridge-job-checks header { grid-column:1/-1;display:flex;align-items:center;justify-content:space-between;gap:1rem;padding:.75rem 1rem;background:#143655;color:white;border-radius:.4rem; }
+#bridge-return { margin:1rem 1.25rem 0; }
 .bridge-job-checks h3 { margin:0; }
 .bridge-job-checks nav,.bridge-job-checks section { border:1px solid #c5d6e1;border-radius:.4rem;overflow:auto; }
 .bridge-job-checks nav { max-height:19rem; }

@@ -52,7 +52,7 @@ export function mountOrderReview(panel,r,operational,confirmSubmission){
       site:[['Review inspection findings','site','inspection-done']]
     }[key]||[];
     const actions=sources.map(([label,group],i)=>group.endsWith('-board')
-      ? `<a class="sales-button" href="#${group.split('-')[0]}-management/job/${encodeURIComponent(r.id)}">${label}</a>`
+      ? `<a class="sales-button" href="#${group.split('-')[0]}-management/job/${encodeURIComponent(r.id)}?fromBridge=${encodeURIComponent(route.split('/').at(-1))}">${label}</a>`
       : `<button class="sales-button" data-source="${i}">${label}</button>`).join('');
     const call=r.crossover?.repCall;
     host.innerHTML=`<header><h3>Cross Bridge checks</h3><strong>${summary.status} · ${summary.percent===null?'Historical':summary.percent+'%'}</strong></header>

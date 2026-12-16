@@ -1,5 +1,5 @@
 import {workspace,recipients} from './personal-workspace.mjs';
-import {dashboardData,dashboardScope} from './manager-dashboard.mjs';
+import {dashboardData,dashboardScope,dashboardActivity} from './manager-dashboard.mjs';
 import {bridgeApproval,bridgeSummary} from '../public/crossover-policy.js';
 import {installStep} from '../public/install-steps.js';
 import {makePlan,releasedJob,sydneyToday,dayPlus,rosterColumns,rosterOpen} from '../public/project-plan.js';
@@ -180,11 +180,17 @@ export async function handleClients(request,response,url,identity){
   try{
     if(!['management','rep'].includes(context.role)){json(response,403,{error:'No authorised review role configured.'});return true;}
     if(request.headers.origin&&request.headers.origin!==`http://${request.headers.host}`){json(response,403,{error:'Cross-origin requests are not allowed.'});return true;}
-    if(url.pathname==='/api/manager-dashboard'||url.pathname==='/api/personal-workspace'){
+    if(url.pathname==='/api/dashboard-activity'||url.pathname==='/api/manager-dashboard'||url.pathname==='/api/personal-workspace'){
       const personal=url.pathname==='/api/personal-workspace';
       if(request.method!=='GET'&&!(personal&&request.method==='POST')){json(response,405,{error:'Read only.'});return true;}
       const scope=dashboardScope(identity?paymentContext:{...paymentContext,actor:userId||context.actor,companyPreview:localPreview&&(!userId||userId==='vick')});
       if(!scope){json(response,403,{error:'No dashboard assignment.'});return true;}
+      if(url.pathname==='/api/dashboard-activity'){
+        const events=dashboardActivity(scope,url.searchParams.get('view'),records.filter(r=>canAccess(r,context)).flatMap(r=>jobHistory(r)));
+        if(!events)json(response,403,{error:'Dashboard access denied.'});
+        else json(response,200,{events});
+        return true;
+      }
       if(personal){
         const actor=identity?context.actor:userId||context.actor;
         if(!actor){json(response,403,{error:'Sign in first.'});return true;}

@@ -9,7 +9,7 @@ const boardLinks={admin:[['order-management','Orders'],['grid-management','Grid'
   systems:[['job-crossover-check','Cross Bridge'],['training','Training']],projects:[['install-management/front-jobs-pick','Front Jobpack'],['install-management/job-scheduling','Job Schedule']],
   finance:[['payment-management/client-ready','Client Ready'],['inventory-management','Inventory']]};
 
-export function personalWorkspace(root){
+export function personalWorkspace(root,selectPane){
   const side=root.querySelector('.personal'),find=s=>side.querySelector(s);
   let data,rows=[],scope,key,day=sydneyToday(),filter='Mine',note,timer,serial=0;
   let queue=Promise.resolve();
@@ -21,9 +21,9 @@ export function personalWorkspace(root){
     <section><header><h3>Calendar</h3>${button('event','+ Event')}</header>
       <div class="pw-month">${button('prev','‹')}<b></b>${button('today','Today')}${button('next','›')}</div>
       <div class="pw-days"></div><div class="pw-list pw-agenda"></div></section>
-    <section><header><h3>My tasks</h3>${button('task','+ Task')}</header>
+    <section class="pw-task-panel"><header><h3>My tasks</h3>${button('task','+ Task')}</header>
       <div class="pw-tabs"></div><div class="pw-list pw-tasks"></div></section>
-    <section><header><h3>Private notepad</h3>${button('new','+ Note')}</header>
+    <section class="pw-note-panel"><header><h3>Private notepad</h3>${button('new','+ Note')}</header>
       <div class="pw-pad"><textarea maxlength="5000" aria-label="Private note" placeholder="Write a note…"></textarea>
       <div class="pw-tools"><small aria-live="polite">Auto-save</small>${button('pin','Pin')}${button('convert','Create task')}</div>
       <input type="search" aria-label="Search notes" placeholder="Search notes"></div><div class="pw-list pw-notes"></div></section>
@@ -39,7 +39,7 @@ export function personalWorkspace(root){
   const taskLink=t=>t.url&&linked(t.url)?'<a href="'+esc(t.url)+'">Open record ↗</a>':'';
   async function request(input){
     const res=await fetch('/api/personal-workspace',input?{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(input),keepalive:true}:{cache:'no-store'});
-    if(res.status===403&&!input){side.hidden=true;return;}
+    if(res.status===403&&!input){side.hidden=true;delete root.dataset.personal;return;}
     const result=await res.json();
     if(!res.ok)throw Error(result.error||'Could not load workspace.');
     return result;
@@ -83,7 +83,14 @@ export function personalWorkspace(root){
     summary(pad.value.trim()?'Saving…':note.version?'Saved copy kept':'Auto-save');
     timer=setTimeout(()=>flush().catch(()=>{}),500);
   };
+  function counts(){
+    if(!data)return;
+    root.querySelectorAll('[data-personal-count]').forEach(el=>{
+      el.textContent=el.dataset.personalCount==='notes'?items('note').length:items('task').filter(t=>mine(t)&&!t.completed).length;
+    });
+  }
   function drawNotes(){
+    counts();
     const q=search.value.toLowerCase();
     find('.pw-notes').innerHTML=items('note').filter(n=>n.text.toLowerCase().includes(q))
       .sort((a,b)=>Number(b.pinned)-Number(a.pinned)||b.updated.localeCompare(a.updated))
@@ -152,7 +159,7 @@ export function personalWorkspace(root){
       try{
         await save(input);
         day=input.date;
-        if(!event)filter=mine(input)?'Mine':'Sent';
+        if(!event){filter=mine(input)?'Mine':'Sent';selectPane('tasks');}
         dialog.close();draw();
       }catch(err){dialog.querySelector('p').textContent=err.message;}
       finally{e.submitter.disabled=false;}
@@ -192,16 +199,18 @@ export function personalWorkspace(root){
       day=dayPlus(start,action==='prev'?-1:32).slice(0,7)+'-01';
     }
     if(action==='filter')filter=id;
-    if(action==='show')filter='Mine';
+    if(action==='show'){filter='Mine';selectPane('tasks');}
     draw();
     if(action==='show')find('[data-task="'+id+'"]')?.focus();
   };
   const leave=()=>{if(timer)flush().catch(()=>{});};
   window.addEventListener('pagehide',leave);
   return {
-    hide(){side.hidden=true;},
+    hide(){side.hidden=true;delete root.dataset.personal;},
     close(){leave();window.removeEventListener('pagehide',leave);},
-    selection(){return {day,filter};},
+    counts,
+    mine(){filter='Mine';if(data)draw();},
+    selection(){return {day,filter,pane:root.dataset.pane};},
     async refresh(payload,view,restore){
       const token=++serial;
       try{
@@ -215,7 +224,7 @@ export function personalWorkspace(root){
         if(restore){day=restore.day;filter=restore.filter;}
         data=result;scope=payload.scope;rows=view.rows;key=view.key;
         find('.pw-preview').hidden=!data.preview;
-        side.hidden=false;feedback('');draw();
+        side.hidden=false;root.dataset.personal='ready';feedback('');draw();
       }catch(err){side.hidden=true;root.querySelector('header [role=status]').textContent='Workspace unavailable. Refresh to try again.';}
     }
   };

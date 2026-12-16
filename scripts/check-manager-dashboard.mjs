@@ -84,3 +84,15 @@ const review={by:'Reviewer',at:'2026-11-30T14:00:00Z',key:'order'};
 const example={crossover:{checkHistory:[review,review],systemsChecks:{order:review},findings:[{history:[{...review,action:'Verified'}]}],submission:{...review,workflow:'cross-bridge',invalidatedAt:review.at}}};
 assert.deepEqual(managerPerformance([example],'2026-12-15'),{month:'2026-12',checks:1,reviewed:1,corrections:1,releases:0});
 console.log('Dashboard access matrix verified for all five roles.');
+
+const {dashboardActivity}=await import('./manager-dashboard.mjs');
+const activitySample=['Grid Management','Payment Management','Job Booking','Job Crossover'].map(source=>({source,at:'2026-12-17'}));
+for(const [scope,source] of [['admin','Grid Management'],['finance','Payment Management'],['projects','Job Booking']]){
+  assert.deepEqual(dashboardActivity(scope,scope,activitySample).map(e=>e.source),[source]);
+  assert.equal(dashboardActivity(scope,'systems',activitySample),null);
+  assert.equal(dashboardActivity('systems',scope,activitySample).length,1);
+}
+assert.equal(dashboardActivity('systems','company',activitySample),null);
+assert.equal(dashboardActivity('company','company',activitySample).length,4);
+assert.equal(dashboardActivity('company','systems',activitySample).length,4);
+console.log('Dashboard activity visibility verified.');

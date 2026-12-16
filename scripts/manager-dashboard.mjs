@@ -58,3 +58,17 @@ export function managerPerformance(records,today=sydneyToday()){
   }
   return {month,checks,corrections,releases,reviewed};
 }
+
+const logSources={
+  admin:['Order Management','Grid Management','STC Management','Meter Management','Grid & Meter'],
+  projects:['Job Scheduling','Job Booking','Project Completion','Install Management','Project Management','Team Allocation','Installation Handover'],
+  finance:['Payment Management','Inventory Management','Accounts']
+};
+export function dashboardActivity(scope,key,events){
+  const permitted=scope==='company'?['company','systems',...Object.keys(logSources)]:
+    scope==='systems'?['systems',...Object.keys(logSources)]:Object.keys(logSources).includes(scope)?[scope]:[];
+  if(!permitted.includes(key))return null;
+  return events.filter(e=>!logSources[key]||logSources[key].includes(e.source))
+    .sort((a,b)=>Date.parse(b.at)-Date.parse(a.at))
+    .map(({at,person,source,action,client,type})=>({at,person,source,action,client,type}));
+}

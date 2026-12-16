@@ -1,5 +1,5 @@
 .mgr-layout {container-type:inline-size}
-.mgr-layout:has(.personal:not([hidden])):not(:has(.mgr-tabs)) {display:grid;grid-template-columns:minmax(0,1.9fr) minmax(316px,1fr);gap:16px;align-items:start}
+.manager[data-pane=overview] .mgr-layout:has(.personal:not([hidden])):not(:has(.mgr-tabs)) {display:grid;grid-template-columns:minmax(0,1.9fr) minmax(316px,1fr);gap:16px;align-items:start}
 .mgr-body,.personal {min-width:0}
 .mgr-layout:has(.mgr-tabs) .personal,.personal [hidden],.personal[hidden] {display:none}
 .personal {display:grid;gap:12px;font-size:14px}
@@ -34,7 +34,7 @@
 .personal .pw-pad textarea {width:100%;min-height:82px;resize:vertical}
 .personal .pw-tools small {margin-right:auto}
 .personal .pw-notes button {display:block;border:0;border-radius:0;border-top:1px solid #e0e9ed;width:100%;text-align:left;text-overflow:ellipsis;white-space:nowrap;overflow:hidden}
-.personal nav {display:flex;flex-wrap:wrap;gap:8px 14px;padding:12px}
+.adm .personal nav {display:flex;background:white;flex-wrap:wrap;gap:8px 14px;padding:12px}
 .personal dialog {width:min(420px,95vw);max-height:90vh;overflow:auto;padding:8px}
 .personal dialog::backdrop {background:#10283966}
 .personal form label {display:grid;gap:4px;min-width:0;font-weight:600}
@@ -44,7 +44,36 @@
 @container(min-width:1040px){.mgr-layout .mo-grid {grid-template-columns:repeat(2,minmax(0,1fr))}}
 @container(max-width:1039px){.mgr-layout .mo-grid {grid-template-columns:minmax(0,1fr)}}
 @media(max-width:1220px){
-  .mgr-layout:has(.personal:not([hidden])):not(:has(.mgr-tabs)) {grid-template-columns:minmax(0,1fr)}
+  .manager[data-pane=overview] .mgr-layout:has(.personal:not([hidden])):not(:has(.mgr-tabs)) {grid-template-columns:minmax(0,1fr)}
   .personal {grid-template-columns:repeat(auto-fit,minmax(min(100%,320px),1fr));align-items:start}
   .personal .pw-title,.personal .pw-preview,.personal [role=status] {grid-column:1/-1}
 }
+
+.workspace-tabs {display:flex;gap:5px;overflow-x:auto;padding:5px;margin-bottom:12px;border:1px solid #d6e3e8;border-radius:8px;background:#f1f6f8}
+.workspace-tabs button {white-space:nowrap;flex:1}
+.workspace-tabs button[aria-pressed=true] {color:white;background:var(--dept);border-color:var(--dept)}
+.manager:not([data-personal=ready]) :is(.workspace-tabs,.workspace-kpis) :is([data-pane=tasks],[data-pane=notes]),
+.manager:not([data-personal=ready]) .workspace-tabs [data-pane=activity],
+.manager[data-pane=activity] .mgr-layout,
+.manager:is([data-pane=tasks],[data-pane=notes]) .mgr-body,
+.manager:not([data-pane=tasks]) .pw-task-panel,
+.manager:not([data-pane=notes]) .pw-note-panel,
+.manager[data-pane=tasks] .personal section:not(.pw-task-panel),
+.manager[data-pane=notes] .personal section:not(.pw-note-panel),
+.manager[data-pane=notifications] .personal section:not(.pw-alerts),
+.manager[data-pane=notifications] .personal .pw-title,
+.manager[data-pane=notifications] .personal .pw-preview {display:none}
+.manager:is([data-pane=tasks],[data-pane=notes]) .mgr-layout:has(.personal:not([hidden])):not(:has(.mgr-tabs)) {display:block}
+.manager:is([data-pane=tasks],[data-pane=notes]) .personal {grid-template-columns:minmax(0,1fr)}
+.manager[data-pane=notifications] .personal:has(.pw-alerts:not([hidden])) {display:block;margin-top:12px}
+.workspace-kpis button[data-pane] span {background:var(--dept)}
+.personal .pw-task-panel .pw-list,.personal .pw-note-panel .pw-list {max-height:49vh}
+.personal .pw-task-panel .pw-tabs button {padding:9px}
+.personal .pw-task-panel .pw-controls {flex-direction:row;flex-wrap:wrap}
+.personal .pw-note-panel textarea {min-height:155px}
+.personal .pw-note-panel .pw-notes button {padding:12px}
+.workspace-log h3 {margin:0}
+.workspace-events {max-height:62vh;overflow:auto;border:1px solid #ccdcdf;border-radius:8px}
+.workspace-events article,.workspace-events p {padding:12px 16px;border-bottom:1px solid #dce5eb;display:grid;gap:4px;overflow-wrap:anywhere}
+.workspace-events article:nth-child(even){background:#f4f8fa}
+.workspace-events small {color:#516679}

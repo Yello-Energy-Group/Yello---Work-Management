@@ -64,7 +64,55 @@ export function mountManagers(panel,navigate){
   let key,overview,performance,today=sydneyToday(),rows=[],week=[],loading=false,state;
   panel.innerHTML='<div class="adm manager"><header><h2>Dashboard</h2><small role="status">Loading…</small><button data-refresh>Refresh</button></header><div class="mgr-layout"><div class="mgr-body"></div><aside class="personal" hidden></aside></div></div>';
   const root=panel.firstElementChild,body=root.querySelector('.mgr-body'),status=root.querySelector('[role=status]');
-  const personal=personalWorkspace(root);
+  const layout=root.querySelector('.mgr-layout');
+  const tabs=document.createElement('nav');
+  tabs.className='workspace-tabs';
+  tabs.setAttribute('aria-label','Dashboard workspace');
+  tabs.innerHTML=['Overview','Tasks','Notes','Notifications','Activity Logs'].map(label=>
+    '<button data-pane="'+label.split(' ')[0].toLowerCase()+'">'+label+'</button>').join('');
+  const cards=document.createElement('div'),logs=document.createElement('section');
+  cards.className='workspace-kpis';
+  logs.className='workspace-log';
+  logs.hidden=true;
+  layout.before(tabs,cards,logs);
+  const personal=personalWorkspace(root,selectPane);
+  let logRequest=0;
+  async function activity(){
+    const ticket=++logRequest;
+    logs.textContent='Loading activity…';
+    try{
+      const {events}=await load('dashboard-activity?view='+key);
+      if(ticket!==logRequest||!root.isConnected)return;
+      const stamp=new Intl.DateTimeFormat('en-AU',{timeZone:CRM_TIME_ZONE,dateStyle:'medium',timeStyle:'short'});
+      logs.innerHTML='<h3>Activity Logs · '+(key==='company'?'Company':departments[key])+'</h3><div class="workspace-events">'+
+        (events.map(e=>'<article><b>'+esc(e.client||'System')+'</b><span>'+esc(e.action)+'</span><small>'+
+          esc([e.source,e.person,e.at?.length===10?formatCrmDate(e.at):Number.isFinite(Date.parse(e.at))?stamp.format(new Date(e.at)):''].filter(Boolean).join(' · '))+
+          '</small></article>').join('')||'<p>No activity recorded for this dashboard.</p>')+'</div>';
+    }catch{if(ticket===logRequest)logs.textContent='Activity unavailable. Select Activity Logs to retry.';}
+  }
+  function setPane(name){
+    root.dataset.pane=name;
+    tabs.querySelectorAll('button').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.pane===name)));
+    logs.hidden=name!=='activity';
+    if(name==='activity')activity();
+  }
+  function selectPane(name){
+    if(name==='notifications')return drill({dataset:{mode:'alerts'}});
+    if(state)home();
+    setPane(name);
+  }
+  tabs.onclick=e=>{
+    const name=e.target.dataset.pane;
+    if(!name||!key)return;
+    if(name==='tasks')personal.mine();
+    selectPane(name);
+  };
+  cards.onclick=e=>{
+    const b=e.target.closest('button');
+    if(!b)return;
+    if(b.dataset.pane)tabs.querySelector('[data-pane="'+b.dataset.pane+'"]').click();
+    else drill(b);
+  };
   const saved=history.state?.dashboardView||departure;
   departure=null;
   root.addEventListener('click',event=>{
@@ -79,10 +127,19 @@ export function mountManagers(panel,navigate){
   function home(){
     state=null;
     body.innerHTML=overviewHTML(overview?'systems':key,rows,today,performance)+((key==='projects'||overview)?'<details class="mgr-week"><summary>Project roster · next seven days</summary><div></div></details>':'');
+    updateCards(body.querySelector('.adm-kpis'));
+    setPane('overview');
     renderRoster();
+  }
+  function updateCards(kpis){
+    kpis.insertAdjacentHTML('beforeend',['Tasks','Notes'].map(label=>
+      '<button data-pane="'+label.toLowerCase()+'"><span>'+label+'</span><strong data-personal-count="'+label.toLowerCase()+'">…</strong></button>').join(''));
+    cards.replaceChildren(kpis);
+    personal.counts();
   }
   function drill(b,filters){
     const {mode,group,slice,day}=b.dataset;
+    setPane((filters?.mode||mode)==='alerts'?'notifications':'overview');
     state={mode:mode|| (day?'done':'open'),dept:group&&overview?group:'All',area:group&&!overview?group:'All',slice,day,person:'',query:'',month:'All',year:'All'};
     body.innerHTML='<nav class="mgr-tabs"><button data-home>← Overview</button><b></b></nav><form class="adm-search"><label>Year'+select('year',['All',...crmYears(rows.map(t=>t.date.slice(0,4)))],'All')+'</label><label>Month'+select('month',['All',...Array.from({length:12},(_,i)=>String(i+1).padStart(2,'0'))],'All')+'</label><label>Client, sale ID or employee<input type="search" name="query"></label><button type="reset">Clear</button></form><p class="mgr-caption"></p><div class="adm-top"><div></div></div><div class="adm-scroll" tabindex="0" aria-label="Manager register"><table></table></div>';
     const form=body.querySelector('form');
@@ -154,24 +211,32 @@ export function mountManagers(panel,navigate){
       const changed=key!==view.key||root.dataset.scope!==data.scope;
       root.dataset.scope=data.scope;
       key=view.key;overview=key==='systems'||key==='company';performance=view.performance;rows=view.rows;week=view.week;today=sydneyToday();
-      if(changed)navigate(view);
+      if(changed){personal.hide();navigate(view);}
       personal.refresh(data,view,restore?.personal);
       root.dataset.dept=key;
       root.querySelector('h2').textContent=({systems:'Systems overview',company:'Company overview',admin:'Applications and approvals',projects:'Scheduling and installation',finance:'Payments and inventory'})[key];
       document.querySelector('#page-title').textContent=key==='company'?'Company Dashboard':departments[key]+' Dashboard';
       document.querySelector('#page-description').textContent=overview?'Admin, Projects and Accounts report to the Systems Manager.':'Reports to the Systems Manager';
-      if(restore?.filters)drill({dataset:{}},restore.filters);
+      const priorPane=restore?.personal?.pane||(!changed&&root.dataset.pane);
+      if(restore?.filters){home();drill({dataset:{}},restore.filters);}
       else if(changed||!state||!body.firstChild){
         const expanded=body.querySelector('details')?.open;
-        home();if((restore?.expanded??(expanded||key==='projects'))&&body.querySelector('details'))body.querySelector('details').open=true;
-      }else draw();
+        home();
+        if(priorPane&&priorPane!=='overview')selectPane(priorPane);
+        if((restore?.expanded??(expanded||key==='projects'))&&body.querySelector('details'))body.querySelector('details').open=true;
+      }else{
+        const summary=document.createElement('div');
+        summary.innerHTML=overviewHTML(overview?'systems':key,rows,today,performance);
+        updateCards(summary.querySelector('.adm-kpis'));
+        draw();
+      }
       if(restore)requestAnimationFrame(()=>{
         if(!root.isConnected)return;
         body.querySelector('.adm-scroll')?.scrollTo(restore.left,restore.top);
         window.scrollTo(0,restore.y);
       });
       status.textContent='Updated '+new Date().toLocaleTimeString('en-AU',{timeZone:CRM_TIME_ZONE,hour:'numeric',minute:'2-digit'})+' Sydney';
-    }catch(error){personal.hide();body.replaceChildren();status.textContent=error.message;}
+    }catch(error){personal.hide();cards.replaceChildren();logs.hidden=true;logs.replaceChildren();body.replaceChildren();status.textContent=error.message;}
     finally{loading=false;}
   }
   root.querySelector('[data-refresh]').onclick=refresh;

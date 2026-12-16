@@ -1,5 +1,5 @@
 import {mountManagers} from './manager-dashboard.js';
-import {mountTraining,watchReviews} from './training.js';
+import {mountTraining} from './training.js';
 import {mountInventory} from './crossover.js';
 import {installSteps} from './install-steps.js';
 import {mountInstallStep} from './install-stage-register.js';
@@ -216,7 +216,6 @@ function render(event) {
     document.querySelector('#breadcrumb-current').textContent='Dashboard / '+active.title;
   });
   if(section.id==='training')mountTraining(panel);
-  watchReviews();
   if(section===rectificationWorkspace)panel.innerHTML=`<div class="job-register"><a href="https://yelloenergy.monday.com/boards/9328981859" target="_blank" rel="noopener noreferrer">${icon('completion')}<strong>Open Issue Rectification in Monday.com</strong><span>View and manage existing post-sale complaints and rectification jobs.</span></a></div>`;
   if(section.id==='install-management'){
     if(tab.id==='installation') mountFullCompletion(panel);

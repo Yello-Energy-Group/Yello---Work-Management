@@ -2,30 +2,6 @@ import {bridgeFindings} from './crossover-policy.js';
 import {esc,bindRegisterScroll} from './admin-board.js';
 import {formatCrmDate,crmYear} from './crm-standards.js';
 
-let timer;
-export function watchReviews(){
-  clearInterval(timer);
-  const nav=document.querySelector('#workspace-navigation');
-  async function refresh(){
-    if(document.hidden)return;
-    try{
-      const response=await fetch('/api/systems-inbox');
-      if(!response.ok)return;
-      const {count}=await response.json();
-      let badge=nav.querySelector('.review-alert');
-      if(!count){badge?.remove();return;}
-      if(!badge){
-        badge=document.createElement('a');
-        badge.className='review-alert';
-        badge.href='#dashboards';
-        badge.setAttribute('role','status');
-        nav.querySelector('[href="#systems-management"]')?.after(badge);
-      }
-      badge.textContent=count+' awaiting Systems review';
-    }catch{/* Keep the last known count if offline. */}
-  }
-  refresh();timer=setInterval(refresh,30000);
-}
 const month=()=>new Intl.DateTimeFormat('en-AU',{timeZone:'Australia/Sydney',month:'2-digit'}).format(new Date());
 const options=values=>values.map(v=>'<option>'+esc(v)+'</option>').join('');
 export async function mountTraining(panel){

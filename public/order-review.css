@@ -51,5 +51,4 @@
 .bridge-job-checks [data-state="Done"] {color:#087043}
 .bridge-findings label[hidden] {display:none}
 .bridge-findings textarea {width:100%;min-height:4rem}
-.review-alert {display:block;padding:.45rem;margin:.35rem;background:#e0f6ee;color:#104840;text-align:center;border-radius:.4rem}
 .bridge-register td > span:is([data-status="Correction Required"],[data-status="Resubmitted"]) {color:#b42318}

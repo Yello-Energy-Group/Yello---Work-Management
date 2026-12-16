@@ -1,3 +1,4 @@
+import {mountManagers} from './manager-dashboard.js';
 import {mountTraining,watchReviews} from './training.js';
 import {mountInventory} from './crossover.js';
 import {installSteps} from './install-steps.js';
@@ -48,11 +49,12 @@ const systemsNavItems=[closedJobsNav,managersReview];
 const workflowSection = id => systemsNavItems.find(item=>item.id===id) || workflowSections.find(item => item.id === id);
 
 export const centralSections = [
-  { id: 'dashboards', title: 'Dashboards', icon: 'dashboard', description: 'Open the workspaces for each part of the business.', tabs: [
+  { id: 'dashboards', title: 'Dashboards', icon: 'dashboard', description: 'Systems oversees Admin, Projects and Accounts. Open a client to act on the job.', tabs: [
+    { id: 'systems', title: 'Systems Dashboard', links: ['job-crossover-check','training'] },
     { id: 'admin', title: 'Admin Dashboard', links: ['grid-management', 'job-crossover-check'] },
     { id: 'projects', title: 'Projects Dashboard', links: ['install-management', 'rectification-workmode'] },
-    { id: 'finance', title: 'Finance Dashboard', links: ['inventory-management', 'payment-management'] },
-    { id: 'company-view', title: 'Company View Dashboard', links: ['sales-management', 'job-management', 'admin-management', 'project-management', 'finance-management'] }
+    { id: 'finance', title: 'Accounts Dashboard', links: ['inventory-management', 'payment-management'] },
+    { id: 'company-view', title: 'Company Dashboard', links: ['sales-management', 'job-management', 'admin-management', 'project-management', 'finance-management'] }
   ] },
   { id: 'reports', title: 'Reports', icon: 'reports', description: 'Find the registers that hold the records for each reporting area.', tabs: [
     { id: 'projects', title: 'Projects Report', links: ['install-management', 'rectification-workmode', 'job-management'] },
@@ -209,6 +211,7 @@ function render(event) {
     panel.innerHTML = `<div class="job-register">${links.join('')}</div>`;
   }
   if(section===inventoryWorkspace)mountInventory(panel);
+  if(section.id==='dashboards')mountManagers(panel,tab.id);
   if(section.id==='training')mountTraining(panel);
   watchReviews();
   if(section===rectificationWorkspace)panel.innerHTML=`<div class="job-register"><a href="https://yelloenergy.monday.com/boards/9328981859" target="_blank" rel="noopener noreferrer">${icon('completion')}<strong>Open Issue Rectification in Monday.com</strong><span>View and manage existing post-sale complaints and rectification jobs.</span></a></div>`;

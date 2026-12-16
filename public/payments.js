@@ -66,7 +66,7 @@ const registerMonths=['January','February','March','April','May','June','July','
 
 let registerSource='';
 
-function registerRow(r){
+export function registerRow(r){
   const board=r.boardRow;
   const extra=r.amounts.extra??0;
   const clientInvoice=r.totalInvoice??(board&&!r.amounts.stc?board.invoice:null);

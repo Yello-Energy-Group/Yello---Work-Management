@@ -12,6 +12,8 @@ Cross Bridge uses the current Admin-approved version. Department completion goes
 
 Central Training records the named employee, category, correct procedure, notes, trainer and acknowledgement. Correction Required and Correction + Training Required block the check until verified. Training Only never blocks release. Track repeats across jobs. Preserve signed-in role restrictions, including read-only Finance QA. Configure WORK_CRM_ACCOUNTS_REVIEW_USER_IDS for named management accounts allowed to sign off prices. Local combined preview simulates both roles.
 
+Manager dashboards follow the reporting structure. Admin, Projects and Accounts report directly to the Systems Manager. Systems opens on its actionable review notifications and can inspect each department's queues and exceptions. Use current board records for all links and clear resolved items automatically. Count distinct clients on Company, work items on department dashboards, and label completed milestones separately from job closure. Keep open work from earlier periods visible by default. Do not grant new approval permissions through a dashboard.
+
 ## Field order follows the work · 7 December 2026
 
 Arrange fields in the order the person doing the work needs to read or use them, from identifying the job to checking the outcome and its evidence. In every front register, keep Client Name first with its contact shortcuts and the board's Status second. Choose the remaining columns for that board's workflow. An approved field sequence takes precedence over older layouts. Apply the same workflow logic within each job section.

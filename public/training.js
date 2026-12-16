@@ -17,7 +17,7 @@ export function watchReviews(){
       if(!badge){
         badge=document.createElement('a');
         badge.className='review-alert';
-        badge.href='#job-crossover-check/inbox';
+        badge.href='#dashboards/systems';
         badge.setAttribute('role','status');
         nav.querySelector('[href="#systems-management"]')?.after(badge);
       }
@@ -91,6 +91,8 @@ export async function mountTraining(panel){
     }
     panel.querySelector('tbody').onclick=e=>{const t=rows.find(t=>t.id===e.target.dataset.id);if(t)openRow(t);};
     form.oninput=draw;form.onsubmit=e=>{e.preventDefault();form.reset();draw();};draw();
+    const selected=rows.find(t=>t.id===route.split('/')[1]);
+    if(selected){form.elements.year.value='All';form.elements.month.value='All';draw();openRow(selected);}
     const stats=panel.querySelector('.sys-evidence'),counts=new Map(),employees=new Map(),times=[];
     for(const t of rows){
       const k=t.team+' · '+(t.category||t.key);

@@ -128,3 +128,33 @@
 .bridge-register td > span:is([data-status="Approved"],[data-status="Done"],[data-status="Submitted"]) {color:#087043}
 .bridge-progress progress {width:75px;accent-color:#12635d}
 .adm-confirm:has(textarea) form {display:grid;gap:8px}
+
+.manager {--dept:#154f55}
+.manager[data-dept=admin] {--dept:#245782}
+.manager[data-dept=projects] {--dept:#83471e}
+.manager[data-dept=finance] {--dept:#176049}
+.manager>header,.mgr-tabs,.mgr-teams {display:flex;align-items:center;gap:8px;overflow:auto}
+.manager>header {margin-bottom:14px;flex-wrap:wrap}
+.manager h2 {margin:0 auto 0 0;color:var(--dept)}
+.mgr-report {font-size:12px;text-align:right;margin-bottom:8px}
+.mgr-teams {margin-bottom:14px}
+.mgr-teams button {flex:1 0 175px;display:grid;gap:5px;padding:12px;background:#f3f8fa;border-top:3px solid var(--dept)}
+.mgr-teams span {font-size:12px;font-weight:500}
+.mgr-tabs {margin-top:12px}
+.mgr-tabs button {white-space:nowrap}
+.manager :is(.mgr-teams,.mgr-tabs) [aria-pressed=true],.manager thead tr:first-child th {background:var(--dept);color:white}
+.manager .adm-scroll td:not(:first-child) {text-align:center}
+.manager .adm-scroll td:nth-child(5) {text-align:left;max-width:230px;white-space:normal}
+.manager .adm-scroll td:nth-child(1),.manager .adm-scroll td:nth-child(5) {border-right:1px solid #b57400}
+.manager .adm-scroll td .urgent {background:#fff1ee;color:#a52a20;border-color:#edc2ba}
+.manager .adm-scroll td .good {background:#e0f5ef;color:#12654e;border-color:#9acabd}
+.manager .adm-scroll td>span {width:142px}
+.manager .adm-scroll td {height:42px}
+
+.mgr-week {margin:0 0 12px;border:1px solid #c6d8e9;border-radius:7px;overflow:auto}
+.mgr-week summary {padding:9px 12px;font-weight:650;color:var(--dept);cursor:pointer;background:#f3f8fa}
+.mgr-week div {padding:10px}
+.mgr-week td {text-align:center}
+.mgr-week [data-slot=Available] {color:#105345;background:#e0f5f0}
+.mgr-week [data-slot=Booked],.mgr-week [data-slot=Planned] {background:#edf4fc;color:#174675}
+.mgr-week [data-slot="Check roster"] {color:#a52a20;background:#fff1ee}

@@ -11,7 +11,7 @@ assert.deepEqual(sections.filter(section => section.tabs).map(section => [sectio
 assert.equal(new Set(sections.map(section => section.id)).size, sections.length);
 assert.deepEqual(centralSections.map(section => section.title), ['Dashboards', 'Reports', 'Activity Logs','Training']);
 assert.deepEqual(centralSections.filter(section=>section.tabs).map(section=>section.tabs.map(tab=>tab.title)), [
-  ['Admin Dashboard', 'Projects Dashboard', 'Finance Dashboard', 'Company View Dashboard'],
+  ['Systems Dashboard', 'Admin Dashboard', 'Projects Dashboard', 'Accounts Dashboard', 'Company Dashboard'],
   ['Projects Report', 'Admin Report', 'Finance Report', 'Company Report'],
   ['All Logs', '2-Way Logs']
 ]);

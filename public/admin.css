@@ -123,5 +123,8 @@
 
 .bridge-register tr > :is(td,th[scope=col]):is(:first-child,:nth-child(3),:nth-child(13),:last-child) {border-right:var(--category-edge)}
 .bridge-register .bridge-progress {gap:6px}
+.bridge-register td > span[data-status^="New"] {color:#135bb2}
+.bridge-register td > span[data-status="Pending"] {color:#b42318}
+.bridge-register td > span:is([data-status="Approved"],[data-status="Done"],[data-status="Submitted"]) {color:#087043}
 .bridge-progress progress {width:75px;accent-color:#12635d}
 .adm-confirm:has(textarea) form {display:grid;gap:8px}

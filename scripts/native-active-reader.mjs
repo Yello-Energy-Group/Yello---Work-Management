@@ -138,6 +138,33 @@ export function createNativeActiveReader({rpc,unseal,verify,exchange,archiveRead
         return validateNativeRows(route,{count:body.count,records:body.records});
       }
       await read('identity');
+      if(route?.area==='admin'){
+        if(binding.role!=='management'||route.intake!==true)throw denied();
+        const {p_sv:sv,p_ov:ov}=route.version;
+        if(route.id===null?sv!==null||ov!==null:!uuid.test(route.id)||!Number.isInteger(sv)||sv<1||ov!==1)throw denied();
+        const intake=async()=>{
+          const answer=await rpc('intake',[id,binding.userId,binding.providerId,route.id,sv,ov]);
+          if(answer===null)throw denied();
+          if(answer?.nativeSessionId!==id||answer.actorId!==binding.userId||answer.providerSessionId!==binding.providerId||
+            answer.root!==route.id||!Array.isArray(answer.records))throw unavailable();
+          observeTime(answer.until);
+          const rows=validateNativeRows(route,{records:answer.records,count:answer.records.length});
+          for(const row of rows.records){
+            if(row.releaseCurrent!==false||row.jobStatus!=='New Order'||row.orderVersion!==1||
+              row.saleId?.startsWith('HIST-TEST-')||!Array.isArray(row.signed?.outstanding)||
+              row.signed.kind!==(row.signed.outstanding.length?'Management Approval Submission':'Approved Submission'))throw unavailable();
+          }
+          return projectNativeRead(route,binding.role,rows,false);
+        };
+        const before=await intake();
+        await activeBinding(binding);
+        const current=await intake();
+        if(JSON.stringify(current)!==JSON.stringify(before))throw unavailable();
+        if(!route.id)current.records=current.records.map(r=>({...r,signed:{
+          clientName:r.signed.clientName,kind:r.signed.kind,location:r.signed.location,saleDate:r.signed.saleDate,
+          signingRep:r.signed.signingRep,outstandingCount:r.signed.outstanding.length}}));
+        return {output:current,until,finance:invoiceRoleAllowed&&finance};
+      }
       const archiveScope=target=>Object.freeze({token,nativeSessionId:id,actorId:binding.userId,
         providerSessionId:binding.providerId,boardId:archiveBoard(target)});
       const designated=async selection=>archiveDesignation(

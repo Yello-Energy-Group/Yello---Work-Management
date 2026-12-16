@@ -501,10 +501,12 @@ async function archivedRecords(route,view){
   }
 }
 function register(route,records,view) {
+  const intake=route.area==='admin'&&protectedNative;
   const paged=pager(view);
   const block=node('section'),rows=node('div'),search=node('input');search.type='search';search.setAttribute('aria-label','Search records');
   const years=[...new Set(records.map(r=>salesYear(policyRecord(r))||'Year Not Recorded'))].sort().reverse();
-  const year=select('Sales year',['All Years',...years]),rep=select('Assigned Rep',['All Reps',...new Set(records.map(r=>r.assignedRep||'Unassigned'))]);
+  const repLabel=r=>intake?r.signed.signingRep||'Not recorded':r.assignedRep||'Unassigned';
+  const year=select('Sales year',['All Years',...years]),rep=select(intake?'Signing rep':'Assigned Rep',['All Reps',...new Set(records.map(repLabel))]);
   const isJobRegister=route.area==='job-workspace'||route.area==='job-management';
   const statuses=isJobRegister?[...new Set(records.map(r=>r.jobStatus).filter(Boolean))].sort():null;
   const status=statuses?select('Job status',['All statuses',...statuses]):null;
@@ -513,18 +515,26 @@ function register(route,records,view) {
   function draw(){
     if(!valid(view))return;
     const filtered=records.filter(r=>(year.value==='All Years'||year.value===(salesYear(policyRecord(r))||'Year Not Recorded')) &&
-      (rep.value==='All Reps'||rep.value===(r.assignedRep||'Unassigned'))&&(!status?.value||r.jobStatus===status.value)&&
+      (rep.value==='All Reps'||rep.value===repLabel(r))&&(!status?.value||r.jobStatus===status.value)&&
       [r.signed.clientName,r.saleId,r.clientId,route.area==='admin'?r.signed.location:''].join(' ').toLowerCase().includes(search.value.toLowerCase()));
-    const cols=[['Client',r=>link(r.signed.clientName,routeHash(route.section,r))],['Sale ID',r=>r.saleId],['Client ID',r=>r.clientId],
-      ['Assigned Rep',r=>r.assignedRep||'Unassigned'],['Sales Date',r=>formatCrmDate(r.signed.saleDate)],['Submission',r=>r.signed.kind],['Order Version',r=>r.orderVersion]];
-    if(route.area==='admin')cols.push(['Location',r=>r.signed.location],['Release status',r=>r.releaseCurrent?'Released':'Release unverified'],['Crossover checks',()=>'Unavailable']);
+    const cols=[[intake?'Client Name':'Client',r=>link(r.signed.clientName,routeHash(route.section,r))],['Sale ID',r=>r.saleId],['Client ID',r=>r.clientId],
+      [intake?'Signing rep':'Assigned Rep',repLabel],['Sales Date',r=>formatCrmDate(r.signed.saleDate)],['Submission',r=>r.signed.kind],['Order Version',r=>r.orderVersion]];
+    if(intake){
+      cols.splice(1,0,['Status',r=>r.jobStatus]);
+      cols.push(['Location',r=>r.signed.location],['Outstanding sales items',r=>r.signed.outstandingCount]);
+    }else if(route.area==='admin')cols.push(['Location',r=>r.signed.location],['Release status',r=>r.releaseCurrent?'Released':'Release unverified'],['Crossover checks',()=>'Unavailable']);
     if(route.area==='rep-clients')cols.push(['Latest shared note',r=>r.events.find(e=>e.kind==='shared-note')?.text || '—']);
     if(isJobRegister){
       cols.push(['Job status',r=>r.jobStatus]);
       count.textContent=filtered.length+(filtered.length===1?' matching job':' matching jobs')+' out of '+records.length;
     }
+    if(intake&&!filtered.length){
+      rows.replaceChildren(node('p',records.length?'No orders match these filters.':'No new approved orders are awaiting crossover review.'));
+      return;
+    }
     rows.replaceChildren(paged(cols.map(([label,fn])=>[label,typeof fn==='function'?fn:()=>fn]),filtered));
   }
+  if(intake)block.append(node('p','New approved sales · Read-only review. Open a client to check the signed order and outstanding sales items. Scheduling remains locked.'));
   const controls=status?[year,rep,status,search]:[year,rep,search];
   for(const el of controls)el.addEventListener('input',draw);
   block.append(...controls);
@@ -654,7 +664,7 @@ function order(route,r,protectedReadOnly,view) {
     ? [['Crossover release',r.releaseCurrent?'Verified':'Unavailable'],['Job status',r.jobStatus]]
     : [['Completion status','Unavailable']];
   const salesDate=route.section==='sales-management'?recordedSalesDate(s.saleDate):s.saleDate;
-  const fields={client:[['Sale ID',r.saleId],['Client ID',r.clientId],['Assigned Rep',r.assignedRep||'Unassigned'],['Signing rep',s.signingRep],['Sales Date',formatCrmDate(salesDate)]],
+  const fields={client:[['Sale ID',r.saleId],['Client ID',r.clientId],...(protectedReadOnly&&route.area==='admin'?[]:[['Assigned Rep',r.assignedRep||'Unassigned']]),['Signing rep',s.signingRep],['Sales Date',formatCrmDate(salesDate)]],
     project:[['System Type',s.systemType],['Site',s.site],['Location',s.location],['Connection Type',s.connectionType]],
     grid:[['Grid Provider',s.gridProvider],['NMI',s.nmi?.trim()||'Not given']],price:[['Signed total',money(s.priceCents)],['OFP',money(s.ofpCents)],['STC',money(s.stcCents)],['Payment method',s.paymentMethod]],
     outcome:[['Signed submission',s.kind],['Source version',r.sourceVersion],['Order version',r.orderVersion],['Outstanding items',s.outstanding?.join(', ')||'None recorded'],...outcomeStatus]};
@@ -812,7 +822,8 @@ async function mount(draft){
     }
     function destination(id,group){
       if(group)return null;
-      if(protectedReadOnly&&['assigned-records','admin-management','job-crossover-check'].includes(id))return null;
+      if(protectedReadOnly&&['assigned-records','admin-management','job-crossover-check'].includes(id)&&
+        !(role==='management'&&id==='job-crossover-check'))return null;
       if(id==='dashboards/company-view' && role==='management')return '#sales-dashboard';
       if(id==='dashboards/finance')return finance?'#'+id:null;
       if(id==='payment-management'){

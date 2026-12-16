@@ -167,6 +167,13 @@ export function createProtectedNativeUi(capability,{financeEntry=false}={}){
         if(!assignedInvoices)throw new AccessError(503,'Assigned invoices are temporarily unavailable.');
         return json(response,await capability.readNative(id,paymentRoute(path)));
       }
+      const intake=get&&/^\/api\/admin(?:\/([a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12})\?sourceVersion=([1-9]\d{0,9})&orderVersion=1)?$/.exec(request.url);
+      if(intake&&path===request.url.split('?')[0]){
+        if(request.headers['sec-fetch-site']!=='same-origin'||Number(intake[2])>2147483647)
+          throw new AccessError(403,'New orders unavailable.');
+        return json(response,await capability.readNative(id,{area:'admin',intake:true,id:intake[1]??null,
+          version:{p_sv:intake[1]?Number(intake[2]):null,p_ov:intake[1]?1:null}}));
+      }
       const history=get&&archiveReads&&path===request.url&&
         /^\/api\/reconciled-history\/([a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12})\/1\/1$/.exec(path);
       if(history){

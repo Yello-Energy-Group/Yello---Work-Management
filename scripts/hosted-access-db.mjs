@@ -9,6 +9,7 @@ const textOid=25,cleanupMs=25;
 const signatures={
   readiness:[],
   archive:['text','uuid','uuid','text','text','text'],
+  intake:['text','uuid','uuid','uuid','int4','int4'],
   reconciled:['text','uuid','uuid','uuid'],
   proposal:['text','uuid','uuid','uuid'],
   document:['text','uuid','uuid','text','text','int4'],
@@ -19,7 +20,7 @@ const signatures={
   finish:['text','bool']
 };
 const operations={
-  wm_preview_app:['readiness','open','read','retire','finish','archive','document','proposal','reconciled'],
+  wm_preview_app:['readiness','open','read','retire','finish','archive','document','proposal','reconciled','intake'],
   wm_preview_worker:['pending','finish']
 };
 
@@ -71,8 +72,11 @@ function statement(role,name){
   const args=signatures[name].map((type,index)=>'($'+(index+1)+'::pg_catalog.text)::pg_catalog.'+type);
   const call='wm_access.wm_access_'+name+'('+args.join(',')+')';
   const identity="session_user = '"+role+"' and current_user = '"+role+"'";
-  const doc=name==='document'||name==='proposal'||name==='reconciled';
-  const fingerprints=name==='reconciled'?[
+  const doc=name==='document'||name==='proposal'||name==='reconciled'||name==='intake';
+  const fingerprints=name==='intake'?[
+    '32bb274bdb128acb2ae12490494fd68e2b0dd729b9e0430d057a2f6e2cbe6f42',
+    '9d5eccc1acd76fbfc1fbc21ec9866dd08b65bcac08c7ec5feea8cdc67aad6d4f'
+  ]:name==='reconciled'?[
     '1ed46d88efd10878dd51cd8dfdfd47469e7a92ca46cf6bd230cbe4a05d809119',
     '5eba240e092042da06f625b1570af7024a3fb764d1726f1bbaf6535a35ffba22'
   ]:[name==='proposal'?'68c3b5d4106f29d71f76e0d347d480e8bb4056e3d03936610aca758815cfdc97':
@@ -111,8 +115,8 @@ function parseResult(name,values,rows){
   if(row?.overflow!==false||typeof row.payload!=='string'||Object.keys(row).length!==2
     ||Buffer.byteLength(row.payload,'utf8')>replyLimit(name))throw unavailable();
   const value=JSON.parse(row.payload);
-  if(name==='reconciled'&&value===null)return null;
-  if(name==='proposal'||name==='reconciled'){
+  if((name==='intake'||name==='reconciled')&&value===null)return null;
+  if(name==='intake'||name==='proposal'||name==='reconciled'){
     if(!value||value.nativeSessionId!==values[0]||value.actorId!==values[1]||
       value.providerSessionId!==values[2]||value.root!==values[3])throw unavailable();
     return value;
@@ -218,7 +222,7 @@ export function createDatabaseRpc(config,{createClient,timeoutMs=8000,offline=fa
       requireTime();
       const result=await client.begin(async tx=>{
         requireTime();
-        if(name==='reconciled'||name==='proposal'||name==='document'||name==='archive'||name==='readiness'||(name==='read'&&['native-active-read','finance-binding'].includes(values[1])))
+        if(name==='intake'||name==='reconciled'||name==='proposal'||name==='document'||name==='archive'||name==='readiness'||(name==='read'&&['native-active-read','finance-binding'].includes(values[1])))
           await tx.unsafe('set transaction read only');
         const remaining=Math.ceil(requireTime());
         await tx.unsafe(setupTransaction,[tx.typed(String(remaining),textOid)]);

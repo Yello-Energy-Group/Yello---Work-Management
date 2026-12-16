@@ -106,6 +106,7 @@ function parseResult(name,values,rows){
   if(row?.overflow!==false||typeof row.payload!=='string'||Object.keys(row).length!==2
     ||Buffer.byteLength(row.payload,'utf8')>replyLimit(name))throw unavailable();
   const value=JSON.parse(row.payload);
+  if(name==='reconciled'&&value===null)return null;
   if(name==='proposal'||name==='reconciled'){
     if(!value||value.nativeSessionId!==values[0]||value.actorId!==values[1]||
       value.providerSessionId!==values[2]||value.root!==values[3])throw unavailable();

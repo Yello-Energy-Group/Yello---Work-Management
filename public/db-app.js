@@ -165,8 +165,20 @@ function payments(route,data,view,protectedReadOnly) {
   draw();return block;
 }
 async function appendHistory(block,record,view){
+  const status=node('p','Checking historical records…');
+  status.setAttribute('role','status');
+  block.append(status);
+  const read=()=>request(view,'/api/reconciled-history/'+record.id+'/1/1',{headers:{'X-WM-History':'1'}});
   try{
-    const h=await request(view,'/api/reconciled-history/'+record.id+'/1/1',{headers:{'X-WM-History':'1'}});
+    let h;
+    try{h=await read();}
+    catch(error){
+      if(!valid(view)||![502,503,504].includes(error.status)&&!(error instanceof TypeError))throw error;
+      status.textContent='Rechecking historical records…';
+      await new Promise(resolve=>setTimeout(resolve,600));
+      if(!valid(view))return;
+      h=await read();
+    }
     if(!valid(view))return;
     const day=value=>formatCrmDate(value,'Not recorded');
     block.append(node('h3','Historical scheduling and crew'),
@@ -177,8 +189,12 @@ async function appendHistory(block,record,view){
       node('p','Monday records only. Delivery, receipt and settlement remain unverified.'),
       details([['Invoice number',h.invoice],['Recorded sent',day(h.sent.slice(0,10))+' '+h.sent.slice(11)+' (timezone unknown)'],
         ['Recorded paid',money(h.paidCents)],['Payment Done date',day(h.done)]]));
-  }catch{
-    // Unavailable history never replaces the signed order or falls back to another source.
+    status.remove();
+  }catch(error){
+    if(!valid(view))return;
+    if(error.status===401){blocked('Session expired. Sign in again.');return;}
+    status.textContent=error.status===403||error.status===404?'Historical records unavailable for this review.':
+      'Historical records could not load. Use Refresh to check again.';
   }
 }
 function signedPaymentOrders(route,{record,records},view,protectedReadOnly) {

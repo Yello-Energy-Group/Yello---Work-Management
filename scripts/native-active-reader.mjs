@@ -36,6 +36,7 @@ function invoiceRecords(body,saleId){
 async function reconciledHistory(rpc,args){
   const [nativeSessionId,actorId,providerSessionId,root]=args;
   const row=await rpc('reconciled',args);
+  if(row===null)throw denied();
   if(!row||row.nativeSessionId!==nativeSessionId||row.actorId!==actorId||
     row.providerSessionId!==providerSessionId||row.root!==root||
     !Number.isSafeInteger(row.until)||row.until<=Date.now()||row.until>Date.now()+86400000)throw unavailable();

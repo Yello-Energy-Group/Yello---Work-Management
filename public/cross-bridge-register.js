@@ -3,7 +3,7 @@ import {bridgeFindings,findingTeams} from './crossover-policy.js';
 import {crmYear,crmYears,formatCrmDate} from './crm-standards.js';
 import {bridgeApproval,bridgeSummary,bridgeColumns,submitted} from './crossover-policy.js';
 
-const modes=['New Orders','Review Mode','Mark Mode','Rep Call Mode','Approved Mode'];
+const modes=['New','Systems Review','Corrections','Final Rep Voice','Ready to Submit'];
 const monthNames=Array.from({length:12},(_,i)=>new Intl.DateTimeFormat('en-AU',{month:'long',timeZone:'UTC'}).format(Date.UTC(2000,i,1)));
 const monthNow=()=>new Intl.DateTimeFormat('en-AU',{timeZone:'Australia/Sydney',month:'2-digit'}).format(new Date());
 const defaults=previous=>({query:'',system:'All',month:previous?'All':monthNow(),year:previous?'All':String(crmYear()),mode:''});
@@ -21,17 +21,17 @@ function project(r){
 const options=(items,value)=>items.map(([id,label])=>`<option value="${esc(id)}" ${id===value?'selected':''}>${esc(label)}</option>`).join('');
 const day=at=>new Intl.DateTimeFormat('en-CA',{timeZone:'Australia/Sydney',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date(at));
 export function renderBridgeRegister(panel,records,view,confirmSubmission,api){
-  const previous=view!=='current',final=view==='final-destination';
+  const inbox=view==='inbox',previous=!inbox&&view!=='current',final=view==='final-destination';
   document.querySelector('main').classList.add('admin-register-page');
-  const filters=saved.get(view)||defaults(previous);
+  const filters=saved.get(view)||defaults(previous||inbox);
   saved.set(view,filters);
   const eligible=r=>bridgeApproval(r)?.at||(final&&submitted(r));
   let jobs=records.filter(eligible).map(project);
   const years=crmYears(jobs.map(j=>day(j.at).slice(0,4))).filter(y=>final?Number(y)<=crmYear():Number(y)<crmYear());
-  const groups=[['Client details',1],['Cross Bridge progress',2],['Project checks',10],['Activity and submission',3]];
-  const headings=['Client Name','Mid Status','Progress Bar',...bridgeColumns.map(c=>c[1]),'Creation Log','Last Update Log','Submission'];
-  panel.innerHTML=`<div class="adm"><nav class="adm-register-tabs" aria-label="Cross Bridge registers"><a href="#job-crossover-check" ${previous?'':'aria-current="page"'}>Current Year</a><a href="#job-crossover-check/final-destination" ${final?'aria-current="page"':''}>Final Destination</a><a href="#job-crossover-check/previous-years" ${view==='previous-years'?'aria-current="page"':''}>Previous Years</a></nav>
-  <section class="adm-kpis" aria-label="Cross Bridge modes">${modes.map((m,i)=>`<button type="button" data-mode="${i}"><span>${m}</span><strong>0</strong></button>`).join('')}</section>
+  const groups=[['Client details',1],['Cross Bridge progress',2],['Project checks',bridgeColumns.length],['Activity and submission',3]];
+  const headings=['Client Name','Review Status','Progress Bar',...bridgeColumns.map(c=>c[1]),'Creation Log','Last Update Log','Submit to Projects'];
+  panel.innerHTML=`<div class="adm"><nav class="adm-register-tabs" aria-label="Cross Bridge registers"><a href="#job-crossover-check" ${previous||inbox?'':'aria-current="page"'}>Current Year</a><a href="#job-crossover-check/inbox" ${inbox?'aria-current="page"':''}>Systems Inbox</a><a href="#job-crossover-check/final-destination" ${final?'aria-current="page"':''}>Final Destination</a><a href="#job-crossover-check/previous-years" ${view==='previous-years'?'aria-current="page"':''}>Previous Years</a></nav>
+  <section class="adm-kpis" aria-label="Cross Bridge modes">${modes.map((m,i)=>`<button type="button" data-mode="${i}"><span>${final&&i===4?'Submitted':m}</span><strong>0</strong></button>`).join('')}</section>
   <form class="adm-search"><div class="adm-search-actions"><button>Submit</button><button type="reset">Clear</button></div>
   <label>Client name, address or phone<input type="search" name="query" value="${esc(filters.query)}"></label>
   <label>System Type<select name="system">${options([['All','All systems'],...[...new Set(jobs.flatMap(j=>systemTypes(j.r)))].sort().map(s=>[s,s])],filters.system)}</select></label>
@@ -47,7 +47,7 @@ export function renderBridgeRegister(panel,records,view,confirmSubmission,api){
   function draw(){
     const q=filters.query.trim().toLowerCase(),digits=q.replace(/\D/g,'');
     const match=jobs.filter(j=>{
-      if(final!==j.sent)return false;
+      if(final!==j.sent||inbox&&!j.states.some(v=>['Pending','Resubmitted'].includes(v)))return false;
       if(filters.team&&!j.open.some(f=>filters.team==='any'||f.team===filters.team))return false;
       const start=day(final?j.r.crossover.submission.at:j.at), y=start.slice(0,4),current=String(crmYear());
       const carried=y<current&&(!j.sent||day(j.r.crossover.submission.at).slice(0,4)>=current);
@@ -70,7 +70,7 @@ export function renderBridgeRegister(panel,records,view,confirmSubmission,api){
   }
   function replace(record){jobs=jobs.map(j=>j.r.id===record.id?project(record):j);draw();}
   form.onsubmit=e=>{e.preventDefault();Object.assign(filters,Object.fromEntries(new FormData(form)));draw();};
-  form.onreset=e=>{e.preventDefault();Object.assign(filters,defaults(previous));renderBridgeRegister(panel,jobs.map(j=>j.r),view,confirmSubmission,api);};
+  form.onreset=e=>{e.preventDefault();Object.assign(filters,defaults(previous||inbox));renderBridgeRegister(panel,jobs.map(j=>j.r),view,confirmSubmission,api);};
   panel.querySelector('section').onclick=e=>{const b=e.target.closest('[data-mode]');if(b){filters.mode=filters.mode===b.dataset.mode?'':b.dataset.mode;draw();}};
   panel.querySelector('tbody').onclick=async e=>{
     const b=e.target.closest('button');if(!b)return;

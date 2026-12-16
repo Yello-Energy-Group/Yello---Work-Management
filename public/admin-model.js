@@ -5,7 +5,7 @@ import {meterBoard,meterDates} from './admin-meter.js';
 export const boards={
   stc:stcBoard,meter:meterBoard,
   grid:gridBoard,
-  order:{title:'Order Management',icon:'sales',sections:['Order review','Documents','Activity'],description:'Review sold projects and release approved work to Admin.',columns:['System Type','Sales Rep','Sale Date','Start Work Date','Approval Date','Creation Date'],statuses:['New Project','Under Review','Project Approved'],value:projectValue}
+  order:{title:'Order Management',icon:'sales',sections:['Order review','Documents','Install Notes','Activity'],description:'Review sold projects and release approved work to Admin.',columns:['System Type','Sales Rep','Sale Date','Start Work Date','Approval Date','Creation Date'],statuses:['New Project','Under Review','Project Approved'],value:projectValue}
 };
 export const adminPages=()=>Object.entries(boards).map(([key,b])=>({id:key+'-management',title:b.title,icon:b.icon,description:b.description||'Review sold orders and release the approved job to Admin.'}));
 export function sold(r){return Boolean(r.contracts?.length && (r.saleSubmissions?.length || r.submissionHistory?.some(h=>h.path==='Approved Submission')));}

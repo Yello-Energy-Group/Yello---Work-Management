@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import {spawn} from 'node:child_process';
 import path from 'node:path';
 import {mkdir,writeFile} from 'node:fs/promises';
-import {bridgeSummary,CHECKS,productLines} from '../public/crossover-policy.js';
+import {bridgeColumns,bridgeSummary,CHECKS,productLines} from '../public/crossover-policy.js';
 import {directMatchRequest} from '../public/direct-match.js';
 import {inputDate} from '../public/grid-model.js';
 import {event} from './client-model.mjs';
@@ -59,7 +59,10 @@ try{
   assert.equal((await request('/api/job-management')).value.records.length,0,'All green must not automatically release');
   await changeJob('admin-work',{board:'order',section:'Order review',operation:'review'});
   await changeJob('admin-work',{board:'order',section:'Order review',operation:'approve',confirmed:'yes'});
-  assert.equal(bridgeSummary(job).percent,90);
+  assert.equal(bridgeSummary(job).percent,0);
+  await changeJob('crossover-accounts');
+  for(const [key] of bridgeColumns.slice(0,8))await changeJob('crossover-verify',{key});
+  assert.equal(bridgeSummary(job).percent,89);
   await changeJob('crossover-rep-call',{confirmed:true,note:'Sales rep confirmed there are no outstanding commitments.'});
   const listed=(await request('/api/clients')).value.records.find(record=>record.id===job.id);
   const detail=(await request('/api/clients/'+job.id)).value.record;
@@ -202,5 +205,5 @@ try{
     const reply=await repPost('/api/clients/preview-13',{action:'correction-respond',correctionId,response:'The original roof type is correct.',proposed:revisionJob.fields['Roof Type'],evidenceIds:[responseFile.id],status:'Resolved'});assert.equal(reply.status,200);assert.equal(reply.value.record.reviewCorrections[0].status,'Responded');assert.equal(reply.value.record.reviewCorrections[0].messages.length,1);assert.equal(reply.value.record.reviewCorrections[0].waitingFor,'Admin');assert.deepEqual(reply.value.record.contracts,revisionJob.contracts);
     const forged=await fetch(repBase+'/api/clients/preview-13',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({revision:signed.revision,role:'management',actor:'Forged Manager',action:'decide-change',changeId:'fake',decision:'Approved'})});assert.notEqual(forged.status,200);assert.match((await forged.json()).error,/Management permission/);
   }finally{repChild.kill();}
-  console.log('Client API checks passed: shared history, file evidence, permissions, ten-check Cross Bridge YES/NO gating, queued channels, persisted 24-hour reminder catch-up without restart duplicates, and stale handover withdrawal.');
+  console.log('Client API checks passed: shared history, file evidence, permissions, nine-check Cross Bridge YES/NO gating, queued channels, persisted 24-hour reminder catch-up without restart duplicates, and stale handover withdrawal.');
 }finally{child.kill();}

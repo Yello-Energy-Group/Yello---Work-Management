@@ -41,3 +41,15 @@
 .bridge-findings [data-state="Awaiting verification"] { color:#895100; }
 .bridge-findings [data-state="Verified"] { color:#087043; }
 @media(max-width:640px){.bridge-job-checks { grid-template-columns:1fr; }}
+
+.bridge-job-checks nav {max-height:30rem}
+.bridge-job-checks section,.sys-evidence {overflow:auto;max-height:30rem;overflow-wrap:anywhere}
+.sys-evidence {padding:.7rem;background:#f2f7fb;white-space:pre-line;margin:.5rem 0}
+.sys-evidence div {padding:.3rem .6rem;border-left:1px solid #bbcedd}
+.bridge-job-checks [data-state="New"] {color:#135bb2}
+.bridge-job-checks :is([data-state="Pending"],[data-state="Correction Required"],[data-state="Resubmitted"]) {color:#b42318}
+.bridge-job-checks [data-state="Done"] {color:#087043}
+.bridge-findings label[hidden] {display:none}
+.bridge-findings textarea {width:100%;min-height:4rem}
+.review-alert {display:block;padding:.45rem;margin:.35rem;background:#e0f6ee;color:#104840;text-align:center;border-radius:.4rem}
+.bridge-register td > span:is([data-status="Correction Required"],[data-status="Resubmitted"]) {color:#b42318}

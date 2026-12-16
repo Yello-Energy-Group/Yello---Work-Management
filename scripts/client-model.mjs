@@ -52,6 +52,7 @@ export function project(record,context){
   const result=structuredClone(record);delete result.draftContract;
   delete result.payment;
   if(context.role==='management'){
+    result.canConfirmAccounts=!!context.accountsCheck;
     result.canVerifyFindings=context.systemsReview===true;
     result.adminPaymentDate=record.payment?.invoice?.orderVersion!=null && record.payment.invoice.orderVersion!==record.contracts.at(-1)?.version?null:settledPaymentDate(record.payment);
     result.canEditStcAccounts=['accountant','senior-management'].includes(context.paymentAuthority);
@@ -68,12 +69,14 @@ export function project(record,context){
     if(first)result.submissionFeedback={saleId:record.fields['Sale ID'],version:first.version,score:first.score,reviewedAt:first.finalizedAt,issueLabels:first.items.filter(i=>first.firstFindings[i.id]?.state==='Needs Fix'&&first.firstFindings[i.id].cause==='Rep Submission').map(i=>i.label)};
     delete result.documentReview;delete result.revisionShares;
   }
+  result.myTraining=(record.crossover?.training||[]).filter(t=>t.employee.toLowerCase()===context.actor.toLowerCase());
+  if(result.crossover&&!context.systemsReview)delete result.crossover.training;
   // No direct cost, GP, stock count or internal approval-rule fields are exposed.
   return result;
 }
 export function updateClient(record,body,context){
   if(!canAccess(record,context))throw Error('Access denied.');
-  if(context.role==='rep'&&body.action!=='correction-respond')throw Error('Management permission is required. Rep access is view only; edit only your assigned revision response.');
+  if(context.role==='rep'&&body.action!=='correction-respond'&&body.action!=='crossover-ack')throw Error('Management permission is required. Rep access is view only; edit only your assigned revision response.');
   if(body.action?.startsWith('correction-')){const result=updateCorrection(structuredClone(record),body,context,event);reconcileRelease(result,context,event);return result;}
   if(body.action?.startsWith('review-')){const result=updateOrderReview(structuredClone(record),body,context,event);validateFields(result.fields);reconcileRelease(result,context,event);return result;}
   if(body.action==='save-grid-review'||body.action?.startsWith('crossover-'))return updateCrossover(structuredClone(record),body,context,event);

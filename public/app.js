@@ -1,3 +1,5 @@
+import {mountTraining,watchReviews} from './training.js';
+import {mountInventory} from './crossover.js';
 import {installSteps} from './install-steps.js';
 import {mountInstallStep} from './install-stage-register.js';
 import {mountProjectSchedule} from './project-schedule.js';
@@ -30,7 +32,7 @@ export const sections = [
     { id: 'apply-grid-application', title: 'Apply Grid Application', label: 'GRID APPLICATION', headline: 'Prepare the Grid Connection.', detail: 'A dedicated workspace for the job’s grid application.', area: 'Grid Applications', empty: 'No Grid Applications Yet', emptyDetail: 'Application details will be added when the job data and required fields are agreed.', noteTitle: 'Application Workspace', note: 'The application fields, network requirements and submission process will be defined in the next stage.' },
     { id: 'apply-net-meter', title: 'Apply Net Meter', label: 'NET METER APPLICATION', headline: 'Organise the Net Meter.', detail: 'Keep the net meter application alongside the job’s grid information.', area: 'Net Meter Applications', empty: 'No Net Meter Applications Yet', emptyDetail: 'Job-linked net meter applications will appear here.', noteTitle: 'Net Meter Workspace', note: 'The required application details and process will be agreed before this section is connected.' }
   ] },
-  { id: 'job-crossover-check', title: 'Cross Bridge', short: 'Cross Bridge', icon: 'offload', description: 'Confirm Grid, STC and Inventory readiness before releasing a job to Projects.', label: 'CHECK, APPROVE & RELEASE', headline: 'Three Checks. One Handover.', detail: 'Grid approval, Admin’s STC completion and Inventory readiness must all be checked and approved before allocation or installation booking.', area: 'Jobs Awaiting Crossover Check', empty: 'No Jobs Connected Yet', emptyDetail: 'Job-linked completion evidence and approvals will appear here when the source workflows are connected.', noteTitle: 'Release to Projects', note: 'Only an approved crossover releases a job for allocation. Projects then aligns the job with electricians, technicians and the roofing team before organising installation.' },
+  { id: 'job-crossover-check', title: 'Cross Bridge', short: 'Cross Bridge', icon: 'offload', description: 'Confirm Grid, STC and Inventory readiness before releasing a job to Projects.', label: 'CHECK, APPROVE & RELEASE', headline: 'Systems review and Projects handover', detail: 'Grid approval, Admin’s STC completion and Inventory readiness must all be checked and approved before allocation or installation booking.', area: 'Jobs Awaiting Crossover Check', empty: 'No Jobs Connected Yet', emptyDetail: 'Job-linked completion evidence and approvals will appear here when the source workflows are connected.', noteTitle: 'Release to Projects', note: 'Only an approved crossover releases a job for allocation. Projects then aligns the job with electricians, technicians and the roofing team before organising installation.' },
   { id: 'install-management', title: 'Install Management', short: 'Install', icon: 'calendar', description: 'Schedule the crew, confirm the client booking and record the finished installation.', tabs: installSteps.map(([id,title])=>({id,title})) },
   { id: 'payment-management', title: 'Payment Management', short: 'Payments', icon: 'payment', description: 'Track payments and follow up from order approval through payment completion.', tabs: [
     { id: 'new-clients', title: 'New Clients' },
@@ -58,7 +60,8 @@ export const centralSections = [
     { id: 'finance', title: 'Finance Report', links: ['payment-management', 'inventory-management'] },
     { id: 'company-reports', title: 'Company Report', links: ['sales-management', 'completed-sales', 'job-management', 'payment-management'] }
   ] },
-  { id: 'activity-logs', title: 'Activity Logs', icon: 'activity', description: 'Review system events and communication history.', tabs: activityLogViews }
+  { id: 'activity-logs', title: 'Activity Logs', icon: 'activity', description: 'Review system events and communication history.', tabs: activityLogViews },
+  {id:'training',title:'Training',icon:'reports',description:'Review coaching, corrections and employee acknowledgements.'}
 ];
 
 const paths = {
@@ -102,7 +105,7 @@ function showBridgeReturn(panel, previousHash) {
   const priorLink = document.getElementById('bridge-return');
   priorLink?.remove();
   const [path, query] = location.hash.split('?');
-  const record = path.match(/^#(?:order-management\/job|grid-management(?:\/job)?|sales-management|activity-logs)\/([^/]+)(?:\/.*)?$/);
+  const record = path.match(/^#(?:(?:order|stc|inventory)-management\/job|grid-management(?:\/job)?|sales-management|activity-logs)\/([^/]+)(?:\/.*)?$/);
   if (!record) return;
   const id = record[1];
   const prefix = '#job-crossover-check/' + id + '/';
@@ -161,7 +164,7 @@ function render(event) {
     navItem({...jobWorkspace,title:'Job Register'},'',jobExpanded)+approvalsItem);
   document.querySelector('#workspace-navigation').innerHTML = `
     <span class="nav-group-label">CENTRAL VIEW</span>
-    ${centralSections.map(tabNav).join('')}
+    ${centralSections.map(item=>item.tabs?tabNav(item):navItem(item,'',item===section)).join('')}
     <span class="nav-group-label">START MODE</span>
     ${salesNav}${jobNav}
     <span class="nav-group-label">JOB WORKFLOW</span>
@@ -205,7 +208,9 @@ function render(event) {
       `<a href="#${item.id}">${icon(item.icon)}<strong>${item.title}</strong><span>${item.description}</span></a>`);
     panel.innerHTML = `<div class="job-register">${links.join('')}</div>`;
   }
-  if(section===inventoryWorkspace)panel.innerHTML=`<div class="job-register"><a href="#job-crossover-check">${icon('offload')}<strong>Open Cross Bridge</strong><span>Open an order and select Inventory to check quantities, record readiness or view its packing slip.</span></a></div>`;
+  if(section===inventoryWorkspace)mountInventory(panel);
+  if(section.id==='training')mountTraining(panel);
+  watchReviews();
   if(section===rectificationWorkspace)panel.innerHTML=`<div class="job-register"><a href="https://yelloenergy.monday.com/boards/9328981859" target="_blank" rel="noopener noreferrer">${icon('completion')}<strong>Open Issue Rectification in Monday.com</strong><span>View and manage existing post-sale complaints and rectification jobs.</span></a></div>`;
   if(section.id==='install-management'){
     if(tab.id==='installation') mountFullCompletion(panel);

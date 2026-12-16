@@ -9,6 +9,7 @@ export function submitted(r){
   const c=r.crossover;
   if(!c?.release||!c.submission||c.release.stamp!==c.submission.stamp)return false;
   if(c.submission.workflow!=='cross-bridge')return CHECKS.every(k=>checkState(r,k).green)&&c.release.stamp===JSON.stringify(CHECKS.map(k=>stampFor(r,k)));
+  if(!c.submission.independent)return legacyColumns.every(([k])=>legacyCheck(r,k)==="Done")&&c.release.stamp===JSON.stringify([bridgeSource(r),c.repCall?.at,legacyColumns.map(([k])=>legacyCheck(r,k))]);
   return ready(r)&&c.release.stamp===releaseStamp(r);
 }
 export function workStatus(r){return submitted(r)?'Approved':['Awaiting','Working On it','Need Help'].includes(r.crossover?.status)?r.crossover.status:Object.keys(r.crossover?.reviews||{}).length?'Working On it':'Awaiting';}
@@ -52,15 +53,15 @@ export function blockers(r,key){
 }
 export function checkState(r,key){const errors=blockers(r,key),review=r.crossover?.reviews?.[key];return {green:!errors.length&&!!review&&review.stamp===stampFor(r,key),errors,review,stale:!!review&&review.stamp!==stampFor(r,key)};}
 export function ready(r){return Boolean(bridgeApproval(r))&&bridgeProgress(r)===100;}
-export function releaseStamp(r){return JSON.stringify([bridgeSource(r),r.crossover?.repCall?.at,bridgeColumns.map(([k])=>bridgeCheck(r,k))]);}
-export const bridgeColumns=[
+export function releaseStamp(r){return JSON.stringify([bridgeCallStamp(r),r.crossover?.repCall?.at,bridgeColumns.map(([k])=>bridgeCheck(r,k))]);}
+const legacyColumns=[
   ['order','Sales Check Done'],['grid','Grid Check Done'],['inventory','Stock Check Done'],
   ['extras','Extra Notes Done'],['pricing','Price Check Done'],['products','Product Check Done'],
   ['design','Design Check Done'],['battery','Battery Check Done'],['call','Final Call Rep Done'],['site','Site Check Done']
 ];
 const assessmentItems={design:['pv-design'],battery:['battery-location','battery-match'],site:['inspection-done']};
 export const findingTeams=['Sales','Admin','Grid','STC','Inventory','Accounts','Projects'];
-export function findingSource(r,key){
+export function findingSource(r,key,legacy=false){
   const order=currentOrder(r);
   const fields={...r.fields};
   delete fields['Last Activity'];
@@ -73,21 +74,21 @@ export function findingSource(r,key){
     design:[fields,r.adminWork?.grid],battery:[fields,order?.products],site:fields,
     call:r.crossover?.repCall?.at
   };
-  return JSON.stringify([order?.version,evidence[key],r.documents.map(d=>d.id)]);
+  return !legacy&&bridgeColumns.some(([id])=>id===key)?sourceStamp(r,key):JSON.stringify([order?.version,evidence[key],r.documents.map(d=>d.id)]);
 }
-export function bridgeFindings(r){
+export function bridgeFindings(r,legacy=false){
   const findings=(r.crossover?.findings||[]).map(f=>{
-    const source=findingSource(r,f.key);
+    const source=findingSource(r,f.key,legacy||!f.kind);
     const corrected=f.responseSource===source||f.baseline!==source;
     const status=f.verifiedSource===source?'Verified':corrected||f.verifiedSource?'Awaiting verification':'Pending';
-    return {...f,status};
+    return {...f,key:legacy?f.key:normalKey(f.key),status};
   });
   for(const c of r.reviewCorrections||[]){
     const key=Object.keys(assessmentItems).find(k=>assessmentItems[k].includes(c.itemId))||
-      (bridgeColumns.some(([k])=>k===c.group)?c.group:c.group==='stc'?'inventory':'order');
+      (bridgeColumns.some(([k])=>k===c.group)?c.group:normalKey(c.group));
     const verified=c.bridgeVerification?.resolvedAt===c.resolvedAt&&!!c.resolvedAt;
     const status=c.status!=='Resolved'?'Pending':verified||!c.requiresBridgeReview?'Verified':'Awaiting verification';
-    findings.push({id:c.id,key,status,revision:true,team:c.assignedTo==='Rep'?'Sales':'Admin',
+    findings.push({id:c.id,key:normalKey(key),status,revision:true,team:c.assignedTo==='Rep'?'Sales':'Admin',
       note:c.label+' · '+c.request,version:c.version,by:c.by,at:c.at,history:c.history,
       resolution:c.resolution,sourceStatus:c.status});
   }
@@ -96,8 +97,8 @@ export function bridgeFindings(r){
 export function bridgeApproval(r){
   return currentOrder(r)&&r.adminWork?.version===currentOrder(r).version?r.adminWork.approval:null;
 }
-export function bridgeCheck(r,key){
-  if(bridgeFindings(r).some(f=>f.key===key&&f.status!=='Verified'))return 'Need Help';
+function legacyCheck(r,key){
+  if(bridgeFindings(r,true).some(f=>f.key===key&&f.status!=='Verified'))return 'Need Help';
   const blocked=r.changes.some(c=>c.status==='Pending');
   if(blocked||!bridgeApproval(r))return 'Need Help';
   if(key==='order')return r.reviewCorrections?.some(c=>c.group==='order'&&c.status!=='Resolved')?'Need Help':'Done';
@@ -125,22 +126,89 @@ function bridgeSource(r){
 function baseSource(r){
   return JSON.stringify([currentOrder(r)?.version,bridgeApproval(r)?.at,r.adminWork?.grid?.gridApproved,r.adminWork?.stc?.lockedElectrician,reviewSignature(r),r.changes.map(c=>[c.id,c.status])]);
 }
-export function bridgeCallStamp(r){return bridgeSource(r);}
-export function bridgeProgress(r){
-  return bridgeColumns.filter(([key])=>bridgeCheck(r,key)==='Done').length*10;
-}
+
 
 export function bridgeSummary(r){
   const states=bridgeColumns.map(([k])=>bridgeCheck(r,k));
-  const legacy=r.crossover?.submission&&r.crossover.submission.workflow!=='cross-bridge'&&submitted(r);
-  const percent=legacy?null:states.filter(v=>v==='Done').length*10;
+  const legacy=r.crossover?.submission&&!r.crossover.submission.independent&&submitted(r);
+  const percent=legacy?null:bridgeProgress(r);
   const sent=submitted(r);
-  const started=r.documentReview?.rounds?.length||Object.keys(r.crossover?.reviews||{}).length;
+  const started=states.some(v=>v!=='New');
   let mode=0;
   if(sent||percent===100)mode=4;
-  else if(percent===90&&states[8]==='Pending')mode=3;
-  else if(states.includes('Need Help')||r.crossover?.status==='Need Help'||r.documentReview?.rounds?.at(-1)?.finalizedAt)mode=2;
-  else if(started||percent>10)mode=1;
-  const status=sent?'Submitted':percent===100?'Ready to Submit':['New Mode','Review Mode','Mark Mode','Rep Call Mode'][mode];
+  else if(percent===89&&states[8]==='Pending')mode=3;
+  else if(states.includes('Correction Required'))mode=2;
+  else if(started)mode=1;
+  const status=sent?'Submitted':percent===100?'Ready to Submit':['New','Pending','Correction Required','Final Rep Voice'][mode];
   return {states:legacy?states.map(()=>'Historical'):states,percent,sent,mode,status};
+}
+
+export const bridgeColumns=[
+  ['order','Client & Site Details'],['products','Product Check'],['pricing','Price & Extras Check'],
+  ['grid','Grid Check'],['stc','STC Check'],['inventory','Inventory Check'],
+  ['documents','Document Check'],['notes','Install Notes Check'],['call','Final Rep Voice']
+];
+export const sourceBoard=k=>['grid','stc','inventory'].includes(k)?k:'order';
+function normalKey(k){
+  return ({extras:'pricing',design:'order',battery:'products',site:'order'})[k]||
+    (bridgeColumns.some(([id])=>id===k)?k:'order');
+}
+export function checkEvidence(r,k){
+  const o=currentOrder(r),w=r.adminWork||{},c=r.crossover||{},fields=r.fields;
+  const pick=pattern=>Object.fromEntries(Object.entries(fields).filter(([name])=>pattern.test(name)));
+  const files=r.documents.map(({id,label,name})=>({id,label,name}));
+  switch(k){
+    case 'order':return {...pick(/name|contact|location|address|suburb|postcode|site type|roof|height|phase|building|email|inspection|design/i),Design:files.filter(d=>/design|site legend/i.test(d.label))};
+    case 'products':return {System:o?.systemType,Products:o?.products};
+    case 'pricing':return {Price:o?.price,Finance:o?.finance,Extras:o?.extras,Arrangements:c.extras};
+    case 'grid':return {Number:w.gridNumber,Proof:(w.evidence||[]).filter(d=>d.label.startsWith('Grid ')),NMI:fields.NMI,Provider:fields['Grid Provider'],Application:w.grid,Approval:withGrid(r),Files:r.gridReview?.files?.filter(f=>f.group==='grid').map(f=>f.id)};
+    case 'stc':return {STC:w.stc?{reference:w.stc.reference,proof:w.stc.proof,lockedAt:w.stc.lockedAt,createdAt:w.stc.createdAt,lockedElectrician:w.stc.lockedElectrician}:c.stc};
+    case 'inventory':return {Inventory:c.inventory,Products:o?.products};
+    case 'documents':return {Documents:files,Evidence:r.contractEvidence,Signature:fields['Signed Contract Status']};
+    case 'notes':return {...pick(/notes|advice|instruction/i),Instructions:(w.notes||[]).filter(n=>n.board==='order'&&n.section==='Install Notes')};
+    default:return {};
+  }
+}
+function withGrid(r){
+  return Object.fromEntries(Object.entries(r.gridReview?.fields||{}).filter(([k])=>/grid|approval|nmi/i.test(k)));
+}
+export const sourceStamp=(r,k)=>JSON.stringify([currentOrder(r)?.version,bridgeApproval(r)?.at,checkEvidence(r,k)]);
+export function sourceComplete(r,k){
+  if(!bridgeApproval(r)||r.changes.some(c=>c.status==='Pending'))return false;
+  const w=r.adminWork,c=r.crossover||{};
+  if(k==='grid')return w.grid?!!w.grid.gridApproved:checkState(r,'grid').green;
+  if(k==='stc')return w.stc?!!w.stc.lockedElectrician:checkState(r,'stc').green;
+  if(k==='inventory'){
+    const e=c.inventory,lines=productLines(r);
+    return !!(e?.owner&&e.completedAt&&e.reference&&['Reserved','Prepared'].includes(e.status)&&lines.length&&
+      lines.every(p=>p.quantity&&e.lines?.[p.index]?.matched&&e.lines[p.index].quantity===p.quantity));
+  }
+  if(k==='pricing')return c.accounts?.stamp===sourceStamp(r,k);
+  if(k==='products')return !!currentOrder(r).products?.length;
+  return ['order','notes','documents'].includes(k);
+}
+export function verificationStamp(r,k){
+  return JSON.stringify([sourceStamp(r,k),bridgeFindings(r).filter(f=>f.key===k).map(f=>[f.id,f.history?.at(-1)?.id,f.status])]);
+}
+export function bridgeCallStamp(r){
+  return JSON.stringify(bridgeColumns.slice(0,8).map(([k])=>r.crossover?.systemsChecks?.[k]?.id));
+}
+export function bridgeCheck(r,k){
+  if(k==='call'){
+    if(!bridgeColumns.slice(0,8).every(([id])=>bridgeCheck(r,id)==='Done'))return 'New';
+    return r.crossover?.repCall?.stamp===bridgeCallStamp(r)?'Done':'Pending';
+  }
+  const findings=bridgeFindings(r).filter(f=>f.key===k);
+  if(findings.some(f=>f.status==='Pending'))return 'Correction Required';
+  if(!sourceComplete(r,k)){
+    const w=r.adminWork||{};
+    return (k==='grid'&&w.grid?.gridApplied||k==='stc'&&w.stc?.createdAt||k==='inventory'&&r.crossover?.inventory)?'In Progress':'New';
+  }
+  const last=r.crossover?.systemsChecks?.[k];
+  if(findings.some(f=>f.status!=='Verified'))return 'Resubmitted';
+  if(last?.stamp===verificationStamp(r,k))return 'Done';
+  return last||findings.length?'Resubmitted':'Pending';
+}
+export function bridgeProgress(r){
+  return Math.round(100*bridgeColumns.filter(([k])=>bridgeCheck(r,k)==='Done').length/bridgeColumns.length);
 }

@@ -1,3 +1,4 @@
+import {bridgeApproval,bridgeSummary} from '../public/crossover-policy.js';
 import {installStep} from '../public/install-steps.js';
 import {makePlan,releasedJob,sydneyToday,dayPlus,rosterColumns,rosterOpen} from '../public/project-plan.js';
 import {collectionPlan,collectionEmail,emailConfigured,submitCollectionEmail} from './payment-collections.mjs';
@@ -169,7 +170,10 @@ export async function handleClients(request,response,url,identity){
   const context=identity||{...localContext,systemsReview:role==='management'&&
     (userId==='systems'||userId==='vick'||(!userId&&localPreview))};
   const jobContext=identity?context:{...context,userId:process.env.WORK_CRM_REVIEW_USER_ID?.trim().toLowerCase()};
-  const paymentContext={...context,paymentAuthority:!identity&&context.role==='management'&&['accountant','senior-management'].includes(paymentRole)?paymentRole:''};
+  const accountsCheck=context.role==='management'&&(identity
+    ? (process.env.WORK_CRM_ACCOUNTS_REVIEW_USER_IDS||'').split(',').map(v=>v.trim()).filter(Boolean).includes(context.actor)
+    : (!userId&&localPreview)||['accountant','senior-management'].includes(paymentRole));
+  const paymentContext={...context,accountsCheck,paymentAuthority:!identity&&context.role==='management'&&['accountant','senior-management'].includes(paymentRole)?paymentRole:''};
   if(!url.pathname.startsWith('/api/'))return false;
   try{
     if(!['management','rep'].includes(context.role)){json(response,403,{error:'No authorised review role configured.'});return true;}
@@ -374,6 +378,14 @@ export async function handleClients(request,response,url,identity){
       queue=job.catch(()=>{});json(response,200,{record:await job});return true;
     }
     await runCrossoverTimers();
+    if(url.pathname==='/api/systems-inbox'){
+      const count=context.systemsReview?records.filter(r=>{
+        if(!canAccess(r,context)||!bridgeApproval(r))return false;
+        const {sent,states}=bridgeSummary(r);
+        return !sent&&states.some(v=>v==='Pending'||v==='Resubmitted');
+      }).length:0;
+      json(response,200,{count});return true;
+    }
     if(url.pathname==='/api/journey-access'){json(response,200,{shortcuts:!identity&&context.role==='management'&&['vick','systems'].includes(jobContext.userId)});return true;}
     if(url.pathname==='/api/session'){json(response,200,{...context,mode:'Local sample review — production identity and Sales CRM connection pending'});return true;}
     const workspaceRoute=url.pathname.match(/^\/api\/job-workspace(?:\/([\w-]+))?$/);
@@ -521,7 +533,7 @@ export async function handleClients(request,response,url,identity){
         if(repUpload)updated.documents.at(-1).responseForCorrectionId=body.correctionId;
         if(gridSource)updated.documents.at(-1).gridSourceFileId=gridSource.id;
         event(updated,context,'Document',`${document.label} attached: ${document.name}.`);
-      }else updated=body.action==='admin-work'?updateAdmin(current,body,paymentContext):updateClient(current,body,context);
+      }else updated=body.action==='admin-work'?updateAdmin(current,body,paymentContext):updateClient(current,body,paymentContext);
       reconcileRelease(updated,context,event);
       ensurePayment(updated);
       await persist(records.map(r=>r.id===id?updated:r));return updated;

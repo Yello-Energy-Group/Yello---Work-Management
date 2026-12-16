@@ -22,7 +22,7 @@ function findingRow(f,canVerify,active){
     if(waiting&&canVerify)controls+=noteForm(f.revision?'verify-revision':'verify','Verify and close');
   }
   return `<details data-finding="${esc(f.id)}">
-    <summary><strong>${title}</strong><span>${esc(f.team)}</span>
+    <summary><strong>${title}</strong><span>${esc(f.team)+(f.employee?" · "+esc(f.employee):"")}</span>
       <b data-state="${f.status}">${f.status}</b></summary>
     <div><p>${esc(f.note)}</p>
       <small>Order V${esc(f.version)} · ${esc(f.by)} · ${formatCrmDate(f.at)}</small>
@@ -48,7 +48,12 @@ export function mountFindings(host,r,key,act){
         `<option value="${id}" ${id===key?'selected':''}>${title}</option>`).join('')}</select></label>
       <label>Assign to<select name="team" required><option value="">Department</option>
         ${findingTeams.map(t=>`<option>${t}</option>`).join('')}</select></label>
-      <label>What needs correcting?<input name="note" required maxlength="1500"></label>
+      <label>Action<select name="kind"><option>Correction Required</option><option>Correction + Training Required</option><option>Training Only</option></select></label>
+      <label>Employee (account name)<input name="employee" required maxlength="120"></label>
+      <label>Error category<input name="category" required maxlength="120"></label>
+      <label>Finding or instructions<input name="note" required maxlength="1500"></label>
+      <label hidden>Correct procedure<textarea name="procedure" maxlength="1500"></textarea></label>
+      <label hidden>Training notes<textarea name="training" maxlength="1500"></textarea></label>
       <button class="sales-button primary">Save finding</button></form></details>`:''}
     <div class="bf-list">${findings.sort((a,b)=>Number(a.status==='Verified')-Number(b.status==='Verified'))
       .map(f=>findingRow(f,r.canVerifyFindings,active)).join('')}</div>`;
@@ -56,11 +61,17 @@ export function mountFindings(host,r,key,act){
     button.onclick=()=>{
       const id=button.closest('[data-finding]').dataset.finding;
       const corrections=document.getElementById('or-corrections');
+      const tools=corrections.closest('details.or-tools');if(tools)tools.open=true;
       const thread=corrections.querySelector(`[data-rc-thread="${CSS.escape(id)}"]`);
       if(thread)thread.open=true;
       (thread||corrections).scrollIntoView({block:'center'});
     };
   }
+  const kind=host.querySelector('[name=kind]');
+  if(kind)kind.onchange=()=>host.querySelectorAll('textarea').forEach(el=>{
+    el.required=kind.value!=='Correction Required';
+    el.parentElement.hidden=!el.required;
+  });
   host.onsubmit=async e=>{
     e.preventDefault();
     const form=e.target;

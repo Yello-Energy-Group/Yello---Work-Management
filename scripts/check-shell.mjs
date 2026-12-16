@@ -9,13 +9,13 @@ assert.deepEqual(sections.filter(section => section.tabs).map(section => [sectio
   ['Payment Management', ['New Clients', 'Client Ready', 'Outstanding Payment', 'Completed Clients', 'Previous Years']]
 ]);
 assert.equal(new Set(sections.map(section => section.id)).size, sections.length);
-assert.deepEqual(centralSections.map(section => section.title), ['Dashboards', 'Reports', 'Activity Logs']);
+assert.deepEqual(centralSections.map(section => section.title), ['Dashboards', 'Reports', 'Activity Logs','Training']);
 assert.deepEqual(centralSections.filter(section=>section.tabs).map(section=>section.tabs.map(tab=>tab.title)), [
   ['Admin Dashboard', 'Projects Dashboard', 'Finance Dashboard', 'Company View Dashboard'],
   ['Projects Report', 'Admin Report', 'Finance Report', 'Company Report'],
   ['All Logs', '2-Way Logs']
 ]);
-assert.equal(new Set([...centralSections, ...sections].map(section => section.id)).size, 8);
+assert.equal(new Set([...centralSections, ...sections].map(section => section.id)).size, 9);
 for (const section of [...centralSections, ...sections].filter(section=>section.id!=='install-management')) for (const view of section.tabs || [section]) {
   if(section.id==='payment-management'){
     assert.equal(view.id,view.title.toLowerCase().replaceAll(' ','-'));
@@ -25,6 +25,6 @@ for (const section of [...centralSections, ...sections].filter(section=>section.
     assert.ok(view.links.length, `${section.id}/${view.id}: no workspace links`);
     continue;
   }
-  if (section.id!=='activity-logs') for (const key of ['label', 'headline', 'detail', 'area', 'empty', 'emptyDetail', 'noteTitle', 'note']) assert.equal(typeof view[key], 'string', `${section.id}: missing ${key}`);
+  if (!['activity-logs','training'].includes(section.id)) for (const key of ['label', 'headline', 'detail', 'area', 'empty', 'emptyDetail', 'noteTitle', 'note']) assert.equal(typeof view[key], 'string', `${section.id}: missing ${key}`);
 }
 console.log('Shell structure verified, including Dashboards, Reports and Activity Logs views.');

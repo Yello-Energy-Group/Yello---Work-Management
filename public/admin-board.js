@@ -1,3 +1,4 @@
+import {sourcePanel} from './systems-review.js';
 import {stcSummary,stcPeriod,stcRegisterGroups,stcKpis} from './admin-stc-register.js';
 import {boards,work,currentStatus,eligible,inPeriod,value} from './admin-model.js';
 import {complexGridDocuments,gridApprovalFile,gridMilestones} from './admin-grid.js';
@@ -134,12 +135,14 @@ export async function mountAdmin(panel,key,id,archive=false){
       let {record}=await api('/api/clients/'+encodeURIComponent(id));if(!alive())return;
       if(key==='meter'&&!meterDates(record).paymentDate)throw Error('This project appears after Accounts confirms full payment in Invoicing.');
       if(!eligible(record,key)||(key==='stc'&&!stcSummary(record).entry))throw Error('The current order is awaiting approval.');
-      let section=b.sections[0];
+      const from=new URLSearchParams(location.hash.split('?')[1]).get('fromBridge');
+      let section=from==='check-notes'&&key==='order'?'Install Notes':from==='check-documents'&&b.sections.includes('Documents')?'Documents':from==='check-stc'&&b.sections.includes('STC Progress')?'STC Progress':b.sections[0];
       function detail(){
         const w=work(record),endpoint='/api/clients/'+encodeURIComponent(id);
         let content;
         if(section==='Documents')content=record.documents.map(d=>'<p><a href="'+endpoint+'/documents/'+encodeURIComponent(d.id)+'">'+esc(d.label)+' · '+esc(d.name)+'</a></p>').join('')||'No documents saved.';
         else if(section==='Activity')content=record.events.filter(e=>e.source===b.title).reverse().map(e=>'<p>'+esc(formatCrmDate(e.at))+' · '+esc(e.person)+' · '+esc(e.action)+'</p>').join('')||'No board activity yet.';
+        else if(section==='Install Notes')content=field('Site instructions',record.fields['Site Instructions / Rep Advice'])+field('Site visit notes',record.fields['Site Visit Notes']);
         else if(key==='order')content='<div class="adm-fields">'+['Sale ID',...b.columns].map(k=>field(k,k.endsWith('Date')&&b.value(record,k)?formatCrmDate(b.value(record,k)):b.value(record,k))).join('')+'</div><a href="#sales-management/'+encodeURIComponent(id)+'">Open Sales record</a>'+(!w.approval&&!w.review?action('review','Start project review'):!w.approval?action('approve','Approve project',confirmBox('I have reviewed this sold project and its supporting documents.')):!w.welcome?action('welcome','Record welcome sent',confirmBox('The welcome email and SMS have been sent.')):'Welcome communication recorded.');
         else if(key==='grid'){
           const proof='<label>Attach proof<input required name="proof" type="file" accept=".pdf,.jpg,.jpeg,.png"></label>';
@@ -163,6 +166,10 @@ export async function mountAdmin(panel,key,id,archive=false){
             content+=action('accountsSTC','Save Accounts update',dates+'<label>Follow-up notes<textarea name="followUp">'+esc(w.stc.followUp)+'</textarea></label><label><input type="checkbox" name="traded" value="yes"> Confirm STC traded</label>');
           }else if(section==='STC Progress'){
             content+=action('createSTC','Save BridgeSelect record','<label>Application reference<input required name="reference" maxlength="150" value="'+esc(w.stc?.reference)+'"></label><label>Supporting evidence<input required type="file" name="proof" accept=".jpg,.jpeg,.png,.pdf"></label>');
+            if(w.stc?.reference&&w.stc.proof&&w.stc.electricianName&&!w.stc.lockedElectrician){
+              content+=action('lockElectrician','Lock electrician',confirmBox('I have checked the BridgeSelect record and confirmed '+w.stc.electricianName+' as the electrician.'));
+            }
+            if(w.stc?.lockedElectrician)content+='<p>Electrician locked · '+esc(w.stc.lockedElectrician)+'</p>';
             if(w.stc?.reference&&!w.stc.notified)content+=action('notifySTC','Record client notification',confirmBox('The third client notification and SMS have been sent.'));
           }
         }else if(key==='meter'){
@@ -183,6 +190,10 @@ export async function mountAdmin(panel,key,id,archive=false){
         const notes=(w.notes||[]).filter(n=>n.board===key&&n.section===section).reverse();
         panel.innerHTML='<div class="adm"><a href="'+(archive?archiveLink:link(key))+'">← '+(archive?archiveLabel:b.title)+'</a><header class="adm-hero"><strong>'+esc(nameOf(record))+'</strong><span>'+contacts(record)+'</span></header>'+ (key==='grid'?'<div class="adm-statusbar"><strong>Grid Status</strong> '+esc(currentStatus(record,key))+'</div>':'')+'<div class="adm-detail"><aside><nav>'+b.sections.map((s,i)=>'<button data-section="'+i+'" aria-pressed="'+(s===section)+'">'+(i+1)+'　'+esc(sectionLabel(s))+'</button>').join('')+'</nav><h3>Job details</h3>'+field('Status',key==='stc'?stcSummary(record).status:key==='meter'?meterSummary(record).status:currentStatus(record,key))+(key==='grid'?field('Work Type',b.value(record,'Work Type')):'')+'<h3>Client details</h3>'+clientFields(record).map(([k,v])=>field(k,v)).join('')+'</aside><article><h3>'+esc(sectionLabel(section))+'</h3>'+content+'<section><h3>Notes</h3>'+action('note','Save note','<textarea name="note" aria-label="Section note" maxlength="3000" required></textarea>')+'<h4>Saved notes</h4>'+ (notes.map(n=>'<p>'+esc(n.note)+'<br><small>'+esc(n.actor)+' · '+esc(formatCrmDate(n.at))+'</small></p>').join('')||'No saved notes yet.')+'</section><p role="status"></p></article></div></div>';
         panel.querySelectorAll('[data-section]').forEach(btn=>btn.onclick=()=>{section=b.sections[Number(btn.dataset.section)];detail();});
+        sourcePanel(panel,record,key,async body=>{
+          const result=await api(endpoint,body);
+          if(alive()){record=result.record;detail();}
+        });
         const application=panel.querySelector('[data-op="gridApplied"]');
         if(application){
           const files=application.querySelector('[data-complex-files]');

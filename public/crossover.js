@@ -1,3 +1,5 @@
+import {sourcePanel} from './systems-review.js';
+import {bridgeApproval as approvedForInventory} from './crossover-policy.js';
 import {installStep,focusedInstallId} from './install-steps.js';
 import {sydneyToday,monday,dayPlus} from './project-plan.js';
 import {mountOrderReview} from './order-review.js';
@@ -20,12 +22,12 @@ function check(r,key){const s=checkState(r,key);return `<section class="cx-verif
 function timeline(e){if(!e?.completedAt)return e?.dueAt?`Due ${date(e.dueAt)} · ${Date.now()>Date.parse(e.dueAt)?'Overdue':'In progress'}`:'Due date not agreed';if(!e.dueAt)return 'Completed · no agreed due date';const delta=Date.parse(e.completedAt)-Date.parse(e.dueAt);return delta>0?`Completed ${Math.ceil(delta/3600000)}h late`:'Completed on time';}
 function common(e){return input('owner','Responsible Person',e.owner)+input('reference','Evidence / Reference',e.reference)+input('completedAt','Completion Time',e.completedAt,'datetime-local')+input('dueAt','Agreed Due Time (Optional)',e.dueAt,'datetime-local');}
 function wrapForm(key,fields){return `<form class="cx-evidence" data-evidence="${key}"><div class="mg-form-grid">${fields}</div><button class="sales-button primary">Save Evidence</button></form>`;}
-function release(r){const c=r.crossover||{},ok=submitted(r);return `<div class="cx-release ${ok?'released':''}"><div><h2>${ok?'Submitted to Job Management':ready(r)?'Ready for Submission':'Checks in Progress'}</h2><p>${ok?`Submitted ${date(c.submission.at)} · ${esc(c.submission.by)}`:`${bridgeProgress(r)/10} of 10 checks approved. ${ready(r)?'Submission and Yes confirmation are still required.':'Complete every stage before Submission.'}`}</p></div><strong>${ok?'Submitted':workStatus(r)}</strong></div>`;}
+function release(r){const c=r.crossover||{},ok=submitted(r);return `<div class="cx-release ${ok?'released':''}"><div><h2>${ok?'Submitted to Job Management':ready(r)?'Ready for Submission':'Checks in Progress'}</h2><p>${ok?`Submitted ${date(c.submission.at)} · ${esc(c.submission.by)}`:`${Math.round(bridgeProgress(r)*9/100)} of 9 checks approved. ${ready(r)?'Submission and Yes confirmation are still required.':'Complete every stage before Submission.'}`}</p></div><strong>${ok?'Submitted':workStatus(r)}</strong></div>`;}
 export async function mountCrossover(panel,route){
   document.querySelector('main').classList.add('management-page','crossover-page');document.querySelector('.journey').hidden=true;document.querySelector('#next-section').hidden=true;
   const token=crypto.randomUUID();panel.dataset.crossoverMount=token;panel.innerHTML='<p class="mg-loading">Loading job handover records…</p>';
-  try{const session=await api('/api/session'),parts=route.split('/');if(panel.dataset.crossoverMount!==token)return;if(parts[1]&&!['previous-years','final-destination'].includes(parts[1])&&(parts[2]==='rep'||session.role==='rep')){await mountRepReview(panel,parts[1],session);return;}}catch(error){panel.innerHTML=`<p class="mg-error">${esc(error.message)}</p>`;return;}
-  try{const data=await api('/api/clients');if(panel.dataset.crossoverMount!==token)return;const parts=route.split('/'),r=data.records.find(r=>r.id===parts[1]);if(parts[1]&&!['previous-years','final-destination'].includes(parts[1])&&!r)throw Error('Job not found or outside your permitted records.');if(r)mountOrderReview(panel,r,detail,confirmSubmission);else renderBridgeRegister(panel,data.records,parts[1]||'current',confirmSubmission,api);}catch(error){if(panel.dataset.crossoverMount===token)panel.innerHTML=`<p class="mg-error">${esc(error.message)}</p>`;}
+  try{const session=await api('/api/session'),parts=route.split('/');if(panel.dataset.crossoverMount!==token)return;if(parts[1]&&!['previous-years','final-destination','inbox'].includes(parts[1])&&(parts[2]==='rep'||session.role==='rep')){await mountRepReview(panel,parts[1],session);return;}}catch(error){panel.innerHTML=`<p class="mg-error">${esc(error.message)}</p>`;return;}
+  try{const data=await api('/api/clients');if(panel.dataset.crossoverMount!==token)return;const parts=route.split('/'),r=data.records.find(r=>r.id===parts[1]);if(parts[1]&&!['previous-years','final-destination','inbox'].includes(parts[1])&&!r)throw Error('Job not found or outside your permitted records.');if(r)mountOrderReview(panel,r,detail,confirmSubmission);else renderBridgeRegister(panel,data.records,parts[1]||'current',confirmSubmission,api);}catch(error){if(panel.dataset.crossoverMount===token)panel.innerHTML=`<p class="mg-error">${esc(error.message)}</p>`;}
 }
 async function confirmSubmission(panel,r,onSubmitted){
   if(!r.canVerifyFindings)throw Error('Systems approval is required to release a project.');
@@ -33,7 +35,7 @@ async function confirmSubmission(panel,r,onSubmitted){
   if(location.hash!==route)return;
   const token=prepared.crossover.confirmation.token;
   const dialog=document.createElement('dialog');dialog.className='grid-dialog cx-confirmation';
-  dialog.innerHTML=`<h2>Are you sure?</h2><p>All required checks are complete for ${esc(prepared.fields['Preferred Name'])}, ${esc(prepared.fields['Sale ID'])}.</p><p>Yes will submit this order to Job Management and queue an Email and SMS saying the order is ready for booking.</p><p class="grid-muted">Sample review: delivery is not connected. No message will be sent.</p><p class="mg-error" role="alert"></p><div class="cx-print-actions"><button class="sales-button" data-no>No</button><button class="sales-button primary" data-yes>Yes</button></div>`;
+  dialog.innerHTML=`<h2>Are you sure?</h2><p>All required checks are complete for ${esc(prepared.fields['Preferred Name'])}, ${esc(prepared.fields['Sale ID'])}.</p><p>Yes will release this job to Projects and queue an Email and SMS saying the order is ready for booking.</p><p class="grid-muted">Sample review: delivery is not connected. No message will be sent.</p><p class="mg-error" role="alert"></p><div class="cx-print-actions"><button class="sales-button" data-no>No</button><button class="sales-button primary" data-yes>Yes</button></div>`;
   let sending=false,closed=false;
   async function cancel(){if(sending||closed)return;closed=true;try{await api(`/api/clients/${r.id}`,{action:'crossover-cancel-submission',revision:prepared.revision,token});}catch{}dialog.close();dialog.remove();}
   dialog.querySelector('[data-no]').onclick=cancel;dialog.addEventListener('cancel',event=>{event.preventDefault();cancel();});
@@ -118,4 +120,27 @@ export async function mountJobInbox(panel,allowBooking){
       finally{submit.disabled=false;}
     }));
   }catch(e){box.textContent=e.message;}
+}
+
+export async function mountInventory(panel){
+  const route=location.hash,id=route.split('?')[0].split('/')[2];
+  try{
+    const {records}=await api('/api/clients');
+    if(location.hash!==route)return;
+    const jobs=records.filter(approvedForInventory);
+    if(!id){
+      panel.innerHTML='<div class="adm"><h2>Inventory readiness</h2><div class="adm-top"><div></div></div><div class="adm-scroll"><table><thead><tr><th>Client Name</th><th>Status</th><th>Reference</th></tr></thead><tbody>'+
+        jobs.map(r=>'<tr><td><a href="#inventory-management/job/'+encodeURIComponent(r.id)+'">'+esc(r.fields['Preferred Name'])+'</a></td><td>'+esc(r.crossover?.inventory?.status||'Not Ordered')+'</td><td>'+esc(r.crossover?.inventory?.reference||'—')+'</td></tr>').join('')+'</tbody></table></div></div>';
+      return;
+    }
+    function draw(r){
+      if(!r)throw Error('Approved project not found.');
+      detail(panel,r,'inventory','',draw);
+      for(const el of panel.querySelectorAll('.cx-tabs,.cx-release,.cx-status-editor,.cx-verification,.mg-record-top'))el.remove();
+      panel.querySelector('.mg-record-summary').textContent=r.fields['Preferred Name']+' · Inventory';
+      panel.insertAdjacentHTML('afterbegin','<a href="#inventory-management">← Inventory register</a>');
+      sourcePanel(panel,r,'inventory',async body=>draw((await api('/api/clients/'+id,body)).record));
+    }
+    draw(jobs.find(r=>r.id===decodeURIComponent(id)));
+  }catch(error){if(location.hash===route)panel.textContent=error.message;}
 }

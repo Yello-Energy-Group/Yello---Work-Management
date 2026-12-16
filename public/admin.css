@@ -121,7 +121,7 @@
 .stc-kpi-list li:nth-child(even) { background:#f5faf8; }
 .stc-kpi-list a { display:block; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; color:#134f49; }
 
-.bridge-register tr > :is(td,th[scope=col]):is(:first-child,:nth-child(3),:nth-child(13),:last-child) {border-right:var(--category-edge)}
+.bridge-register tr > :is(td,th[scope=col]):is(:first-child,:nth-child(3),:nth-child(12),:last-child) {border-right:var(--category-edge)}
 .bridge-register .bridge-progress {gap:6px}
 .bridge-register td > span[data-status^="New"] {color:#135bb2}
 .bridge-register td > span[data-status="Pending"] {color:#b42318}

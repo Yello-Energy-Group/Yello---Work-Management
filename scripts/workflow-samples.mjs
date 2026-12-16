@@ -4,7 +4,7 @@ import {ensurePayment} from './payment-model.mjs';
 import {samplePaymentClients} from './payment-examples.mjs';
 import {createSampleOrders} from '../public/sample-orders.js';
 import {reviewItems,reviewSignature} from '../public/order-review-policy.js';
-import {CHECKS,stampFor,bridgeCallStamp,releaseStamp,productLines,ready,bridgeSummary,checkState} from '../public/crossover-policy.js';
+import {sourceStamp,verificationStamp,bridgeColumns,CHECKS,stampFor,bridgeCallStamp,releaseStamp,productLines,ready,bridgeSummary,checkState} from '../public/crossover-policy.js';
 
 export function sampleWorkflowClients(){
   const examples=samplePaymentClients();
@@ -37,14 +37,16 @@ export function sampleWorkflowClients(){
     const evidence={owner:by,completedAt:at,reference:'DEMO-'+(i+1)};
     r.crossover={reviews:{},interactions:[],inventory:{...evidence,status:'Prepared',lines:productLines(r).map(l=>({quantity:l.quantity,packed:l.quantity,matched:true}))},
       stc:{...evidence,platform:'Sample platform',creator:by},extras:{items:r.contracts[0].extras.map(()=>({...evidence,organised:true}))}};
+    r.crossover.accounts={by,at,stamp:sourceStamp(r,'pricing')};
     if(i===3)return r;
     const items=reviewItems(r);
     const answers=Object.fromEntries(items.map(item=>[item.id,{state:'Checked',at,by,note:'Fictional training evidence'}]));
     r.documentReview={rounds:[{id:r.id+'-review',items,answers,firstFindings:answers,drafts:{},startedAt:at,finalizedAt:at,score:100,signature:reviewSignature(r)}]};
     for(const key of CHECKS)r.crossover.reviews[key]={at,by,stamp:stampFor(r,key)};
+    r.crossover.systemsChecks=Object.fromEntries(bridgeColumns.slice(0,8).map(([k])=>[k,{by,at,id:r.id+'-'+k,stamp:verificationStamp(r,k)}]));
     r.crossover.repCall={at,by,note:'Sample scope confirmed',stamp:bridgeCallStamp(r)};
     if(!ready(r))throw Error(JSON.stringify([r.id,bridgeSummary(r),checkState(r,'inventory').errors,productLines(r).map(l=>[l.group,l.quantity])]));
-    const submission={workflow:'cross-bridge',id:r.id+'-release',at,by,version:1,stamp:releaseStamp(r)};
+    const submission={workflow:'cross-bridge',independent:true,id:r.id+'-release',at,by,version:1,stamp:releaseStamp(r)};
     Object.assign(r.crossover,{submission,release:{...submission},submissions:[submission],status:'Approved'});
     if(i===4)return r;
     r.jobSchedule={at,by,date:day,crew:'Demo installation crew',submissionId:submission.id};

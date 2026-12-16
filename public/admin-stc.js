@@ -145,17 +145,25 @@ export const stcBoard={
       if(b.traded==='yes'){if(last<4)throw Error('Record approval before trading.');last=5;(w.finished??={}).stc=at;}
       s.status=stages[last];s.followUp=String(b.followUp||'').trim().slice(0,3000);return 'Accounts updated STC milestones';
     }
+    if(b.operation==='lockElectrician'){
+      if(!s.reference||!s.proof||!s.electricianName||b.confirmed!=='yes'||s.lockedElectrician)throw Error('Confirm the recorded electrician, reference and supporting evidence first.');
+      s.lockedElectrician=s.electricianName;
+      s.lockedBy=actor;s.lockedAt=at;
+      return 'Electrician locked for Systems review';
+    }
     if(b.operation==='electrician'){
       if(!electricians.includes(b.electrician))throw Error('Choose an allocated electrician.');
       const name=b.electrician==='Other'?String(b.other||'').trim():b.electrician;
       if(!name||name.length>100)throw Error('Enter the allocated electrician’s name.');
       if(s.reference)attachEvidence(r,w,b.proof,'BridgeSelect correction evidence');
+      if(name!==s.electricianName){delete s.lockedElectrician;delete s.lockedBy;delete s.lockedAt;}
       s.electrician=b.electrician;s.electricianName=name;return 'Electrician, designer and installer recorded';
     }
     if(b.operation==='createSTC'){
       const ref=String(b.reference||'').trim();
       if(!ref||ref.length>150||!s.electricianName)throw Error('Allocate the electrician and enter the BridgeSelect reference.');
       attachEvidence(r,w,b.proof,'STC supporting evidence');
+      if(ref!==s.reference||s.proof!==b.proof){delete s.lockedElectrician;delete s.lockedBy;delete s.lockedAt;}
       s.reference=ref;s.proof=b.proof;s.status??='Application Done';s.createdAt??=at;return 'BridgeSelect reference and evidence saved';
     }
     if(b.operation==='notifySTC'&&s.reference&&!s.notified&&b.confirmed==='yes'){

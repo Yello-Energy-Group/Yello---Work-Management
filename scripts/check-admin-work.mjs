@@ -32,6 +32,9 @@ assert.throws(()=>change('stc','STC Progress','createSTC',{reference:'Example'})
 change('stc','Designer & Installer','electrician',{electrician:'Matthew'});
 change('stc','STC Progress','createSTC',{reference:'Demo reference',proof:'proof'});
 assert.equal(currentStatus(record,'stc'),'Application Done');
+assert.throws(()=>change('stc','STC Progress','lockElectrician'));
+change('stc','STC Progress','lockElectrician',{confirmed:'yes'});
+assert.equal(record.adminWork.stc.lockedElectrician,'Matthew');
 change('stc','STC Progress','notifySTC',{confirmed:'yes'});
 assert.throws(()=>change('meter','Confirmation','confirmMeter',{confirmed:'yes',existingPV:'no',dcSystem:'yes'}));
 record.projectCompletion={installDate:'2020-01-02'};

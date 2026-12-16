@@ -1,4 +1,4 @@
-import {bridgeApproval,bridgeCheck,bridgeColumns,bridgeCallStamp,CHECKS,blockers,stampFor,ready,releaseStamp,currentOrder,productLines,submitted,WORK_STATUSES} from '../public/crossover-policy.js';
+import {verificationStamp,sourceStamp,bridgeApproval,bridgeCheck,bridgeColumns,bridgeCallStamp,CHECKS,blockers,stampFor,ready,releaseStamp,currentOrder,productLines,submitted,WORK_STATUSES} from '../public/crossover-policy.js';
 import {validateRecord} from '../public/grid-model.js';
 import {randomUUID} from 'node:crypto';
 import {bridgeFindings,findingSource,findingTeams} from '../public/crossover-policy.js';
@@ -13,14 +13,24 @@ function updateFinding(record,body,context,event){
   if(body.step!=='respond'&&!context.systemsReview)throw Error('Systems approval is required.');
   if(body.step==='raise'){
     if(!bridgeColumns.some(([key])=>key===body.key&&key!=='call')||!findingTeams.includes(body.team))throw Error('Choose a check and department.');
-    entry.action='Raised';
+    const kind=body.kind||'Correction Required';
+    if(!['Correction Required','Correction + Training Required','Training Only'].includes(kind))throw Error('Choose a valid action.');
+    const employee=clean(body.employee||'',120);
+    if(body.kind&&!employee)throw Error('Choose the employee responsible.');
+    Object.assign(entry,{action:'Raised',kind,employee,category:clean(body.category||body.key,120)});
+    if(kind!=='Correction Required'){
+      const procedure=clean(body.procedure||'',1500),training=clean(body.training||'',1500);
+      if(!employee||!procedure||!training||!entry.category)throw Error('Record the employee, category, correct procedure and training notes.');
+      (c.training??=[]).push({...entry,key:body.key,team:body.team,procedure,training});
+      if(kind==='Training Only'){event(record,context,'Training','Training recorded for '+body.key);return;}
+    }
     c.findings||=[];
     c.findings.push({...entry,key:body.key,team:body.team,version:currentOrder(record).version,
       baseline:findingSource(record,body.key),history:[entry]});
   }else{
     if(!finding||finding.status==='Verified')throw Error('Choose an open finding.');
     const target=finding.revision?record.reviewCorrections.find(v=>v.id===body.id):c.findings.find(v=>v.id===body.id);
-    const source=findingSource(record,finding.key);
+    const source=findingSource(record,target.key||finding.key,!target.kind);
     if(body.step==='verify'){
       if(finding.status!=='Awaiting verification')throw Error('Correct the source before verification.');
       entry.action='Verified';
@@ -44,7 +54,7 @@ const clean=(v,max=500)=>{if(typeof v!=='string'||v.length>max)throw Error('Ente
 function time(value,required=true){if(!value&&!required)return '';const date=Date.parse(value);if(!Number.isFinite(date)||date>Date.now())throw Error('Completion time must be a valid time in the past.');return new Date(date).toISOString();}
 function due(value){if(!value)return '';if(!Number.isFinite(Date.parse(value)))throw Error('Enter a valid due date.');return new Date(value).toISOString();}
 export function updateCrossover(record,body,context,event){
-  if(context.role!=='management')throw Error('Management permission is required.');
+  if(context.role!=='management'&&body.action!=='crossover-ack')throw Error('Management permission is required.');
   if(body.action==='save-grid-review'){
     if((record.gridReview?.fields['Last Update']||'')!==body.expectedGridUpdate)throw Error('Grid details changed. Refresh before saving.');
     if(body.grid?.id!==record.id||body.grid?.fields?.['Sale ID']!==record.fields['Sale ID'])throw Error('Grid and Sale ID must match.');
@@ -58,7 +68,28 @@ export function updateCrossover(record,body,context,event){
   }else{
     if(body.revision!==record.revision)throw Error('This record changed. Refresh before saving.');
     record.crossover||={reviews:{},interactions:[]};const c=record.crossover;
-    if(body.action==='crossover-finding'){
+    if(body.action==='crossover-verify'){
+      const key=body.key;
+      if(!context.systemsReview)throw Error('Systems approval is required.');
+      if(!bridgeColumns.some(([k])=>k===key&&k!=='call')||submitted(record)||
+        !['Pending','Resubmitted'].includes(bridgeCheck(record,key))||
+        bridgeFindings(record).some(f=>f.key===key&&f.status!=='Verified'))throw Error('Complete the source work and close its findings first.');
+      const employee=key==='pricing'?c.accounts?.by:key==='inventory'?c.inventory?.owner:
+        ['grid','stc'].includes(key)?record.events.findLast(e=>e.source===(key==='grid'?'Grid Management':'STC Management'))?.person:bridgeApproval(record).actor;
+      const entry={key,employee,by:context.actor,id:randomUUID(),at:new Date().toISOString(),stamp:verificationStamp(record,key)};
+      (c.systemsChecks??={})[key]=entry;
+      (c.checkHistory??=[]).push(entry);
+      event(record,context,'Cross Bridge',key+' verified by Systems.');
+    }else if(body.action==='crossover-accounts'){
+      if(!context.accountsCheck||!bridgeApproval(record)||!currentOrder(record).price||submitted(record))throw Error('Accounts must confirm the approved price and extras.');
+      c.accounts={by:context.actor,at:new Date().toISOString(),stamp:sourceStamp(record,'pricing')};
+      event(record,context,'Accounts','Price and extras completed for Systems review.');
+    }else if(body.action==='crossover-ack'){
+      const t=c.training?.find(t=>t.id===body.id);
+      if(!t||t.ack||t.employee.toLowerCase()!==context.actor.toLowerCase())throw Error('Only the named employee can acknowledge this training.');
+      t.ack={by:context.actor,at:new Date().toISOString()};
+      event(record,context,'Training','Training acknowledged.');
+    }else if(body.action==='crossover-finding'){
       updateFinding(record,body,context,event);
     }else if(body.action==='crossover-status'){
       if(!WORK_STATUSES.includes(body.status))throw Error('Choose a valid crossover status.');
@@ -66,14 +97,16 @@ export function updateCrossover(record,body,context,event){
       if(submitted(record)&&body.status!=='Approved')throw Error('This job has been submitted. Relevant source changes will reopen it.');
       c.status=body.status;event(record,context,'Job Crossover',`Status changed to ${body.status}.`);
     }else if(body.action==='crossover-rep-call'){
-      if(!bridgeApproval(record)||submitted(record)||bridgeCheck(record,'call')==='Awaiting STC'||bridgeColumns.some(([k])=>k!=='call'&&bridgeCheck(record,k)!=='Done'))throw Error('Complete the other nine checks before the final rep call.');
+      if(!context.systemsReview)throw Error('Systems approval is required.');
+      if(!bridgeApproval(record)||submitted(record)||bridgeColumns.some(([k])=>k!=='call'&&bridgeCheck(record,k)!=='Done'))throw Error('Complete the first eight checks before the final rep call.');
       const note=clean(body.note);
       if(!note||body.confirmed!==true)throw Error('Confirm the final rep call and enter its outcome.');
+      if(c.repCall)(c.priorCalls??=[]).push(c.repCall);
       c.repCall={note,by:context.actor,at:new Date().toISOString(),stamp:bridgeCallStamp(record)};
       event(record,context,'Cross Bridge','Final rep call confirmed: '+note);
     }else if(body.action==='crossover-prepare-submission'){
       if(!context.systemsReview)throw Error('Systems approval is required to release a project.');
-      if(!ready(record))throw Error('All ten Cross Bridge checks must be checked and approved before Submission.');
+      if(!ready(record))throw Error('All nine Cross Bridge checks must be checked and approved before Submission.');
       if(submitted(record))throw Error('This job has already been submitted.');
       c.confirmation={token:randomUUID(),stamp:releaseStamp(record),by:context.actor,expiresAt:Date.now()+5*60000};
     }else if(body.action==='crossover-cancel-submission'){
@@ -81,11 +114,11 @@ export function updateCrossover(record,body,context,event){
     }else if(body.action==='crossover-submit'){
       if(!context.systemsReview)throw Error('Systems approval is required to release a project.');
       const confirm=c.confirmation;
-      if(!ready(record))throw Error('All ten Cross Bridge checks must still be checked and approved.');
+      if(!ready(record))throw Error('All nine Cross Bridge checks must still be checked and approved.');
       if(submitted(record))throw Error('This job has already been submitted.');
       if(body.confirmed!==true||!confirm||body.token!==confirm.token||confirm.by!==context.actor||confirm.expiresAt<Date.now()||confirm.stamp!==releaseStamp(record))throw Error('Confirm Are you sure? again for the current checked order.');
       const at=new Date().toISOString(),stamp=releaseStamp(record);
-      c.submission={workflow:'cross-bridge',id:randomUUID(),stamp,at,by:context.actor,version:currentOrder(record).version};
+      c.submission={workflow:'cross-bridge',independent:true,id:randomUUID(),stamp,at,by:context.actor,version:currentOrder(record).version};
       c.submissions||=[];c.submissions.push(structuredClone(c.submission));
       c.release={...c.submission};c.status='Approved';delete c.confirmation;
       c.interactions||=[];
@@ -137,7 +170,7 @@ export function reconcileRelease(record,context,event,now=Date.now()){
     delete c.release;
     if(c.submission){c.submission.invalidatedAt=new Date().toISOString();const saved=c.submissions?.find(s=>s.id===c.submission.id);if(saved)saved.invalidatedAt=c.submission.invalidatedAt;delete c.submission;}
     c.status='Working On it';
-    event(record,context,'Job Crossover','Release withdrawn. Ten current checks and a new YES-confirmed Submission are required before Job Management.');
+    event(record,context,'Job Crossover','Release withdrawn. Nine current checks and a new YES-confirmed Submission are required before Job Management.');
   }
   const waiting=ready(record)&&!submitted(record),window=c.readyWindow;
   if(waiting&&(!window||window.closedAt||window.stamp!==releaseStamp(record))){

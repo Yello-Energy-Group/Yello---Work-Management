@@ -35,6 +35,7 @@ scripts/**
 !scripts/hosted-config.mjs
 !scripts/hosted-provider.mjs
 !scripts/hosted-history.mjs
+!scripts/hosted-document.mjs
 !scripts/review/monday-history-detail.mjs
 !scripts/hosted-runtime.mjs
 !scripts/hosted-sign-in.mjs

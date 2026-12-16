@@ -28,6 +28,10 @@ export function boundedTransport(project,request,timeoutMs){
     throw Error('Invalid hosted Work Management transport.');
   }
   return async (path,options,readJson)=>{
+    const binary=readJson==='document';
+    if(binary&&(!/^\/storage\/v1\/object\/authenticated\/wm-private-sample-20261216\/\d{4}\.(pdf|jpg|png)$/.test(path)||
+      options.method!=='GET'))throw unavailable();
+    const limit=binary?4800000:maxJsonReplyBytes;
     const controller=new AbortController();
     const expires=performance.now()+timeoutMs;
     let timer,reader;
@@ -70,14 +74,14 @@ export function boundedTransport(project,request,timeoutMs){
           const {done,value}=await reader.read();
           requireTime();
           if(done)break;
-          if(!(value instanceof Uint8Array)||value.byteLength>maxJsonReplyBytes-bytes){
+          if(!(value instanceof Uint8Array)||value.byteLength>limit-bytes){
             abortExchange();
             throw unavailable();
           }
           if(!value.byteLength)continue;
           const end=bytes+value.byteLength;
           if(end>buffer.length){
-            const capacity=Math.min(maxJsonReplyBytes,Math.max(1024,end,buffer.length*2));
+            const capacity=Math.min(limit,Math.max(1024,end,buffer.length*2));
             const next=Buffer.allocUnsafe(capacity);
             buffer.copy(next,0,0,bytes);
             buffer=next;
@@ -85,7 +89,7 @@ export function boundedTransport(project,request,timeoutMs){
           buffer.set(value,bytes);
           bytes=end;
         }
-        const body=JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(buffer.subarray(0,bytes)));
+        const body=binary?buffer.subarray(0,bytes):JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(buffer.subarray(0,bytes)));
         requireTime();
         return {status,ok,body};
       }finally{

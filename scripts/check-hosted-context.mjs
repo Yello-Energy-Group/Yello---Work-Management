@@ -17,7 +17,7 @@ const financeAssets=['assigned-invoices.js','crm-standards.js','grid-model.js','
 const assets=[...financeAssets,'db-app.js','db-index.html','db-invalidate.js','db-job-progress.js','db-routes.js','sales-management-policy.js','sidebar.js'];
 const runtime=['assigned-invoices.mjs','hosted-access-app.mjs','hosted-access-db.mjs','hosted-access-provider.mjs','hosted-access-result.mjs','hosted-access-runtime.mjs','hosted-config.mjs','hosted-provider.mjs','hosted-runtime.mjs','hosted-sign-in.mjs','native-active-reader.mjs','native-archive-reader.mjs','native-order-projections.mjs','native-payment-projection.mjs','native-read-routes.mjs','protected-native-ui.mjs','request-error.mjs','serve-hosted.mjs'];
 runtime.push('finance-binding.mjs','hosted-combined-provider.mjs');
-runtime.push('hosted-history.mjs','review/monday-history-detail.mjs');
+runtime.push('hosted-history.mjs','hosted-document.mjs','review/monday-history-detail.mjs');
 const sourceFiles=['package.json','package-lock.json',...assets.map(name=>'public/'+name),...runtime.map(name=>'scripts/'+name)];
 const root=new URL('../',import.meta.url);
 const read=async name=>(await readFile(new URL(name,root),'utf8')).replaceAll('\r\n','\n');

@@ -2,6 +2,7 @@ import {createHash} from 'node:crypto';
 import {unavailable} from './hosted-access-provider.mjs';
 import {createNativeActiveReader} from './native-active-reader.mjs';
 import {archiveBoard} from './native-archive-reader.mjs';
+import {documentPage} from './hosted-document.mjs';
 import {historySource,historyFields,projectedHistoryRow,reviewMondayDetail} from './review/monday-history-detail.mjs';
 
 // SHA-256 of sorted id:digest lines from the independently pinned manifests.
@@ -14,7 +15,7 @@ function requireOk(value){if(!value)throw unavailable();}
 export function hostedHistory(deps){
   return async(id,route,discover=false)=>{
     if(route?.area!=='archive'&&(route||!discover))return createNativeActiveReader(deps)(id,route,discover);
-    let attachments,expiry=Infinity;
+    let attachments,rendered,expiry=Infinity;
     const invoke=async(selection,mode)=>{
       const {nativeSessionId,actorId,providerSessionId,boardId,itemId=null}=selection;
       const scope={actorId,providerSessionId,nativeSessionId,boardId};
@@ -50,6 +51,10 @@ export function hostedHistory(deps){
           Number.isSafeInteger(pair.sampled)&&pair.sampled>=0&&pair.total>=pair.sampled&&
           pair.total<=23175&&pair.sampled<=limit);
         attachments={total:pair.total,sampled:pair.sampled};
+        if(route.document){
+          requireOk(route.document.slot<=pair.sampled);
+          rendered=await documentPage(deps,selection,route.document.slot,route.document.page);
+        }
       }else requireOk(body.attachments===null);
       return {...scope,status:'ok',records};
     };
@@ -58,6 +63,10 @@ export function hostedHistory(deps){
     const until=Math.min(result.until,expiry);
     requireOk(until>Date.now());
     if(!route)return {...result,until};
+    if(route.document){
+      requireOk(rendered&&result.output.record?.itemId===route.id);
+      return {until,finance:result.finance,output:rendered};
+    }
     const fields=['boardId','itemId',...historyFields(archiveBoard(route))];
     const trim=r=>Object.fromEntries(fields.map(k=>[k,r[k]]));
     const output=route.id===null?{records:result.output.records.map(trim),count:result.output.count}:

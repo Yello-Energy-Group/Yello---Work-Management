@@ -167,6 +167,14 @@ export function createProtectedNativeUi(capability,{financeEntry=false}={}){
         if(!assignedInvoices)throw new AccessError(503,'Assigned invoices are temporarily unavailable.');
         return json(response,await capability.readNative(id,paymentRoute(path)));
       }
+      const file=get&&archiveReads&&path===request.url&&
+        /^\/api\/archive-page\/(completedSales|gridHistory)\/([1-9]\d{0,31})\/([1-9]\d?)\/([1-9]\d{0,2})$/.exec(path);
+      if(file){
+        if(request.headers['sec-fetch-site']!=='same-origin'||request.headers['x-wm-page']!=='1'||
+           +file[4]>500)throw new AccessError(403,'Document unavailable.');
+        return json(response,await capability.readNative(id,{area:'archive',archive:file[1],id:file[2],
+          document:{slot:+file[3],page:+file[4]}}));
+      }
       const archiveRoute=parseArchiveRoute(request);
       if(archiveRoute&&archiveReads)return json(response,await capability.readNative(id,archiveRoute));
       if(get&&unavailableRead.test(path??'')){

@@ -1,0 +1,83 @@
+import {spawn} from 'node:child_process';
+import {createHash} from 'node:crypto';
+import {unavailable} from './hosted-access-provider.mjs';
+
+// Isolated renderer. No user paths, temporary files, credentials or inherited app environment.
+const imageScript=`
+import io,sys,warnings
+from PIL import Image,ImageOps
+warnings.simplefilter("error",Image.DecompressionBombWarning)
+Image.MAX_IMAGE_PIXELS=32000000
+with Image.open(io.BytesIO(sys.stdin.buffer.read()),formats=["JPEG","PNG"]) as src:
+    if getattr(src,"n_frames",1)!=1: raise ValueError()
+    src.thumbnail((1600,1600))
+    rgb=ImageOps.exif_transpose(src).convert("RGB")
+    rgb.info.clear()
+    rgb.save(sys.stdout.buffer,"JPEG",quality=88)
+`;
+function run(command,args,bytes,max){
+  return new Promise((resolve,reject)=>{
+    const child=spawn('/usr/bin/prlimit',['--as=402653184','--cpu=4','--fsize=0','--core=0',
+      '--','/usr/bin/'+command,...args],{cwd:'/tmp',env:{LANG:'C',HOME:'/nonexistent'},
+      stdio:['pipe','pipe','ignore'],timeout:5500,killSignal:'SIGKILL'});
+    const chunks=[];
+    let length=0;
+    const fail=()=>{child.kill('SIGKILL');reject(unavailable());};
+    child.on('error',fail);
+    child.stdin.on('error',fail);
+    child.stdout.on('error',fail);
+    child.stdout.on('data',chunk=>{
+      length+=chunk.length;
+      if(length>max)return fail();
+      chunks.push(chunk);
+    });
+    child.on('close',code=>code===0&&length>0&&length<=max?resolve(Buffer.concat(chunks)):reject(unavailable()));
+    child.stdin.end(bytes);
+  });
+}
+
+export async function renderDocument(bytes,page,execute=run){
+  if(!Number.isSafeInteger(page)||page<1||page>500)throw unavailable();
+  let pages=1,image;
+  if(bytes.subarray(0,5).toString()==='%PDF-'){
+    const info=(await execute('pdfinfo',['-'],bytes,65536)).toString();
+    pages=Number(info.match(/^Pages:\s+(\d+)\s*$/m)?.[1]);
+    if(!Number.isInteger(pages)||pages<page||pages>500||!/^Encrypted:\s+no\s*$/m.test(info))throw unavailable();
+    image=await execute('pdftoppm',['-f',String(page),'-l',String(page),'-singlefile',
+      '-scale-to','1600','-jpeg','-jpegopt','quality=88','-'],bytes,2500000);
+  }else{
+    if(page!==1||!(bytes.subarray(0,3).toString('hex')==='ffd8ff'||
+      bytes.subarray(0,8).toString('hex')==='89504e470d0a1a0a'))throw unavailable();
+    image=await execute('python3',['-I','-B','-c',imageScript],bytes,2500000);
+  }
+  if(image.subarray(0,3).toString('hex')!=='ffd8ff'||image.subarray(-2).toString('hex')!=='ffd9')throw unavailable();
+  return {page,pages,image:image.toString('base64')};
+}
+
+let active=0;
+export async function documentPage(deps,selection,slot,page,render=renderDocument){
+  if(active>=2||!Number.isSafeInteger(slot)||slot<1||slot>91)throw unavailable();
+  active++;
+  try{
+    const {nativeSessionId,actorId,providerSessionId,boardId,itemId,token}=selection;
+    const args=[nativeSessionId,actorId,providerSessionId,boardId,itemId,String(slot)];
+    const file=await deps.rpc('document',args);
+    if(file?.nativeSessionId!==nativeSessionId||file.actorId!==actorId||
+       file.providerSessionId!==providerSessionId||file.boardId!==boardId||file.itemId!==itemId||
+       file.slot!==slot||!Number.isSafeInteger(file.bytes)||file.bytes<1||file.bytes>4800000||
+       typeof file.digest!=='string'||!/^[0-9a-f]{64}$/.test(file.digest))throw unavailable();
+    let data;
+    if(file.object===null&&typeof file.content==='string'){
+      data=Buffer.from(file.content,'base64');
+    }else if(file.content===null&&typeof file.object==='string'&&/^\d{4}\.(pdf|png|jpg)$/.test(file.object)){
+      const result=await deps.exchange('/storage/v1/object/authenticated/wm-private-sample-20261216/'+file.object,
+        {method:'GET',headers:{Authorization:'Bearer '+token}},'document');
+      if(result?.status!==200||!result.ok||!Buffer.isBuffer(result.body))throw unavailable();
+      data=result.body;
+    }else throw unavailable();
+    if(data.length!==file.bytes||createHash('sha256').update(data).digest('hex')!==file.digest)throw unavailable();
+    const output=await render(data,page);
+    return {slot,...output};
+  }catch{throw unavailable();}
+  finally{active--;}
+}

@@ -362,6 +362,45 @@ function archiveRegister(route,records,fields,view){
   if(anonymous)block.append(node('p','Client names are unavailable in this view. Use the source item ID to identify a record.'));
   block.append(form,count,...(completed?[]:[totals]),rows);apply(records);return block;
 }
+function archiveDocuments(route,view,count){
+  const group=node('section'),controls=node('div'),viewer=node('div');
+  let current=0;
+  viewer.setAttribute('aria-live','polite');
+  const close=()=>{current++;viewer.replaceChildren();};
+  async function open(slot,page,download=false){
+    if(!valid(view))return;
+    const step=++current;
+    viewer.replaceChildren(node('p','Checking access and preparing page…'),button('Close',close));
+    try{
+      const result=await request(view,'/api/archive-page/'+route.archive+'/'+route.id+'/'+slot+'/'+page,
+        {headers:{'X-WM-Page':'1'}});
+      if(step!==current||!valid(view))return;
+      if(result.slot!==slot||result.page!==page||!Number.isSafeInteger(result.pages)||result.pages<page||
+        result.pages>500||typeof result.image!=='string'||!result.image.startsWith('/9j/'))throw Error();
+      const src='data:image/jpeg;base64,'+result.image;
+      const image=node('img');
+      image.alt='File '+slot+', page '+page;
+      image.src=src;
+      const tools=node('div');
+      tools.append(node('p','File '+slot+' of '+count+' · Page '+page+' of '+result.pages));
+      if(page>1)tools.append(button('Previous page',()=>open(slot,page-1)));
+      if(page<result.pages)tools.append(button('Next page',()=>open(slot,page+1)));
+      tools.append(button('Download page (JPEG)',()=>open(slot,page,true)),button('Close',close));
+      viewer.replaceChildren(tools,image);
+      if(download){
+        const a=link('Download page',src);
+        a.download='archive-file-'+slot+'-page-'+page+'.jpg';
+        a.click();
+      }
+    }catch{
+      if(step===current&&valid(view))viewer.replaceChildren(node('p','Page unavailable. Check access or try again.'),button('Close',close));
+    }
+  }
+  for(let slot=1;slot<=count;slot++)controls.append(button('View file '+slot,()=>open(slot,1)));
+  group.append(node('p','Private copies. Download one rendered page at a time.'),controls,viewer);
+  group.className='archive-documents';
+  return group;
+}
 async function archivedRecords(route,view){
   const completed=route.archive==='completedSales';
   const back=()=>link(completed?'Back to Completed Sales':'Back to Grid History',archiveHash(route.archive));
@@ -377,8 +416,9 @@ async function archivedRecords(route,view){
         ['Source Item ID',record.itemId],...detailFields.filter(([,key])=>Object.hasOwn(record,key))
           .map(([label,key,date])=>[label,archiveField(record,key,date)]),
         ...(attachments ? [['Historical attachments',attachments.total===0?'No file references recorded':
-          attachments.sampled+' of '+attachments.total+' files imported. Viewing unavailable.']] : []),
+          attachments.sampled+' of '+attachments.total+' files imported.']] : []),
       ]));
+      if(attachments?.sampled>0)block.append(archiveDocuments(route,view,attachments.sampled));
       return block;
     }
     if(!Array.isArray(records)||records.length!==count||records.some(r=>!archiveRecord(r,boardId))

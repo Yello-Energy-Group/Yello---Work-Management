@@ -12,6 +12,7 @@ class Element {
   replaceChildren(...children){this.children=children;}
   addEventListener(type,fn){this[type]=fn;}
   setAttribute(key,value){this[key]=value;}
+  click(){if(this.tag==='a'&&this.download)downloaded=this.download;}
   add(tag){const child=new Element(tag);this.append(child);return child;}
   createTHead(){return this.add('thead');}
   createTBody(){return this.add('tbody');}
@@ -27,7 +28,7 @@ function section(start,end){
   assert.ok(a>=0&&b>a);
   return source.slice(a,b);
 }
-let payload,path;
+let payload,path,downloaded;
 const render=runInNewContext([
   section('const node=','const money='),section('const show=','function clear('),
   section('function table(','function select('),section('function pager(','function register('),
@@ -66,7 +67,28 @@ for(const [archive,{boardId,endpoint}] of Object.entries(archiveRoutes)){
     assert.match(detail.text,/Client name unavailable/);
     assert.doesNotMatch(detail.text,/Historical attachments/);
     payload={record,attachments:{total:4,sampled:2}};
-    assert.match((await render(route)).text,/2 of 4 files imported. Viewing unavailable/);
+    const partial=await render(route);
+    assert.match(partial.text,/2 of 4 files imported/);
+    assert.deepEqual(partial.find('button').map(b=>b.textContent),['View file 1','View file 2']);
+    payload={slot:2,page:1,pages:2,image:'/9j/2Q=='};
+    const press=label=>partial.find('button').find(b=>b.textContent===label).onclick();
+    await press('View file 2');
+    assert.equal(path,'/api/archive-page/'+archive+'/'+record.itemId+'/2/1');
+    assert.equal(partial.querySelector('img').alt,'File 2, page 1');
+    payload.page=2;
+    await press('Next page');
+    assert.equal(partial.querySelector('img').alt,'File 2, page 2');
+    downloaded=null;
+    await press('Download page (JPEG)');
+    assert.equal(downloaded,'archive-file-2-page-2.jpg');
+    payload={error:'expired'};
+    await press('Previous page');
+    assert.equal(partial.find('img').length,0);
+    assert.match(partial.text,/Page unavailable/);
+    press('Close');
+    assert.doesNotMatch(partial.text,/Page unavailable/);
+    payload={record,attachments:{total:4,sampled:0}};
+    assert.equal((await render(route)).find('button').length,0);
     payload={record,attachments:{total:0,sampled:0}};
     assert.match((await render(route)).text,/No file references recorded/);
     payload={record:items[1-index]};

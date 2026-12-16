@@ -22,6 +22,12 @@ The branch preview alone uses the private wm_access archive reader through the e
 
 The reader checks complete ordered board membership and projected values against two SHA-256 roots calculated from the independently verified manifests. The web process repeats the root check for lists. Exact details expose counts only after checking the board root and exact item. No private manifests are packaged. The original draft public RPCs are not used. To disable early, revoke the two test windows in private storage. Restore the preceding branch build if required.
 
+## Private page trial
+
+The same two designations permit individual page renders during the existing window. Resolve the numbered file against the exact board and item on the server. Verify its stored size and SHA-256 before converting a PDF page, JPEG or PNG in a bounded process. Recheck the original user and board before returning the JPEG. Each download repeats the access check. The browser receives no source filenames, object paths, signed links or original file bytes.
+
+The download is a rendered page. It does not preserve document signatures, form fields or embedded files. A saved copy remains on the device after expiry. Retire the private reader permission and storage policy to disable file access independently of archive counts.
+
 ## Earlier offline attachment candidate
 
 The review candidate defaults to attachmentCounts=false. An enabled detail read uses the exact original-user RPC wm_history_20261216_detail only after a separate board check. Check the pinned item and repeat session and designation checks before releasing counts. The CRM displays sampled and total references for that item only. No document name, path, storage identifier, credential or file body belongs in this response. Zero references differs from unavailable access. Keep document downloads disabled pending file-specific authorisation, content checks and verified storage readback.

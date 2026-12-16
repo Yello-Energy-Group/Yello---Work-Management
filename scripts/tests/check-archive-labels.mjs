@@ -38,7 +38,8 @@ const render=runInNewContext([
   FormData:class {constructor(form){return new URLSearchParams({client:
     form.find('input').find(el=>el.type==='search').value});}},
   archiveRoutes,archiveHash,archiveItemId,recordApiPath,crmYear,formatCrmDate,
-  valid:()=>true,request:async(_,url)=>{path=url;return payload;}
+  valid:()=>true,request:async(_,url)=>{path=url;return payload;},
+  URL,Blob,atob,setTimeout:fn=>fn()
 });
 const parse=hash=>parseHash(hash,'management',false,{completedSales:true,gridHistory:true});
 for(const [archive,{boardId,endpoint}] of Object.entries(archiveRoutes)){

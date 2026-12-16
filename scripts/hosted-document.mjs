@@ -90,6 +90,11 @@ export async function documentPage(deps,selection,slot,page,render=renderDocumen
       if(result?.status!==200||!result.ok||!Buffer.isBuffer(result.body)){
         if([400,404].includes(result?.status))stage='Stored file';
         if([401,403].includes(result?.status))stage='Storage authorization';
+        if(result?.reason==='permissions')stage='Storage permission';
+        if(result?.reason==='bucket')stage='Storage bucket';
+        if(result?.reason==='identity')stage='Storage identity';
+        if(result?.reason==='database')stage='Storage query';
+        if(result?.reason==='object')stage='Private object';
         throw unavailable();
       }
       data=result.body;

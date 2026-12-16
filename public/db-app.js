@@ -388,13 +388,18 @@ function archiveDocuments(route,view,count){
       tools.append(button('Download page (JPEG)',()=>open(slot,page,true)),button('Close',close));
       viewer.replaceChildren(tools,image);
       if(download){
-        const a=link('Download page',src);
+        const bytes=Uint8Array.from(atob(result.image),c=>c.charCodeAt(0));
+        const url=URL.createObjectURL(new Blob([bytes],{type:'image/jpeg'}));
+        const a=link('Download page',url);
         a.download='archive-file-'+slot+'-page-'+page+'.jpg';
-        a.click();
+        try{a.click();tools.append(node('p','Download requested. Check your browser for completion.'));}
+        finally{setTimeout(()=>URL.revokeObjectURL(url),30000);}
       }
     }catch(error){
       const message=['File lookup unavailable.','File verification unavailable.','Private storage unavailable.',
         'Stored file unavailable.','Storage authorization unavailable.',
+        'Storage permission unavailable.','Storage bucket unavailable.','Storage identity unavailable.',
+        'Storage query unavailable.','Private object unavailable.',
         'Integrity check unavailable.','Page rendering unavailable.'].includes(error.message)?error.message:
         error.status===403?'Document access denied.':error.status===503?'Document service unavailable.':'Page unavailable. Check access or try again.';
       if(step===current&&valid(view))viewer.replaceChildren(node('p',message),button('Close',close));

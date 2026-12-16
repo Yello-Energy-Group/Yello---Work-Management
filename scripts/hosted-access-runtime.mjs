@@ -62,6 +62,21 @@ export function boundedTransport(project,request,timeoutMs){
         throw unavailable();
       }
       const {status,ok}=response;
+      if(binary&&!ok&&response.body){
+        // Discard vendor text, object paths and identifiers. Return a fixed category only.
+        const stream=response.body.getReader();
+        try{
+          const {value}=await stream.read();
+          const text=new TextDecoder().decode(value?.subarray(0,4096));
+          const reason=/permission denied|insufficient privilege/i.test(text)?'permissions':
+            /NoSuchBucket|bucket not found/i.test(text)?'bucket':
+            /NoSuchKey|object not found|not_found/i.test(text)?'object':
+            /invalid.?jwt|invalid.?token|jwt expired/i.test(text)?'identity':
+            /database|query|schema/i.test(text)?'database':'unknown';
+          requireTime();
+          return {status,ok,reason};
+        }finally{void stream.cancel().catch(()=>{});}
+      }
       if(!ok||!readJson){
         await discard(response);
         requireTime();

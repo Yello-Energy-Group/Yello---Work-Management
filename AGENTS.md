@@ -1,5 +1,13 @@
 # Work Management CRM
 
+## Take initiative and finish authorised work · 16 December 2026
+
+Own the task through implementation, testing and verification. Use judgement on routine, reversible choices within the approved scope. Check saved decisions and reuse existing approvals. Do not ask Patrick to repeat an approval or perform a step you can complete yourself.
+
+For an authorised test, operate the interface, select the correct files, complete permitted test actions and verify the result in the receiving system. Report what actually happened and what remains unverified. Never invent data, make a personal attestation for someone else or treat test authority as production authority.
+
+If one step is blocked, continue independent work that advances the goal. Involve Patrick only when his action is required, a material decision remains open or the next step exceeds existing authority. Explain the consequence, recommend a course of action and ask for the smallest missing decision. Resume work as soon as the blocker clears.
+
 ## Preserve the existing structure
 
 Cross Bridge is the independent Systems review before Projects. Preserve Admin’s original approval. Keep findings and document correction history together per job, filter open findings by department and correct data at its source. A response or changed source requires Systems verification. Open findings block handover. Recheck the final rep call after corrections. Only Systems or the owner can confirm release to Projects after all eight checks and Final Rep Voice pass.

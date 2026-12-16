@@ -61,25 +61,19 @@ assert.equal(financeDashboard([],today).rows.length,0);
 assert.throws(()=>dashboardData(null,clients,[],{}));
 console.log('Dashboard checks passed for departmental isolation, missing and conflicting roles, and shared company oversight.');
 
-const {dashboardViews}=await import('../public/manager-dashboard.js');
-const shared=dashboardData('systems',clients,[invoice],{});
-assert.deepEqual(dashboardViews(shared,'company-view'),dashboardViews(shared,'systems'));
-assert(!('performance' in shared));
-assert.equal(dashboardViews(company,'systems').performance,null);
-assert.deepEqual(dashboardViews(company,'company-view').performance,company.performance);
-assert.deepEqual(dashboardViews(company,'company').choices.map(v=>v.title),['Systems','Admin','Projects','Accounts','Company']);
+const {assignedDashboard}=await import('../public/manager-dashboard.js');
+assert.throws(()=>assignedDashboard({scope:'unknown'}),/no assigned/);
+for(const scope of ['company','systems','admin','projects','finance']){
+  const data=dashboardData(scope,clients,[invoice],{});
+  const view=assignedDashboard(data);
+  assert.equal(view.key,scope);
+  assert.equal(view.id,scope==='finance'?'accounts':scope);
+  assert.equal(Boolean(view.performance),scope==='company');
+  assert.deepEqual(view.rows,data.rows);
+  assert(!('choices' in view));
+}
 const {managerPerformance}=await import('./manager-dashboard.mjs');
 const review={by:'Reviewer',at:'2026-11-30T14:00:00Z',key:'order'};
 const example={crossover:{checkHistory:[review,review],systemsChecks:{order:review},findings:[{history:[{...review,action:'Verified'}]}],submission:{...review,workflow:'cross-bridge',invalidatedAt:review.at}}};
 assert.deepEqual(managerPerformance([example],'2026-12-15'),{month:'2026-12',checks:1,reviewed:1,corrections:1,releases:0});
-assert.deepEqual(dashboardViews(shared,'systems').choices.map(c=>c.id),['systems','admin','projects','accounts']);
-for(const dept of ['admin','projects','finance']){
-  const direct=dashboardViews(dashboardData(dept,clients,[invoice],{}),'systems');
-  assert.equal(direct.choices.length,1);
-  assert.equal(direct.key,dept);
-  const fromOverview=dashboardViews(shared,dept==='finance'?'accounts':dept);
-  assert.equal(fromOverview.key,dept);
-  assert.deepEqual(fromOverview.rows.map(t=>t.r.id),direct.rows.map(t=>t.r.id));
-  assert.deepEqual(fromOverview.week,direct.week);
-}
-console.log('Dashboard navigation passed for shared and department-only views.');
+console.log('One assigned dashboard per role verified.');

@@ -17,13 +17,14 @@ async function load(path){
   if(!res.ok)throw Error(res.status===403?'Your account has no assigned dashboard.':'Unable to load the dashboard. Please retry.');
   return res.json();
 }
-export function dashboardViews(data,requested){
-  const keys=data.scope==='company'?[...Object.keys(departments),'company']:data.scope==='systems'?Object.keys(departments):[data.scope];
-  const alias=requested==='company-view'?'company':requested==='accounts'?'finance':requested;
-  const key=keys.includes(alias)?alias:data.scope;
-  const choices=keys.map(id=>({key:id,id:id==='finance'?'accounts':id,title:id==='company'?'Company':departments[id]}));
-  return {key,choices,performance:key==='company'?data.performance:null,rows:['systems','company'].includes(key)?data.rows:data.rows.filter(t=>t.dept===key),
-    week:['systems','company','projects'].includes(key)?data.week:[]};
+export function assignedDashboard(data){
+  const key=data.scope;
+  if(key!=='company'&&!Object.hasOwn(departments,key))throw Error('Your account has no assigned dashboard.');
+  const overview=key==='company'||key==='systems';
+  return {key,id:key==='finance'?'accounts':key,title:key==='company'?'Company':departments[key],
+    performance:key==='company'?data.performance:null,
+    rows:overview?data.rows:data.rows.filter(t=>t.dept===key),
+    week:overview||key==='projects'?data.week:[]};
 }
 export function mountManagers(panel,navigate){
   document.querySelector('main').classList.add('admin-register-page');
@@ -99,11 +100,11 @@ export function mountManagers(panel,navigate){
     try{
       const data=await load('manager-dashboard');
       if(!root.isConnected)return;
-      const view=dashboardViews(data,location.hash.split('/')[1]);
+      const view=assignedDashboard(data);
       const changed=key!==view.key||root.dataset.scope!==data.scope;
       root.dataset.scope=data.scope;
       key=view.key;overview=key==='systems'||key==='company';performance=view.performance;rows=view.rows;week=view.week;today=sydneyToday();
-      if(changed)navigate(view.choices,key);
+      if(changed)navigate(view);
       root.dataset.dept=key;
       root.querySelector('h2').textContent=({systems:'Systems overview',company:'Company overview',admin:'Applications and approvals',projects:'Scheduling and installation',finance:'Payments and inventory'})[key];
       document.querySelector('#page-title').textContent=key==='company'?'Company Dashboard':departments[key]+' Dashboard';

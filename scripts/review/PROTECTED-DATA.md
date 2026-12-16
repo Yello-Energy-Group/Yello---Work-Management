@@ -34,6 +34,8 @@ The review candidate defaults to attachmentCounts=false. An enabled detail read 
 
 Keep historical scheduling and payment fields tied to their original board and item. A recorded electrician label is not an attendance record. Invoice labels and dates do not prove receipt allocations. Do not match a native job by customer details, invoice text, file name or dates.
 
-## Historical proposal check
+## Historical proposal verification · 16 December 2026
 
-Under the existing time-limited Completed Sales designation only, the private reader may flag an exact selected PDF for inspection. Check the original bytes against the saved SHA-256 before local PDF analysis. Do not return extracted text, certificates or signer identity. No online validation or external document sharing. A coverage result concerns document integrity only. Product mentions and acceptance wording are review clues. None permits Sales ingestion, identity assignment, a declaration, a Management decision or a Work order. Leave historical files and current orders separate. Removing the private selection flag disables inspection without affecting page access.
+All 13 selected Completed Sales originals matched their stored size and SHA-256. Automated checks covered 210 PDF pages. All 13 showed Pylon branding and dated signing or acceptance wording. None yielded an embedded digital signature or a matching certificate, signing reference or CRM identifier in the text checks. This does not rule out separately recorded electronic acceptance.
+
+No corresponding Sales assignments, sales or signed submissions were available in test. No orders were sent. For a pilot, reconcile the completed signing event and certificate to an exact original and revision, the Sales identifiers, assigned rep and declaration. Require Management approval for outstanding items. Keep historical jobs out of active operations. The temporary inspection code is removed.

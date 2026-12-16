@@ -383,11 +383,6 @@ function archiveDocuments(route,view,count){
       image.src=src;
       const tools=node('div');
       tools.append(node('p','File '+slot+' of '+count+' · Page '+page+' of '+result.pages));
-      if(result.inspection){
-        const {signature,hint,acceptance}=result.inspection;
-        tools.append(node('p','PDF signature check · '+signature+' · Acceptance wording · '+acceptance+
-          ' · Product mentions · '+hint+' · Signer identity unverified'));
-      }
       if(page>1)tools.append(button('Previous page',()=>open(slot,page-1)));
       if(page<result.pages)tools.append(button('Next page',()=>open(slot,page+1)));
       tools.append(button('Download page (JPEG)',()=>open(slot,page,true)),button('Close',close));

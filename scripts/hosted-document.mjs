@@ -23,13 +23,11 @@ with os.fdopen(fd,"wb",closefd=False) as out:
     out.write(sys.stdin.buffer.read())
 os.lseek(fd,0,os.SEEK_SET)
 resource.setrlimit(resource.RLIMIT_FSIZE,(0,0))
-args=sys.argv[1:-1]+["/proc/self/fd/"+str(fd)]
-if sys.argv[1]=="/usr/bin/pdftotext": args.append("-")
-os.execv(sys.argv[1],args)
+os.execv(sys.argv[1],sys.argv[1:-1]+["/proc/self/fd/"+str(fd)])
 `;
 function run(command,args,bytes,max){
   return new Promise((resolve,reject)=>{
-    const pdf=['pdfinfo','pdftoppm','pdfsig','pdftotext'].includes(command);
+    const pdf=command==='pdfinfo'||command==='pdftoppm';
     const argv=pdf?['-I','-B','-c',pdfScript,'/usr/bin/'+command,...args]:args;
     const child=spawn('/usr/bin/prlimit',['--as=402653184','--cpu=4',pdf?'--fsize=4800000':'--fsize=0','--core=0',
       '--','/usr/bin/python3',...argv],{cwd:'/tmp',env:{LANG:'C',HOME:'/nonexistent'},
@@ -45,50 +43,9 @@ function run(command,args,bytes,max){
       if(length>max)return fail();
       chunks.push(chunk);
     });
-    child.on('close',code=>{
-      const data=Buffer.concat(chunks);
-      if(command==='pdfsig'&&code===2&&/does not contain any signatures/i.test(data.toString()))return resolve(data);
-      return code===0&&length>0&&length<=max?resolve(data):reject(unavailable());
-    });
+    child.on('close',code=>code===0&&length>0&&length<=max?resolve(Buffer.concat(chunks)):reject(unavailable()));
     child.stdin.end(bytes);
   });
-}
-
-// QA triage only. Never return PDF text, certificate names or raw tool output.
-// Neither the result nor visible acceptance wording authorises a sale.
-export async function inspectProposal(bytes,execute=run){
-  let signature=bytes.includes('/ByteRange')?'review':'no-byte-range',hint='unavailable',acceptance='unavailable';
-  try{
-    const info=(await execute('pdfsig',['-nocert','-no-ocsp','-'],bytes,65536)).toString();
-    const signatures=info.match(/^Signature #\d+:/gm)??[];
-    if(!signatures.length&&/does not contain any signatures/i.test(info)&&!bytes.includes('/ByteRange'))signature='not-detected';
-    else if(signatures.length){
-      signature='review';
-      if((info.match(/^\s*- Signature Validation: Signature is Valid\.\s*$/gm)??[]).length===signatures.length&&
-        /^\s*- Total document signed\s*$/im.test(info)&&bytes.includes('/ByteRange'))signature='integrity-only';
-    }
-  }catch{/* Keep the original view usable if inspection fails. */}
-  try{
-    const text=(await execute('pdftotext',['-f','1','-l','100','-'],bytes,800000)).toString();
-    if(text.trim()){
-      hint=['DocuSign','PandaDoc','Dropbox Sign','HelloSign','Adobe Acrobat Sign','OpenSolar','Pylon','SolarPlus','SignNow','DocuSeal'].filter(name=>new RegExp('\\b'+name+'\\b','i').test(text)).join(', ')||'none';
-      // Only fixed classifications. Do not emit any reference, contact or signature text.
-      const clean=text.replace(/\s+/g,' ');
-      const certificate=/signature certificate|certificate of (?:completion|signature)|signature audit trail/i.test(clean);
-      const markers=[
-        /(?:getpylon\.com|pylon\.solar|powered by pylon\b)/i.test(clean)&&'Pylon branding',
-        certificate&&'certificate',
-        /reference (?:number|no\.?)\s*:?\s*(?:[A-Z0-9]{4}[ -]){4}[A-Z0-9]{4}\b/i.test(clean)&&'reference',
-        /(?:\bsigned\b|\baccepted\b|signature date)\s*(?:by\s+.{0,80}?\s+)?(?:on\s+)?[: -]*\d{1,4}[ ./-](?:\d\d?|[a-z]{3,9})[ ./-]\d{2,4}\b/i.test(clean)&&'dated wording',
-        /(?:IP address|recipient verification|signature request|signed via)/i.test(clean)&&'audit wording',
-        /(?:\bsale id|\bclient id|\blead id)\s*:?\s*[a-z0-9-]{3,}\b/i.test(clean)&&'CRM label',
-      ].filter(Boolean);
-      if(markers.length)hint+=' ('+markers.join(', ')+')';
-      const index=text.split('\f').findIndex(page=>/\b(?:signed by|accepted by|date signed|signed electronically|electronically signed|date of acceptance)\b/i.test(page));
-      acceptance=index<0?'not-detected':'page '+(index+1);
-    }
-  }catch{/* Do not disclose errors or PDF data. */}
-  return {signature,hint,acceptance};
 }
 
 export async function renderDocument(bytes,page,execute=run){
@@ -146,8 +103,6 @@ export async function documentPage(deps,selection,slot,page,render=renderDocumen
     if(data.length!==file.bytes||createHash('sha256').update(data).digest('hex')!==file.digest)throw unavailable();
     stage='Page rendering';
     const output=await render(data,page);
-    if(file.proposalCheck===true&&boardId==='18440106617'&&page===1&&data.subarray(0,5).toString()==='%PDF-')
-      return {slot,...output,inspection:await inspectProposal(data)};
     return {slot,...output};
   }catch{throw new AccessError(503,stage+' unavailable.');}
   finally{active--;}

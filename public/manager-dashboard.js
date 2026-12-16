@@ -1,3 +1,4 @@
+import {personalWorkspace} from './personal-workspace.js';
 import {overviewHTML} from './manager-overview.js';
 import {departments} from './manager-work.js';
 import {esc,contacts,bindRegisterScroll,select} from './admin-board.js';
@@ -34,7 +35,7 @@ export function assignedDashboard(data,requested){
 let departure;
 function boardKey(hash){
   const path=hash?.split('?')[0]||'';
-  if(path==='#install-management/front-jobs-pick')return 'roster';
+  if(/^#(?:(?:order|grid|meter|stc|inventory)-management|job-crossover-check|training|install-management\/(?:front-jobs-pick|job-scheduling)|payment-management\/client-ready)$/.test(path))return path;
   return path.match(/^#(?:(?:order|grid|stc|meter|inventory)-management\/job|payment-management\/[^/]+|install-management\/[^/]+\/client|job-crossover-check|training|job-management|sales-management|activity-logs)\/([^/]+)/)?.[1];
 }
 
@@ -45,7 +46,9 @@ export function showDashboardReturn(panel,previousHash){
   const direct=departure?.target===location.hash&&departure.origin===previousHash;
   const view=history.state?.dashboardView||(direct?departure:old?.view);
   departure=old?.view.origin===location.hash?old.view:null;
-  if(!key||!view||boardKey(view.target)!==key)return;
+  if(!key||!view)return;
+  const originKey=boardKey(view.target);
+  if(originKey!==key&&!(originKey?.startsWith('#')&&location.hash.startsWith(originKey+'/')))return;
   history.replaceState({...history.state,dashboardView:view},'');
   const back=document.createElement('a');
   back.id='dashboard-return';
@@ -59,8 +62,9 @@ export function showDashboardReturn(panel,previousHash){
 export function mountManagers(panel,navigate){
   document.querySelector('main').classList.add('admin-register-page');
   let key,overview,performance,today=sydneyToday(),rows=[],week=[],loading=false,state;
-  panel.innerHTML='<div class="adm manager"><header><h2>Dashboard</h2><small role="status">Loading…</small><button data-refresh>Refresh</button></header><div class="mgr-body"></div></div>';
+  panel.innerHTML='<div class="adm manager"><header><h2>Dashboard</h2><small role="status">Loading…</small><button data-refresh>Refresh</button></header><div class="mgr-layout"><div class="mgr-body"></div><aside class="personal" hidden></aside></div></div>';
   const root=panel.firstElementChild,body=root.querySelector('.mgr-body'),status=root.querySelector('[role=status]');
+  const personal=personalWorkspace(root);
   const saved=history.state?.dashboardView||departure;
   departure=null;
   root.addEventListener('click',event=>{
@@ -69,7 +73,7 @@ export function mountManagers(panel,navigate){
     const scroll=body.querySelector('.adm-scroll');
     departure={origin:location.hash,target:link.hash,scope:root.dataset.scope,key,
       title:key==='company'?'Company':departments[key],filters:state&&{...state},
-      expanded:body.querySelector('details')?.open,y:window.scrollY,left:scroll?.scrollLeft,top:scroll?.scrollTop};
+      personal:personal.selection(),expanded:body.querySelector('details')?.open,y:window.scrollY,left:scroll?.scrollLeft,top:scroll?.scrollTop};
     history.replaceState({...history.state,dashboardView:departure},'');
   });
   function home(){
@@ -151,6 +155,7 @@ export function mountManagers(panel,navigate){
       root.dataset.scope=data.scope;
       key=view.key;overview=key==='systems'||key==='company';performance=view.performance;rows=view.rows;week=view.week;today=sydneyToday();
       if(changed)navigate(view);
+      personal.refresh(data,view,restore?.personal);
       root.dataset.dept=key;
       root.querySelector('h2').textContent=({systems:'Systems overview',company:'Company overview',admin:'Applications and approvals',projects:'Scheduling and installation',finance:'Payments and inventory'})[key];
       document.querySelector('#page-title').textContent=key==='company'?'Company Dashboard':departments[key]+' Dashboard';
@@ -166,11 +171,11 @@ export function mountManagers(panel,navigate){
         window.scrollTo(0,restore.y);
       });
       status.textContent='Updated '+new Date().toLocaleTimeString('en-AU',{timeZone:CRM_TIME_ZONE,hour:'numeric',minute:'2-digit'})+' Sydney';
-    }catch(error){body.replaceChildren();status.textContent=error.message;}
+    }catch(error){personal.hide();body.replaceChildren();status.textContent=error.message;}
     finally{loading=false;}
   }
   root.querySelector('[data-refresh]').onclick=refresh;
   refresh();
   const timer=setInterval(()=>{if(!document.hidden&&!root.querySelector('form')?.contains(document.activeElement))refresh();},30000);
-  panel._crossoverCleanup=()=>clearInterval(timer);
+  panel._crossoverCleanup=()=>{clearInterval(timer);personal.close();};
 }

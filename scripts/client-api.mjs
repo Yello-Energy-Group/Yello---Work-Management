@@ -1,3 +1,4 @@
+import {workspace,recipients} from './personal-workspace.mjs';
 import {dashboardData,dashboardScope} from './manager-dashboard.mjs';
 import {bridgeApproval,bridgeSummary} from '../public/crossover-policy.js';
 import {installStep} from '../public/install-steps.js';
@@ -179,10 +180,30 @@ export async function handleClients(request,response,url,identity){
   try{
     if(!['management','rep'].includes(context.role)){json(response,403,{error:'No authorised review role configured.'});return true;}
     if(request.headers.origin&&request.headers.origin!==`http://${request.headers.host}`){json(response,403,{error:'Cross-origin requests are not allowed.'});return true;}
-    if(url.pathname==='/api/manager-dashboard'){
-      if(request.method!=='GET'){json(response,405,{error:'Read only.'});return true;}
+    if(url.pathname==='/api/manager-dashboard'||url.pathname==='/api/personal-workspace'){
+      const personal=url.pathname==='/api/personal-workspace';
+      if(request.method!=='GET'&&!(personal&&request.method==='POST')){json(response,405,{error:'Read only.'});return true;}
       const scope=dashboardScope(identity?paymentContext:{...paymentContext,actor:userId||context.actor,companyPreview:localPreview&&(!userId||userId==='vick')});
       if(!scope){json(response,403,{error:'No dashboard assignment.'});return true;}
+      if(personal){
+        const actor=identity?context.actor:userId||context.actor;
+        if(!actor){json(response,403,{error:'Sign in first.'});return true;}
+        const people=recipients(actor,scope);
+        const input=request.method==='POST'?await readBody(request):undefined;
+        try{
+          const links=[];
+          if(input?.url){
+            const visible=records.filter(r=>canAccess(r,context));
+            const payments=['finance','systems','company'].includes(scope)?visible.map(paymentView).filter(Boolean):[];
+            links.push(...dashboardData(scope,visible.map(r=>project(r,paymentContext)),payments,rosterExceptions).rows.map(t=>t.url));
+          }
+          json(response,200,{...workspace(directory,actor,people,input,links),preview:!identity});
+        }catch(e){
+          if(e.cause!=='workspace')throw e;
+          json(response,409,{error:e.message});
+        }
+        return true;
+      }
       const visible=records.filter(r=>canAccess(r,context));
       const payments=['finance','systems','company'].includes(scope)?visible.map(paymentView).filter(Boolean):[];
       json(response,200,dashboardData(scope,visible.map(r=>project(r,paymentContext)),payments,rosterExceptions));return true;

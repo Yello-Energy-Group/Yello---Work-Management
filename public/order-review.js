@@ -1,4 +1,5 @@
 import {readGridAttachmentBlob} from './grid.js';
+import {mountFindings} from './bridge-findings.js';
 import {directMatchRequest} from './direct-match.js';
 import {mountCorrections,correctionDialog} from './review-corrections.js';
 import {activeReview,reviewItems,reviewSignature,reviewScore,reviewSection,REVIEW_SECTIONS} from './order-review-policy.js';
@@ -75,6 +76,11 @@ export function mountOrderReview(panel,r,operational,confirmSubmission){
     if(form)form.onsubmit=e=>{e.preventDefault();const button=form.querySelector('button');button.disabled=true;act({action:'crossover-rep-call',confirmed:true,note:form.elements.note.value},'Final rep call saved.').finally(()=>button.disabled=false);};
   }
   drawBridge();
+  const findingPanel=document.createElement('section');
+  findingPanel.className='bridge-findings';
+  panel.querySelector('.bridge-job-checks').after(findingPanel);
+  const currentCheck=route.split('/').at(-1).replace(/^check-/,'');
+  mountFindings(findingPanel,r,currentCheck,act);
   function refreshSavedState(){
     const current=activeReview(r)?.signature===reviewSignature(r);
     panel.querySelector('#or-start').disabled=current;

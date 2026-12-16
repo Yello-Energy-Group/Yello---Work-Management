@@ -3,7 +3,7 @@ import {createClients,updateClient,event} from './client-model.mjs';
 import {processCrossoverReminders} from './crossover-model.mjs';
 import {reviewSignature} from '../public/order-review-policy.js';
 import {CHECKS,ready,checkState,productLines,stampFor,submitted,workStatus,formatCheckedAt} from '../public/crossover-policy.js';
-const management={role:'management',actor:'Test Admin',rep:'Jack'};
+const management={role:'management',actor:'Test Admin',rep:'Jack',systemsReview:true};
 let r=createClients()[17]; // Signed Battery Only order; no unverified racking quantity.
 const original=structuredClone(r.contracts[0]),at=new Date(Date.now()-3600000).toISOString();
 const act=(action,extra={})=>{r=updateClient(r,{action,revision:r.revision,...extra},management);};
@@ -47,6 +47,42 @@ reviewed(r);
 assert.equal(ready(r),false,'Final rep call is mandatory.');
 act('crossover-rep-call',{confirmed:true,note:'Rep confirmed the signed scope.'});
 assert.equal(ready(r),true);
+{
+  const admin={role:'management',actor:'Grid reviewer'};
+  let job=structuredClone(r);
+  const change=(body,ctx=management)=>updateClient(job,{revision:job.revision,...body},ctx);
+  const finding=(step,note,ctx)=>change({action:'crossover-finding',step,note,
+    key:'grid',team:'Grid',id:job.crossover.findings?.[0]?.id},ctx);
+  assert.throws(()=>change({action:'crossover-prepare-submission'},admin),/Systems/);
+  job=change({action:'crossover-prepare-submission'});
+  job=finding('raise','Check the approval letter');
+  assert.equal(ready(job),false);
+  assert.ok(!job.crossover.confirmation);
+  assert.throws(()=>finding('verify','Looks good'),/Correct the source/);
+  job=finding('respond','Letter attached to grid record',admin);
+  assert.throws(()=>finding('verify','Checked',admin),/Systems/);
+  assert.throws(()=>change({action:'crossover-prepare-submission'}),/ten/);
+  job=finding('return','Incorrect reference');
+  assert.throws(()=>finding('verify','Checked'),/Correct the source/);
+  job.adminWork.grid={gridApproved:true};
+  job=finding('verify','Checked corrected approval');
+  assert.equal(job.crossover.findings[0].history.length,4);
+  assert.equal(ready(job),false);
+  job=change({action:'crossover-rep-call',confirmed:true,note:'Confirmed corrected scope'});
+  assert.equal(ready(job),true);
+  job.adminWork.grid.gridApproved=false;
+  assert.equal(ready(job),false);
+  job=structuredClone(r);
+  job.reviewCorrections=[{id:'revision',group:'order',requiresBridgeReview:true,
+    status:'Resolved',resolvedAt:at,history:[],assignedTo:'Rep'}];
+  assert.equal(ready(job),false);
+  job=change({action:'crossover-finding',step:'verify',id:'revision',note:'Reviewed the signed change'});
+  assert.equal(ready(job),false);
+  job=change({action:'crossover-rep-call',confirmed:true,note:'Checked with Sales'});
+  assert.equal(ready(job),true);
+  job.reviewCorrections[0].status='Require Attention';
+  assert.equal(ready(job),false);
+}
 const reminder=structuredClone(r),windowId=reminder.crossover.readyWindow.id,due=Date.parse(reminder.crossover.readyWindow.dueAt),system={role:'management',actor:'System reminder'};
 processCrossoverReminders(reminder,system,event,due-1);assert.equal(reminder.crossover.interactions.length,0);
 processCrossoverReminders(reminder,system,event,due);assert.equal(reminder.crossover.interactions.length,2);assert.ok(reminder.crossover.interactions.every(i=>i.kind==='submission-reminder'&&i.windowId===windowId));

@@ -165,7 +165,9 @@ async function sendInvoiceDraft(response,record){
 }
 const localContext=context;
 export async function handleClients(request,response,url,identity){
-  const context=identity||localContext;
+  const userId=process.env.WORK_CRM_REVIEW_USER_ID?.trim().toLowerCase();
+  const context=identity||{...localContext,systemsReview:role==='management'&&
+    (userId==='systems'||userId==='vick'||(!userId&&localPreview))};
   const jobContext=identity?context:{...context,userId:process.env.WORK_CRM_REVIEW_USER_ID?.trim().toLowerCase()};
   const paymentContext={...context,paymentAuthority:!identity&&context.role==='management'&&['accountant','senior-management'].includes(paymentRole)?paymentRole:''};
   if(!url.pathname.startsWith('/api/'))return false;

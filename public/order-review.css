@@ -25,4 +25,18 @@
 .bridge-job-checks section h3 { text-align:center; }
 .bridge-job-checks .sales-button { margin:0 .4rem .4rem 0; }
 .bridge-job-checks textarea { display:block;width:100%;margin:.4rem 0; }
+.bridge-findings { margin:1rem 0; border:1px solid #c5d6e1; border-radius:.45rem; overflow:hidden; }
+.bridge-findings h3 { margin:0; padding:.6rem; background:#174675; color:white; text-align:center; }
+.bridge-findings p,.bridge-findings details>div { margin:.6rem .8rem; overflow-wrap:anywhere; }
+.bridge-findings a { margin-left:.75rem; }
+.bridge-findings summary { cursor:pointer; padding:.65rem .8rem; background:#eef5fa; border-top:1px solid #c5d6e1; }
+.bridge-findings summary>* { display:inline-block; min-width:30%; }
+.bridge-findings form { display:flex; align-items:end; gap:.6rem; flex-wrap:wrap; padding:.75rem; }
+.bridge-findings label { display:grid; gap:.3rem; min-width:0; flex:1 1 10rem; }
+.bridge-findings label:last-of-type { flex-grow:2; }
+.bridge-findings :is(input,select) { min-width:0; padding:.55rem; border:1px solid #b5ccd9; border-radius:.35rem; font:inherit; }
+.bf-list { max-height:23rem; overflow:auto; }
+.bridge-findings [data-state="Pending"],.bridge-register .bf-open { color:#b42318; }
+.bridge-findings [data-state="Awaiting verification"] { color:#895100; }
+.bridge-findings [data-state="Verified"] { color:#087043; }
 @media(max-width:640px){.bridge-job-checks { grid-template-columns:1fr; }}

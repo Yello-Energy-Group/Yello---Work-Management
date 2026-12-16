@@ -2,6 +2,8 @@
 
 ## Preserve the existing structure
 
+Cross Bridge is the independent Systems review before Projects. Preserve Admin’s original approval. Keep findings and document correction history together per job, filter open findings by department and correct data at its source. A response or changed source requires Systems verification. Open findings block handover. Recheck the final rep call after corrections. Only Systems or the owner can confirm release to Projects after all ten checks pass.
+
 Make requested additions, removals, and edits within the existing CRM structure. Keep the established navigation, page layout, section and field order, and workflow in place outside the requested change. Change the structure only when the owner explicitly requests it. If a request requires a structural change the owner has not specified, confirm that change before implementing it.
 
 Systems Management contains Cross Bridge (existing crossover checks), Job Closed (signed-off jobs register) and Managers Review (visible and locked for this version). Defer the Order Management checklist decision until the other modules are complete.

@@ -42,7 +42,7 @@ const server = http.createServer(async (request, response) => {
           }catch{json(503,{error:'Assigned jobs unavailable.'});return;}
           await handleClients(request,response,apiUrl,{role:'rep',actor:identity.actor,assigned});return;
         }
-        if(identity.role==='management' && await handleClients(request,response,apiUrl,{actor:identity.actor,role:'management',rep:''}))return;
+        if(identity.role==='management' && await handleClients(request,response,apiUrl,{actor:identity.actor,role:'management',rep:'',systemsReview:journeyShortcuts(identity.actor)}))return;
         const pay=apiUrl.pathname.match(/^\/api\/payments(?:\/([\w-]+))?$/);
         if(!pay || identity.role!=='finance'){json(403,{error:'Your account does not have access to this workspace.'});return;}
         if(request.method!=='GET'){json(403,{error:'Finance QA access is read-only.'});return;}

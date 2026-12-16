@@ -1,6 +1,45 @@
 import {bridgeApproval,bridgeCheck,bridgeColumns,bridgeCallStamp,CHECKS,blockers,stampFor,ready,releaseStamp,currentOrder,productLines,submitted,WORK_STATUSES} from '../public/crossover-policy.js';
 import {validateRecord} from '../public/grid-model.js';
 import {randomUUID} from 'node:crypto';
+import {bridgeFindings,findingSource,findingTeams} from '../public/crossover-policy.js';
+
+function updateFinding(record,body,context,event){
+  const c=record.crossover;
+  if(!bridgeApproval(record)||submitted(record))throw Error('Choose an approved project awaiting handover.');
+  const note=clean(body.note,1500);
+  if(!note)throw Error('Enter a finding or a review note.');
+  const entry={id:randomUUID(),at:new Date().toISOString(),by:context.actor,note};
+  const finding=bridgeFindings(record).find(f=>f.id===body.id);
+  if(body.step!=='respond'&&!context.systemsReview)throw Error('Systems approval is required.');
+  if(body.step==='raise'){
+    if(!bridgeColumns.some(([key])=>key===body.key&&key!=='call')||!findingTeams.includes(body.team))throw Error('Choose a check and department.');
+    entry.action='Raised';
+    c.findings||=[];
+    c.findings.push({...entry,key:body.key,team:body.team,version:currentOrder(record).version,
+      baseline:findingSource(record,body.key),history:[entry]});
+  }else{
+    if(!finding||finding.status==='Verified')throw Error('Choose an open finding.');
+    const target=finding.revision?record.reviewCorrections.find(v=>v.id===body.id):c.findings.find(v=>v.id===body.id);
+    const source=findingSource(record,finding.key);
+    if(body.step==='verify'){
+      if(finding.status!=='Awaiting verification')throw Error('Correct the source before verification.');
+      entry.action='Verified';
+      if(finding.revision)target.bridgeVerification={...entry,resolvedAt:target.resolvedAt};
+      else target.verifiedSource=source;
+    }else if(body.step==='return'&&!finding.revision){
+      entry.action='Returned for correction';
+      target.baseline=source;
+      delete target.verifiedSource;
+      delete target.responseSource;
+    }else if(body.step==='respond'&&!finding.revision){
+      if(finding.status!=='Pending')throw Error('This finding is already awaiting verification.');
+      entry.action='Correction recorded';
+      target.responseSource=source;
+    }else throw Error('Choose a valid finding action.');
+    target.history.push(entry);
+  }
+  event(record,context,'Cross Bridge',`${entry.action} · ${finding?.team||body.team} · ${finding?.key||body.key} · ${note}`);
+}
 const clean=(v,max=500)=>{if(typeof v!=='string'||v.length>max)throw Error('Enter a valid text value.');return v.trim();};
 function time(value,required=true){if(!value&&!required)return '';const date=Date.parse(value);if(!Number.isFinite(date)||date>Date.now())throw Error('Completion time must be a valid time in the past.');return new Date(date).toISOString();}
 function due(value){if(!value)return '';if(!Number.isFinite(Date.parse(value)))throw Error('Enter a valid due date.');return new Date(value).toISOString();}
@@ -19,7 +58,9 @@ export function updateCrossover(record,body,context,event){
   }else{
     if(body.revision!==record.revision)throw Error('This record changed. Refresh before saving.');
     record.crossover||={reviews:{},interactions:[]};const c=record.crossover;
-    if(body.action==='crossover-status'){
+    if(body.action==='crossover-finding'){
+      updateFinding(record,body,context,event);
+    }else if(body.action==='crossover-status'){
       if(!WORK_STATUSES.includes(body.status))throw Error('Choose a valid crossover status.');
       if(body.status==='Approved'&&!submitted(record))throw Error('Approved requires all checks and confirmed Submission.');
       if(submitted(record)&&body.status!=='Approved')throw Error('This job has been submitted. Relevant source changes will reopen it.');
@@ -31,12 +72,14 @@ export function updateCrossover(record,body,context,event){
       c.repCall={note,by:context.actor,at:new Date().toISOString(),stamp:bridgeCallStamp(record)};
       event(record,context,'Cross Bridge','Final rep call confirmed: '+note);
     }else if(body.action==='crossover-prepare-submission'){
+      if(!context.systemsReview)throw Error('Systems approval is required to release a project.');
       if(!ready(record))throw Error('All ten Cross Bridge checks must be checked and approved before Submission.');
       if(submitted(record))throw Error('This job has already been submitted.');
       c.confirmation={token:randomUUID(),stamp:releaseStamp(record),by:context.actor,expiresAt:Date.now()+5*60000};
     }else if(body.action==='crossover-cancel-submission'){
       if(c.confirmation?.token===body.token)delete c.confirmation;
     }else if(body.action==='crossover-submit'){
+      if(!context.systemsReview)throw Error('Systems approval is required to release a project.');
       const confirm=c.confirmation;
       if(!ready(record))throw Error('All ten Cross Bridge checks must still be checked and approved.');
       if(submitted(record))throw Error('This job has already been submitted.');

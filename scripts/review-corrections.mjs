@@ -38,6 +38,7 @@ export function updateCorrection(r,b,ctx,event){
     if(evidenceIds.some(id=>!r.documents.some(d=>d.id===id)))throw Error('Choose attached evidence from this client.');
     if(b.assignedTo==='Rep'&&evidenceIds.some(id=>!repDocuments(r).some(d=>d.id===id)))throw Error('Internal Other attachments are not shared with the rep. Choose a client source document.');
     r.reviewCorrections.push({id:randomUUID(),itemId:item.id,label:item.label,section:item.section,group:item.group,version:r.contracts.at(-1).version,roundId:round.id,currentValue:structuredClone(item.value??null),request,proposed,assignedTo:b.assignedTo,dueAt,evidenceIds,requiresSignedChange:b.requiresSignedChange===true,status:'Awaiting Response',at,by:ctx.actor,responses:[],history:[{at,by:ctx.actor,action:'Revision raised'}]});
+    r.reviewCorrections.at(-1).requiresBridgeReview=true;
     if(r.crossover?.reviews)delete r.crossover.reviews[item.group];
     if(!round.finalizedAt)delete round.answers[item.id];
     event(r,ctx,'Review Corrections',`${item.label}: separate revision action raised for ${b.assignedTo}.`);
@@ -72,6 +73,8 @@ export function updateCorrection(r,b,ctx,event){
       if(!['Rep','Admin'].includes(b.waitingFor))throw Error('Choose whose response is required.');
       if(b.waitingFor==='Rep'&&c.assignedTo!=='Rep')throw Error('This internal revision is not assigned to the rep.');
       if(r.reviewCorrections.some(other=>other.id!==c.id&&other.itemId===c.itemId&&openCorrection(other)))throw Error('Another open revision already covers this check.');
+      c.requiresBridgeReview=true;
+      delete c.bridgeVerification;
       if(c.resolvedAt){c.resolutions||=[];c.resolutions.push({at:c.resolvedAt,by:c.resolvedBy,resolution:c.resolution});}
       Object.assign(c,{status:'Require Attention',requiredNotes:message,responseVersion:r.contracts.at(-1).version,waitingFor:b.waitingFor,adminName:ctx.actor,resolvedAt:'',resolvedBy:'',resolution:''});delete c.updateConfirmation;
       c.messages||=[];c.messages.push({id:randomUUID(),role:'Admin',text:message,at,by:ctx.actor});

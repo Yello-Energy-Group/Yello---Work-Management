@@ -9,7 +9,7 @@ import {event} from './client-model.mjs';
 import {updateJobWorkspace} from './job-workspace.mjs';
 const base='http://127.0.0.1:3115';
 const directory=path.resolve('output',`api-test-${Date.now()}`);
-const child=spawn(process.execPath,['scripts/serve.mjs'],{env:{...process.env,PORT:'3115',WORK_CRM_REVIEW_DATA_DIR:directory,WORK_CRM_PAYMENT_REVIEW_AUTHORITY:'senior-management'},stdio:'pipe',windowsHide:true});
+const child=spawn(process.execPath,['scripts/serve.mjs'],{env:{...process.env,PORT:'3115',WORK_CRM_REVIEW_USER_ID:'systems',WORK_CRM_REVIEW_DATA_DIR:directory,WORK_CRM_PAYMENT_REVIEW_AUTHORITY:'senior-management'},stdio:'pipe',windowsHide:true});
 let bootOutput='';child.stdout.on('data',chunk=>bootOutput+=chunk);child.stderr.on('data',chunk=>bootOutput+=chunk);
 try{
   let ready=false;for(let i=0;i<100;i++){try{ready=(await fetch(base+'/api/session')).ok;if(ready)break;}catch{}await new Promise(r=>setTimeout(r,100));}assert.ok(ready,'API did not start: '+bootOutput);

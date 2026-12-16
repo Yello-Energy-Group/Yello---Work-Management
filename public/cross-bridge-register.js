@@ -1,4 +1,5 @@
 import {esc,contacts,bindRegisterScroll} from './admin-board.js';
+import {bridgeFindings,findingTeams} from './crossover-policy.js';
 import {crmYear,crmYears,formatCrmDate} from './crm-standards.js';
 import {bridgeApproval,bridgeSummary,bridgeColumns,submitted} from './crossover-policy.js';
 
@@ -14,7 +15,8 @@ function project(r){
   const at=approval?.at||r.crossover.submission.at;
   const name=r.fields['Preferred Name']||r.fields['Client Name']||r.fields['Legal Name']||'Not given';
   const updated=[at,r.fields['Last Update'],...(r.events||[]).map(e=>e.at)].filter(t=>Number.isFinite(Date.parse(t))).sort((a,b)=>Date.parse(b)-Date.parse(a))[0];
-  return {r,name,at,updated,...summary};
+  const open=bridgeFindings(r).filter(f=>f.status!=='Verified');
+  return {r,name,at,updated,open,...summary};
 }
 const options=(items,value)=>items.map(([id,label])=>`<option value="${esc(id)}" ${id===value?'selected':''}>${esc(label)}</option>`).join('');
 const day=at=>new Intl.DateTimeFormat('en-CA',{timeZone:'Australia/Sydney',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date(at));
@@ -36,10 +38,17 @@ export function renderBridgeRegister(panel,records,view,confirmSubmission,api){
   ${previous?`<label>Year<select name="year">${options([['All',final?'All years':'All previous years'],...years.map(y=>[y,y])],filters.year)}</select></label>`:`<label>Month<select name="month">${options([['All','All months'],...monthNames.map((m,i)=>[String(i+1).padStart(2,'0'),m])],filters.month)}</select></label>`}</form>
   <p role="status"></p><div class="adm-top"><div></div></div><div class="adm-scroll bridge-register" role="region" aria-label="Cross Bridge job register" tabindex="0"><table><thead><tr>${groups.map(([g,n])=>`<th scope="colgroup" colspan="${n}">${g}</th>`).join('')}</tr><tr>${headings.map(h=>`<th scope="col">${h}</th>`).join('')}</tr></thead><tbody></tbody></table></div></div>`;
   const form=panel.querySelector('form'), notice=panel.querySelector('[role=status]');
+  if(!final){
+    const teams=findingTeams.map(t=>[t,t]);
+    form.insertAdjacentHTML('beforeend',`<label>Open findings<select name="team">
+      ${options([['','All jobs'],['any','All open'],...teams],filters.team)}
+    </select></label>`);
+  }
   function draw(){
     const q=filters.query.trim().toLowerCase(),digits=q.replace(/\D/g,'');
     const match=jobs.filter(j=>{
       if(final!==j.sent)return false;
+      if(filters.team&&!j.open.some(f=>filters.team==='any'||f.team===filters.team))return false;
       const start=day(final?j.r.crossover.submission.at:j.at), y=start.slice(0,4),current=String(crmYear());
       const carried=y<current&&(!j.sent||day(j.r.crossover.submission.at).slice(0,4)>=current);
       if(previous?(!final&&y>=current||filters.year!=='All'&&y!==filters.year):(y!==current&&!carried||!carried&&filters.month!=='All'&&start.slice(5,7)!==filters.month))return false;
@@ -53,8 +62,9 @@ export function renderBridgeRegister(panel,records,view,confirmSubmission,api){
     panel.querySelector('tbody').innerHTML=visible.map(j=>{
       const {r}=j,id=esc(r.id),link='#job-crossover-check/'+encodeURIComponent(r.id)+'/order';
       const status=j.status;
+      const findingCount=j.open.length?`${j.open.length} open finding${j.open.length===1?'':'s'}`:'';
       const checkCells=j.states.map(state=>`<td>${statusLabel(state)}</td>`).join('');
-      return `<tr><td><div><a href="${link}" title="${esc(j.name)}">${esc(j.name)}</a><span>${contacts(r)}</span></div></td><td>${statusLabel(status)}</td><td><span class="bridge-progress">${j.percent===null?'Historical':`<progress value="${j.percent}" max="100" aria-label="Checks complete"></progress>${j.percent}%`}</span></td>${checkCells}<td><span>${esc(formatCrmDate(j.at))}</span></td><td><span>${esc(formatCrmDate(j.updated))}</span></td><td>${j.percent===100&&!j.sent?`<button data-submit="${id}">Review submission</button>`:statusLabel(j.sent?'Submitted':'Pending')}</td></tr>`;
+      return `<tr><td><div><a href="${link}" title="${esc(j.name)}">${esc(j.name)}</a><span>${contacts(r)}</span></div></td><td>${statusLabel(status)}${findingCount?`<small class="bf-open">${findingCount}</small>`:""}</td><td><span class="bridge-progress">${j.percent===null?'Historical':`<progress value="${j.percent}" max="100" aria-label="Checks complete"></progress>${j.percent}%`}</span></td>${checkCells}<td><span>${esc(formatCrmDate(j.at))}</span></td><td><span>${esc(formatCrmDate(j.updated))}</span></td><td>${j.percent===100&&!j.sent&&r.canVerifyFindings?`<button data-submit="${id}">Review submission</button>`:statusLabel(j.sent?'Submitted':'Pending')}</td></tr>`;
     }).join('')||`<tr><td colspan="${headings.length}">No approved orders match these filters.</td></tr>`;
     bindRegisterScroll(panel);
   }

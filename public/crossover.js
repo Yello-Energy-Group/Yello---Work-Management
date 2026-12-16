@@ -28,6 +28,7 @@ export async function mountCrossover(panel,route){
   try{const data=await api('/api/clients');if(panel.dataset.crossoverMount!==token)return;const parts=route.split('/'),r=data.records.find(r=>r.id===parts[1]);if(parts[1]&&!['previous-years','final-destination'].includes(parts[1])&&!r)throw Error('Job not found or outside your permitted records.');if(r)mountOrderReview(panel,r,detail,confirmSubmission);else renderBridgeRegister(panel,data.records,parts[1]||'current',confirmSubmission,api);}catch(error){if(panel.dataset.crossoverMount===token)panel.innerHTML=`<p class="mg-error">${esc(error.message)}</p>`;}
 }
 async function confirmSubmission(panel,r,onSubmitted){
+  if(!r.canVerifyFindings)throw Error('Systems approval is required to release a project.');
   const route=location.hash,{record:prepared}=await api(`/api/clients/${r.id}`,{action:'crossover-prepare-submission',revision:r.revision});
   if(location.hash!==route)return;
   const token=prepared.crossover.confirmation.token;

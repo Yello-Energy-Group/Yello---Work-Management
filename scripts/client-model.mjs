@@ -52,6 +52,7 @@ export function project(record,context){
   const result=structuredClone(record);delete result.draftContract;
   delete result.payment;
   if(context.role==='management'){
+    result.canVerifyFindings=context.systemsReview===true;
     result.adminPaymentDate=record.payment?.invoice?.orderVersion!=null && record.payment.invoice.orderVersion!==record.contracts.at(-1)?.version?null:settledPaymentDate(record.payment);
     result.canEditStcAccounts=['accountant','senior-management'].includes(context.paymentAuthority);
   }

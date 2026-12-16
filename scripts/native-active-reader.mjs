@@ -33,6 +33,21 @@ function invoiceRecords(body,saleId){
   return {count:records.length,records};
 }
 
+async function reconciledHistory(rpc,args){
+  const [nativeSessionId,actorId,providerSessionId,root]=args;
+  const row=await rpc('reconciled',args);
+  if(!row||row.nativeSessionId!==nativeSessionId||row.actorId!==actorId||
+    row.providerSessionId!==providerSessionId||row.root!==root||
+    !Number.isSafeInteger(row.until)||row.until<=Date.now()||row.until>Date.now()+86400000)throw unavailable();
+  const {booking,electrician,battery,panel,installation,invoice,sent,paidCents,done}=row;
+  const date=v=>typeof v==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(v)&&new Date(v).toJSON()?.slice(0,10)===v;
+  if(![booking,battery,installation,done].every(date)||(panel!==null&&!date(panel))||
+     typeof electrician!=='string'||!electrician.trim()||electrician.length>120||
+     typeof invoice!=='string'||!invoice.trim()||invoice.length>80||!Number.isSafeInteger(paidCents)||
+     typeof sent!=='string'||!date(sent.slice(0,10))||!/^\d{4}-\d{2}-\d{2} ([01]\d|2[0-3]):[0-5]\d$/.test(sent))throw unavailable();
+  return {until:row.until,output:{booking,electrician,battery,panel,installation,invoice,sent,paidCents,done}};
+}
+
 export function createNativeActiveReader({rpc,unseal,verify,exchange,archiveReader}){
   return async function readNative(id,route,discoverArchives=false){
     if(!id)throw signedOut();
@@ -159,6 +174,18 @@ export function createNativeActiveReader({rpc,unseal,verify,exchange,archiveRead
         return {output,until,finance};
       }
       const output=await projectNativeRead(route,binding.role,result,finance);
+      if(route.reconciled===true){
+        if(binding.role!=='management'||route.area!=='clients'||route.view!=='payment-facts'||
+           !route.id||route.id!==output.record?.id||route.version.p_sv!==1||route.version.p_ov!==1||
+           output.record.sourceVersion!==1||output.record.orderVersion!==1)throw denied();
+        const args=[id,binding.userId,binding.providerId,route.id];
+        const before=await reconciledHistory(rpc,args);
+        await activeBinding(binding);
+        const after=await reconciledHistory(rpc,args);
+        if(JSON.stringify(before)!==JSON.stringify(after))throw unavailable();
+        observeTime(after.until);
+        return {output:after.output,until,finance:invoiceRoleAllowed&&finance};
+      }
       if(route.proposalPage){
         if(binding.role!=='management'||route.area!=='clients'||output.record?.id!==route.id||
           output.record.sourceVersion!==1||output.record.orderVersion!==1)throw denied();

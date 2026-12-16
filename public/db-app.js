@@ -164,15 +164,34 @@ function payments(route,data,view,protectedReadOnly) {
   block.append(filters,node('p','Dates match booking, completion or invoice due date. Payment type and payment status classifications are unavailable.'),error,list);
   draw();return block;
 }
+async function appendHistory(block,record,view){
+  try{
+    const h=await request(view,'/api/reconciled-history/'+record.id+'/1/1',{headers:{'X-WM-History':'1'}});
+    if(!valid(view))return;
+    const day=value=>formatCrmDate(value,'Not recorded');
+    block.append(node('h3','Historical scheduling and crew'),
+      node('p','Monday Jobpack and Client Projectline records. These entries do not confirm a visit, attendance or completion.'),
+      details([['Booked date',day(h.booking)],['Electrician label',h.electrician],
+        ['Battery install date',day(h.battery)],['Panel install date',day(h.panel)],['Projectline install date',day(h.installation)]]),
+      node('h3','Historical payment record'),
+      node('p','Monday records only. Delivery, receipt and settlement remain unverified.'),
+      details([['Invoice number',h.invoice],['Recorded sent',day(h.sent.slice(0,10))+' '+h.sent.slice(11)+' (timezone unknown)'],
+        ['Recorded paid',money(h.paidCents)],['Payment Done date',day(h.done)]]));
+  }catch{
+    // Unavailable history never replaces the signed order or falls back to another source.
+  }
+}
 function signedPaymentOrders(route,{record,records},view,protectedReadOnly) {
   const block=node('section');
   const submission=r=>r.submission??'Unavailable';
-  block.append(node('p','Values come from the signed order. Invoice, receipt, outstanding balance and settlement details are unavailable in this view.'));
+  block.append(node('p','Signed amounts come from the order. Verified receipts, outstanding balances and settlement are unavailable here.'));
   if(route.id){
     block.append(link('Back to signed orders',routeHash('payment-management',null,'signed-orders')),
       node('h2',record.clientName),details([['Sale ID',record.saleId],['Submission',submission(record)],['Signed payment method',record.paymentMethod],
         ['Finance provider','Unavailable'],['Signed OFP Balance',money(record.ofpCents)],
         ['Source version',record.sourceVersion],['Order version',record.orderVersion]]));
+    if(protectedReadOnly&&record.id===route.id&&record.sourceVersion===1&&record.orderVersion===1&&
+      record.submission==='Management Approval Submission'&&record.saleId.startsWith('HIST-TEST-'))appendHistory(block,record,view);
     if(protectedReadOnly&&finance){
       block.append(link('Check assigned invoice for this sale',
         routeHash('payment-management',{id:opaqueSaleId(record.saleId)})),

@@ -1,4 +1,4 @@
-import {mountManagers} from './manager-dashboard.js';
+import {mountManagers,showDashboardReturn} from './manager-dashboard.js';
 import {mountTraining} from './training.js';
 import {mountInventory} from './crossover.js';
 import {installSteps} from './install-steps.js';
@@ -183,7 +183,9 @@ function render(event) {
   tabList.hidden = !showModuleTabs;
   tabList.innerHTML = showModuleTabs ? section.tabs.map(item => `<button id="tab-${item.id}" class="module-tab" type="button" role="tab" aria-selected="${item === tab}" aria-controls="module-panel" tabindex="${item === tab ? '0' : '-1'}" data-route="${section.id}/${item.id}">${item.title}</button>`).join('') : '';
   const panel = document.querySelector('#module-panel');
-  showBridgeReturn(panel, event?.oldURL && new URL(event.oldURL).hash);
+  const previousHash=event?.oldURL && new URL(event.oldURL).hash;
+  showDashboardReturn(panel,previousHash);
+  showBridgeReturn(panel,previousHash);
   if (showModuleTabs) { panel.setAttribute('role', 'tabpanel'); panel.setAttribute('aria-labelledby', `tab-${tab.id}`); } else { panel.removeAttribute('role'); panel.removeAttribute('aria-labelledby'); }
   panel.innerHTML = content.headline?`<div class="module-banner"><div><span class="banner-label">${content.label}</span><h2>${content.headline}</h2><p>${content.detail}</p></div><div class="banner-icon">${icon(section.icon)}</div></div><div class="section-title"><h2>${content.area}</h2><span class="not-connected">Awaiting Setup</span></div><div class="empty-state"><div class="empty-icon">${icon(section.icon)}</div><h3>${content.empty}</h3><p>${content.emptyDetail}</p></div><aside class="context-note"><span class="note-mark" aria-hidden="true">i</span><div><h3>${content.noteTitle}</h3><p>${content.note}</p></div></aside>`:'';
   const next = isCentral ? null : sections[index + 1];

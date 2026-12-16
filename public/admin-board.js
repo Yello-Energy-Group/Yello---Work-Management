@@ -135,7 +135,8 @@ export async function mountAdmin(panel,key,id,archive=false){
       let {record}=await api('/api/clients/'+encodeURIComponent(id));if(!alive())return;
       if(key==='meter'&&!meterDates(record).paymentDate)throw Error('This project appears after Accounts confirms full payment in Invoicing.');
       if(!eligible(record,key)||(key==='stc'&&!stcSummary(record).entry))throw Error('The current order is awaiting approval.');
-      const from=new URLSearchParams(location.hash.split('?')[1]).get('fromBridge');
+      const params=new URLSearchParams(location.hash.split('?')[1]);
+      const from=(params.get('focus')||params.get('fromBridge'));
       let section=from==='check-notes'&&key==='order'?'Install Notes':from==='check-documents'&&b.sections.includes('Documents')?'Documents':from==='check-stc'&&b.sections.includes('STC Progress')?'STC Progress':b.sections[0];
       function detail(){
         const w=work(record),endpoint='/api/clients/'+encodeURIComponent(id);

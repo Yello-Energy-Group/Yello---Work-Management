@@ -30,21 +30,62 @@ export function assignedDashboard(data,requested){
     rows:overview?data.rows:data.rows.filter(t=>t.dept===key),
     week:overview||key==='projects'?data.week:[]};
 }
+
+let departure;
+function boardKey(hash){
+  const path=hash?.split('?')[0]||'';
+  if(path==='#install-management/front-jobs-pick')return 'roster';
+  return path.match(/^#(?:(?:order|grid|stc|meter|inventory)-management\/job|payment-management\/[^/]+|install-management\/[^/]+\/client|job-crossover-check|training|job-management|sales-management|activity-logs)\/([^/]+)/)?.[1];
+}
+
+export function showDashboardReturn(panel,previousHash){
+  const old=document.getElementById('dashboard-return');
+  old?.remove();
+  const key=boardKey(location.hash);
+  const direct=departure?.target===location.hash&&departure.origin===previousHash;
+  const view=history.state?.dashboardView||(direct?departure:old?.view);
+  departure=old?.view.origin===location.hash?old.view:null;
+  if(!key||!view||boardKey(view.target)!==key)return;
+  history.replaceState({...history.state,dashboardView:view},'');
+  const back=document.createElement('a');
+  back.id='dashboard-return';
+  back.className='sales-button';
+  back.href=view.origin;
+  back.textContent='← Back to '+view.title+' Dashboard';
+  back.view=view;
+  panel.before(back);
+}
+
 export function mountManagers(panel,navigate){
   document.querySelector('main').classList.add('admin-register-page');
   let key,overview,performance,today=sydneyToday(),rows=[],week=[],loading=false,state;
   panel.innerHTML='<div class="adm manager"><header><h2>Dashboard</h2><small role="status">Loading…</small><button data-refresh>Refresh</button></header><div class="mgr-body"></div></div>';
   const root=panel.firstElementChild,body=root.querySelector('.mgr-body'),status=root.querySelector('[role=status]');
+  const saved=history.state?.dashboardView||departure;
+  departure=null;
+  root.addEventListener('click',event=>{
+    const link=event.target.closest('a[href^="#"]');
+    if(!link||!boardKey(link.hash)||event.ctrlKey||event.metaKey||event.shiftKey||event.altKey)return;
+    const scroll=body.querySelector('.adm-scroll');
+    departure={origin:location.hash,target:link.hash,scope:root.dataset.scope,key,
+      title:key==='company'?'Company':departments[key],filters:state&&{...state},
+      expanded:body.querySelector('details')?.open,y:window.scrollY,left:scroll?.scrollLeft,top:scroll?.scrollTop};
+    history.replaceState({...history.state,dashboardView:departure},'');
+  });
   function home(){
     state=null;
     body.innerHTML=overviewHTML(overview?'systems':key,rows,today,performance)+((key==='projects'||overview)?'<details class="mgr-week"><summary>Project roster · next seven days</summary><div></div></details>':'');
     renderRoster();
   }
-  function drill(b){
+  function drill(b,filters){
     const {mode,group,slice,day}=b.dataset;
     state={mode:mode|| (day?'done':'open'),dept:group&&overview?group:'All',area:group&&!overview?group:'All',slice,day,person:'',query:'',month:'All',year:'All'};
     body.innerHTML='<nav class="mgr-tabs"><button data-home>← Overview</button><b></b></nav><form class="adm-search"><label>Year'+select('year',['All',...crmYears(rows.map(t=>t.date.slice(0,4)))],'All')+'</label><label>Month'+select('month',['All',...Array.from({length:12},(_,i)=>String(i+1).padStart(2,'0'))],'All')+'</label><label>Client, sale ID or employee<input type="search" name="query"></label><button type="reset">Clear</button></form><p class="mgr-caption"></p><div class="adm-top"><div></div></div><div class="adm-scroll" tabindex="0" aria-label="Manager register"><table></table></div>';
     const form=body.querySelector('form');
+    if(filters){
+      Object.assign(state,filters);
+      for(const field of ['year','month','query'])form.elements[field].value=state[field];
+    }
     form.oninput=()=>{Object.assign(state,Object.fromEntries(new FormData(form)));draw();};
     form.onsubmit=e=>e.preventDefault();
     form.onreset=()=>{Object.assign(state,{year:'All',month:'All',query:'',person:''});draw();};
@@ -105,6 +146,7 @@ export function mountManagers(panel,navigate){
       const data=await load('manager-dashboard');
       if(!root.isConnected)return;
       const view=assignedDashboard(data,location.hash.split('/')[1]);
+      const restore=!key&&saved?.key===view.key&&saved.scope===data.scope?saved:null;
       const changed=key!==view.key||root.dataset.scope!==data.scope;
       root.dataset.scope=data.scope;
       key=view.key;overview=key==='systems'||key==='company';performance=view.performance;rows=view.rows;week=view.week;today=sydneyToday();
@@ -113,10 +155,16 @@ export function mountManagers(panel,navigate){
       root.querySelector('h2').textContent=({systems:'Systems overview',company:'Company overview',admin:'Applications and approvals',projects:'Scheduling and installation',finance:'Payments and inventory'})[key];
       document.querySelector('#page-title').textContent=key==='company'?'Company Dashboard':departments[key]+' Dashboard';
       document.querySelector('#page-description').textContent=overview?'Admin, Projects and Accounts report to the Systems Manager.':'Reports to the Systems Manager';
-      if(changed||!state||!body.firstChild){
+      if(restore?.filters)drill({dataset:{}},restore.filters);
+      else if(changed||!state||!body.firstChild){
         const expanded=body.querySelector('details')?.open;
-        home();if((expanded||key==='projects')&&body.querySelector('details'))body.querySelector('details').open=true;
+        home();if((restore?.expanded??(expanded||key==='projects'))&&body.querySelector('details'))body.querySelector('details').open=true;
       }else draw();
+      if(restore)requestAnimationFrame(()=>{
+        if(!root.isConnected)return;
+        body.querySelector('.adm-scroll')?.scrollTo(restore.left,restore.top);
+        window.scrollTo(0,restore.y);
+      });
       status.textContent='Updated '+new Date().toLocaleTimeString('en-AU',{timeZone:CRM_TIME_ZONE,hour:'numeric',minute:'2-digit'})+' Sydney';
     }catch(error){body.replaceChildren();status.textContent=error.message;}
     finally{loading=false;}

@@ -32,7 +32,7 @@ export function managerWork(records,payments,rosterExceptions={},today=sydneyTod
     const w=work(r),id=encodeURIComponent(r.id),c=r.crossover||{},at=soldDate(r);
     const board=k=>'#'+k+'-management/job/'+id;
     const review=k=>'#job-crossover-check/'+id+'/check-'+k;
-    const admin=(k,next,date,options={})=>task(r,'admin',names[k],currentStatus(r,k),next,board(k),{date,...options});
+    const admin=(k,next,date,options={})=>task(r,'admin',names[k],currentStatus(r,k),next,board(k)+(k==='stc'?'?focus=check-stc':''),{date,...options});
     if(!bridgeApproval(r)){
       admin('order',w.review?'Complete project review':'Review the sold project',at,{owner:w.review?.actor,notification:true});
       continue;
@@ -52,7 +52,7 @@ export function managerWork(records,payments,rosterExceptions={},today=sydneyTod
         closed||r.adminPaymentDate||r.paymentHandoff.paymentDate,{done:!!closed,owner:w.meter?.adminCompletion?.actor});
     }
     const summary=bridgeSummary(r);
-    if(c.accounts&&summary.states[2]!=='New')task(r,'finance','Price & Extras','Completed','Price and extras confirmed',board('order')+'?fromBridge=check-pricing',{done:true,date:c.accounts.at,owner:c.accounts.by});
+    if(c.accounts&&summary.states[2]!=='New')task(r,'finance','Price & Extras','Completed','Price and extras confirmed',board('order')+'?focus=check-pricing',{done:true,date:c.accounts.at,owner:c.accounts.by});
     if(summary.sent){
       released.push(r);
       task(r,'systems','Cross Bridge','Submitted','Released to Projects',review('submit'),{date:c.submission.at,done:true,owner:c.submission.by});
@@ -66,7 +66,7 @@ export function managerWork(records,payments,rosterExceptions={},today=sydneyTod
         task(r,'systems','Cross Bridge','Ready','Submit to Projects',review('submit'),{notification:true,date:c.repCall.at});
       }
       if(summary.states[2]==='New'&&!r.changes.some(v=>v.status==='Pending')){
-        task(r,'finance','Price & Extras','Pending','Confirm signed price and extras',board('order')+'?fromBridge=check-pricing',{date:w.approval.at,notification:true});
+        task(r,'finance','Price & Extras','Pending','Confirm signed price and extras',board('order')+'?focus=check-pricing',{date:w.approval.at,notification:true});
       }
       if(['New','In Progress'].includes(summary.states[5])){
         task(r,'finance','Inventory',c.inventory?.status||'New','Check stock and quantities',board('inventory'),{date:w.approval.at,owner:c.inventory?.owner});
@@ -76,7 +76,7 @@ export function managerWork(records,payments,rosterExceptions={},today=sydneyTod
       if(f.status!=='Pending')continue;
       const dept=({Accounts:'finance',Inventory:'finance',Projects:'projects',Sales:'systems'})[f.team]||'admin';
       task(r,dept,'Correction','Correction Required',checkName(f.key)+' · '+f.team,
-        f.revision||dept==='systems'?review(f.key):board(sourceBoard(f.key))+'?fromBridge=check-'+f.key,
+        f.revision||dept==='systems'?review(f.key):board(sourceBoard(f.key))+'?focus=check-'+f.key,
         {notification:true,risk:true,date:f.at,owner:f.employee,detail:f.note});
     }
     for(const t of c.training||[])if(!t.ack)task(r,'systems','Training','Awaiting acknowledgement',t.category,'#training/'+encodeURIComponent(t.id),{owner:t.employee,date:t.at,notification:true});

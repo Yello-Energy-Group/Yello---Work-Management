@@ -54,7 +54,8 @@ export function sourcePanel(panel,r,board,save){
   if(!bridgeApproval(r)||submitted(r)||board==='meter')return;
   const host=document.createElement('section');
   host.className='bridge-findings';
-  const chosen=new URLSearchParams(location.hash.split('?')[1]).get('fromBridge')?.replace(/^check-/,'');
+  const params=new URLSearchParams(location.hash.split('?')[1]);
+  const chosen=(params.get('focus')||params.get('fromBridge'))?.replace(/^check-/,'');
   const checks=bridgeColumns.filter(([k])=>k!=='call'&&sourceBoard(k)===board);
   const issues=bridgeFindings(r).filter(f=>sourceBoard(f.key)===board&&f.status!=='Verified');
   host.innerHTML='<h3>Systems review</h3>'+checks.map(([k,name])=>

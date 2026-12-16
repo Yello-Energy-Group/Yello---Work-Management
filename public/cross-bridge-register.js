@@ -52,10 +52,7 @@ export function renderBridgeRegister(panel,records,view,confirmSubmission,api){
     panel.querySelector('tbody').innerHTML=visible.map(j=>{
       const {r}=j,id=esc(r.id),link='#job-crossover-check/'+encodeURIComponent(r.id)+'/order';
       const status=j.status;
-      const checkCells=j.states.map((state,i)=>{
-        const [key,label]=bridgeColumns[i];
-        return `<td><span><a href="#job-crossover-check/${encodeURIComponent(r.id)}/check-${key}" aria-label="${esc(label+': '+state)}">${state}</a></span></td>`;
-      }).join('');
+      const checkCells=j.states.map(state=>`<td><span>${esc(state)}</span></td>`).join('');
       return `<tr><td><div><a href="${link}" title="${esc(j.name)}">${esc(j.name)}</a><span>${contacts(r)}</span></div></td><td><span>${status}</span></td><td><span class="bridge-progress">${j.percent===null?'Historical':`<progress value="${j.percent}" max="100" aria-label="Checks complete"></progress>${j.percent}%`}</span></td>${checkCells}<td><span>${esc(formatCrmDate(j.at))}</span></td><td><span>${esc(formatCrmDate(j.updated))}</span></td><td>${j.percent===100&&!j.sent?`<button data-submit="${id}">Review submission</button>`:`<span>${j.sent?'Submitted':'Pending'}</span>`}</td></tr>`;
     }).join('')||`<tr><td colspan="${headings.length}">No approved orders match these filters.</td></tr>`;
     bindRegisterScroll(panel);

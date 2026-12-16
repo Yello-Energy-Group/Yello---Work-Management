@@ -366,7 +366,11 @@ function archiveDocuments(route,view,count,proposal=false){
   const group=node('section'),controls=node('div'),viewer=node('div');
   let current=0;
   viewer.setAttribute('aria-live','polite');
-  const close=()=>{current++;viewer.replaceChildren();};
+  const close=()=>{
+    current++;
+    viewer.replaceChildren();
+    if(proposal&&valid(view))viewer.append(button('View signed proposal',()=>open(1,1)));
+  };
   async function open(slot,page,download=false){
     if(!valid(view))return;
     const step=++current;

@@ -19,7 +19,15 @@ function ring(slices){
   });
   return '<svg viewBox="0 0 120 120" aria-hidden="true"><circle cx="60" cy="60" r="49"/>'+arcs.join('')+'</svg>';
 }
-export function overviewHTML(key,rows,today){
+function performancePanel(p){
+  if(!p)return '';
+  const month=new Intl.DateTimeFormat('en-AU',{month:'long',year:'numeric',timeZone:'UTC'}).format(new Date(p.month+'-01T12:00Z'));
+  const metrics=[['Jobs reviewed',p.reviewed],['Checks verified',p.checks],['Corrections verified',p.corrections],['Jobs released to Projects',p.releases]];
+  return '<section class="manager-performance"><h3>Systems Manager performance · '+month+'</h3><dl>'+
+    metrics.map(([label,count])=>'<div><dt>'+label+'</dt><dd>'+count+'</dd></div>').join('')+
+    '</dl><small>Month to date · Each check counts once per job. Withdrawn releases are excluded.'+(p.releases&& !p.reviewed?' No individual checks were recorded this month.':'')+'</small></section>';
+}
+export function overviewHTML(key,rows,today,performance){
   const all=key==='systems',open=rows.filter(t=>!t.done),risk=open.filter(t=>t.risk);
   const alerts=open.filter(t=>t.notification&&t.dept===key).sort((a,b)=>Number(b.status==='Resubmitted')-Number(a.status==='Resubmitted')||a.date.localeCompare(b.date));
   const due=open.filter(t=>t.today),done=rows.filter(t=>t.done);
@@ -41,7 +49,7 @@ export function overviewHTML(key,rows,today){
   const peak=Math.max(1,...days.map(d=>d.n));
   const cards=[['open','Active clients',clients(open)],['alerts',all?'Systems notifications':'Notifications',alerts.length],['today','Today’s work',due.length],['risk','Exceptions',risk.length],['done','Completed milestones',done.length]];
   return '<section class="adm-kpis">'+cards.map(([mode,label,n])=>'<button data-mode="'+mode+'"><span>'+label+'</span><strong>'+n+'</strong></button>').join('')+'</section>'+
-    '<div class="mo-grid"><section><h3>Open workload</h3><div class="mo-mix"><button class="mo-ring" data-mode="open">'+ring(slices)+'<span><strong>'+open.length+'</strong>items</span></button><div>'+
+    performancePanel(performance)+'<div class="mo-grid"><section><h3>Open workload</h3><div class="mo-mix"><button class="mo-ring" data-mode="open">'+ring(slices)+'<span><strong>'+open.length+'</strong>items</span></button><div>'+
     ['Exceptions','Today · on track','Other open work'].map((label,i)=>'<button class="mo-legend" data-slice="'+i+'"><i class="seg'+i+'"></i>'+label+'<b>'+slices[i].length+'</b></button>').join('')+'</div></div></section>'+
     '<section><h3>'+(all?'Department workload':key==='projects'?'Installation stages':key==='finance'?'Accounts workload':'Admin workload')+'</h3><div class="mo-bars">'+(totals.map(({id,label,list})=>
       '<button data-group="'+esc(id)+'"><span>'+esc(label)+'</span><svg viewBox="0 0 100 10" preserveAspectRatio="none" aria-hidden="true"><rect width="100" height="10" fill="#e9eff3"/><rect width="'+100*list.length/max+'" height="10" fill="#16847a"/><rect width="'+100*list.filter(t=>t.risk).length/max+'" height="10" fill="#c65543"/></svg><b>'+list.length+'</b></button>').join('')||'<p>No open work</p>')+

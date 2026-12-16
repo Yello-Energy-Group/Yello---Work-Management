@@ -18,21 +18,21 @@ async function load(path){
   return res.json();
 }
 export function dashboardViews(data,requested){
-  const keys=data.scope==='systems'?Object.keys(departments):[data.scope];
-  const alias=requested==='accounts'?'finance':requested;
+  const keys=data.scope==='company'?[...Object.keys(departments),'company']:data.scope==='systems'?Object.keys(departments):[data.scope];
+  const alias=requested==='company-view'?'company':requested==='accounts'?'finance':requested;
   const key=keys.includes(alias)?alias:data.scope;
-  const choices=keys.map(id=>({key:id,id:id==='finance'?'accounts':id,title:id==='systems'?'Systems & Company':departments[id]}));
-  return {key,choices,rows:key==='systems'?data.rows:data.rows.filter(t=>t.dept===key),
-    week:['systems','projects'].includes(key)?data.week:[]};
+  const choices=keys.map(id=>({key:id,id:id==='finance'?'accounts':id,title:id==='company'?'Company':departments[id]}));
+  return {key,choices,performance:key==='company'?data.performance:null,rows:['systems','company'].includes(key)?data.rows:data.rows.filter(t=>t.dept===key),
+    week:['systems','company','projects'].includes(key)?data.week:[]};
 }
 export function mountManagers(panel,navigate){
   document.querySelector('main').classList.add('admin-register-page');
-  let key,overview,today=sydneyToday(),rows=[],week=[],loading=false,state;
+  let key,overview,performance,today=sydneyToday(),rows=[],week=[],loading=false,state;
   panel.innerHTML='<div class="adm manager"><header><h2>Dashboard</h2><small role="status">Loading…</small><button data-refresh>Refresh</button></header><div class="mgr-body"></div></div>';
   const root=panel.firstElementChild,body=root.querySelector('.mgr-body'),status=root.querySelector('[role=status]');
   function home(){
     state=null;
-    body.innerHTML=overviewHTML(key,rows,today)+((key==='projects'||overview)?'<details class="mgr-week"><summary>Project roster · next seven days</summary><div></div></details>':'');
+    body.innerHTML=overviewHTML(overview?'systems':key,rows,today,performance)+((key==='projects'||overview)?'<details class="mgr-week"><summary>Project roster · next seven days</summary><div></div></details>':'');
     renderRoster();
   }
   function drill(b){
@@ -70,7 +70,7 @@ export function mountManagers(panel,navigate){
     const scope=base.filter(t=>state.dept==='All'||state.dept===t.dept);
     const title=state.day?formatCrmDate(state.day):state.slice!==undefined?['Exceptions','Today · on track','Other open work'][state.slice]:state.area!=='All'?state.area:views[state.mode][0];
     body.querySelector('.mgr-tabs b').textContent=title;
-    const list=scope.filter(views[state.mode][1]).filter(t=>state.mode!=='alerts'||t.dept===key).filter(t=>!state.person||(t.owner||'Unassigned')===state.person);
+    const list=scope.filter(views[state.mode][1]).filter(t=>state.mode!=='alerts'||t.dept===(overview?'systems':key)).filter(t=>!state.person||(t.owner||'Unassigned')===state.person);
     list.sort((a,b)=>Number(b.risk)-Number(a.risk)||Number(b.status==='Resubmitted')-Number(a.status==='Resubmitted')||a.date.localeCompare(b.date));
     const caption=body.querySelector('.mgr-caption'),table=body.querySelector('.adm-scroll table');
     const total=list.reduce((sum,t)=>sum+Math.max(0,t.amount||0),0);
@@ -102,11 +102,11 @@ export function mountManagers(panel,navigate){
       const view=dashboardViews(data,location.hash.split('/')[1]);
       const changed=key!==view.key||root.dataset.scope!==data.scope;
       root.dataset.scope=data.scope;
-      key=view.key;overview=key==='systems';rows=view.rows;week=view.week;today=sydneyToday();
+      key=view.key;overview=key==='systems'||key==='company';performance=view.performance;rows=view.rows;week=view.week;today=sydneyToday();
       if(changed)navigate(view.choices,key);
       root.dataset.dept=key;
-      root.querySelector('h2').textContent=({systems:'Company overview',admin:'Applications and approvals',projects:'Scheduling and installation',finance:'Payments and inventory'})[key];
-      document.querySelector('#page-title').textContent=overview?'Systems & Company Dashboard':departments[key]+' Dashboard';
+      root.querySelector('h2').textContent=({systems:'Systems overview',company:'Company overview',admin:'Applications and approvals',projects:'Scheduling and installation',finance:'Payments and inventory'})[key];
+      document.querySelector('#page-title').textContent=key==='company'?'Company Dashboard':departments[key]+' Dashboard';
       document.querySelector('#page-description').textContent=overview?'Admin, Projects and Accounts report to the Systems Manager.':'Reports to the Systems Manager';
       if(changed||!state||!body.firstChild){
         const expanded=body.querySelector('details')?.open;

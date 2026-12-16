@@ -181,10 +181,10 @@ export async function handleClients(request,response,url,identity){
     if(request.headers.origin&&request.headers.origin!==`http://${request.headers.host}`){json(response,403,{error:'Cross-origin requests are not allowed.'});return true;}
     if(url.pathname==='/api/manager-dashboard'){
       if(request.method!=='GET'){json(response,405,{error:'Read only.'});return true;}
-      const scope=dashboardScope(identity?paymentContext:{...paymentContext,actor:userId||context.actor,accountsCheck:!!paymentContext.accountsCheck});
+      const scope=dashboardScope(identity?paymentContext:{...paymentContext,actor:userId||context.actor,companyPreview:localPreview&&(!userId||userId==='vick')});
       if(!scope){json(response,403,{error:'No dashboard assignment.'});return true;}
       const visible=records.filter(r=>canAccess(r,context));
-      const payments=['finance','systems'].includes(scope)?visible.map(paymentView).filter(Boolean):[];
+      const payments=['finance','systems','company'].includes(scope)?visible.map(paymentView).filter(Boolean):[];
       json(response,200,dashboardData(scope,visible.map(r=>project(r,paymentContext)),payments,rosterExceptions));return true;
     }
     const activityRoute=url.pathname.match(/^\/api\/activity(?:\/([\w-]+))?$/);

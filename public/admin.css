@@ -187,3 +187,11 @@
 .mo-days svg {height:100px;width:100%}
 .manager .mgr-tabs {margin-bottom:12px}
 @media(min-width:1450px){.mo-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
+
+.manager-performance {border:1px solid #c5d6e3;border-radius:10px;overflow:hidden;margin-bottom:14px;text-align:center}
+.manager-performance h3 {margin:0;border-radius:0}
+.manager-performance dl {margin:0;display:grid;grid-template-columns:repeat(auto-fit,minmax(min(165px,100%),1fr));background:#d4e1eb;gap:1px}
+.manager-performance dl div {background:#f1f6fa;padding:12px}
+.manager-performance dt {font-size:13px;font-weight:650}
+.manager-performance dd {margin:4px 0 0;font-size:20px;font-weight:700;color:#12365a}
+.manager-performance small {display:block;padding:6px;color:#53687a}

@@ -43,7 +43,7 @@ console.log('Manager dashboard checks passed for review routing, corrections, tr
 const {dashboardScope,dashboardData,financeDashboard}=await import('./manager-dashboard.mjs');
 const env={WORK_CRM_ADMIN_USER_IDS:'a',WORK_CRM_PROJECTS_USER_IDS:'p',WORK_CRM_ACCOUNTS_REVIEW_USER_IDS:'f',WORK_CRM_COMPANY_USER_IDS:'c'};
 const scopeFor=actor=>dashboardScope({actor,role:'management'},env);
-assert.equal(scopeFor('c'),'systems');
+assert.equal(scopeFor('c'),'company');
 assert.equal(dashboardScope({systemsReview:true,role:'management'},env),'systems');
 assert.equal(scopeFor('other'),null);
 assert.equal(dashboardScope({role:'rep',actor:'c'},env),null);
@@ -55,7 +55,8 @@ for(const [user,expected] of Object.entries({a:'admin',p:'projects',f:'finance'}
   assert(result.rows.every(t=>t.dept===expected&&!t.r.contracts&&!t.r.crossover&&!t.r.events));
   assert.equal(result.week.length,expected==='projects'?7:0);
 }
-assert.deepEqual(dashboardData(scopeFor('c'),clients,[invoice],{}),dashboardData('systems',clients,[invoice],{}));
+const company=dashboardData(scopeFor('c'),clients,[invoice],{});
+assert.deepEqual(company.rows,dashboardData('systems',clients,[invoice],{}).rows);
 assert.equal(financeDashboard([],today).rows.length,0);
 assert.throws(()=>dashboardData(null,clients,[],{}));
 console.log('Dashboard checks passed for departmental isolation, missing and conflicting roles, and shared company oversight.');
@@ -63,6 +64,14 @@ console.log('Dashboard checks passed for departmental isolation, missing and con
 const {dashboardViews}=await import('../public/manager-dashboard.js');
 const shared=dashboardData('systems',clients,[invoice],{});
 assert.deepEqual(dashboardViews(shared,'company-view'),dashboardViews(shared,'systems'));
+assert(!('performance' in shared));
+assert.equal(dashboardViews(company,'systems').performance,null);
+assert.deepEqual(dashboardViews(company,'company-view').performance,company.performance);
+assert.deepEqual(dashboardViews(company,'company').choices.map(v=>v.title),['Systems','Admin','Projects','Accounts','Company']);
+const {managerPerformance}=await import('./manager-dashboard.mjs');
+const review={by:'Reviewer',at:'2026-11-30T14:00:00Z',key:'order'};
+const example={crossover:{checkHistory:[review,review],systemsChecks:{order:review},findings:[{history:[{...review,action:'Verified'}]}],submission:{...review,workflow:'cross-bridge',invalidatedAt:review.at}}};
+assert.deepEqual(managerPerformance([example],'2026-12-15'),{month:'2026-12',checks:1,reviewed:1,corrections:1,releases:0});
 assert.deepEqual(dashboardViews(shared,'systems').choices.map(c=>c.id),['systems','admin','projects','accounts']);
 for(const dept of ['admin','projects','finance']){
   const direct=dashboardViews(dashboardData(dept,clients,[invoice],{}),'systems');

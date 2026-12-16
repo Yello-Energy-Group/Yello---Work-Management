@@ -15,10 +15,22 @@ with Image.open(io.BytesIO(sys.stdin.buffer.read()),formats=["JPEG","PNG"]) as s
     rgb.info.clear()
     rgb.save(sys.stdout.buffer,"JPEG",quality=88)
 `;
+// Give Poppler seekable input without persisting private documents on disk.
+const pdfScript=`
+import os,sys,resource
+fd=os.memfd_create("page",0)
+with os.fdopen(fd,"wb",closefd=False) as out:
+    out.write(sys.stdin.buffer.read())
+os.lseek(fd,0,os.SEEK_SET)
+resource.setrlimit(resource.RLIMIT_FSIZE,(0,0))
+os.execv(sys.argv[1],sys.argv[1:-1]+["/proc/self/fd/"+str(fd)])
+`;
 function run(command,args,bytes,max){
   return new Promise((resolve,reject)=>{
-    const child=spawn('/usr/bin/prlimit',['--as=402653184','--cpu=4','--fsize=0','--core=0',
-      '--','/usr/bin/'+command,...args],{cwd:'/tmp',env:{LANG:'C',HOME:'/nonexistent'},
+    const pdf=command==='pdfinfo'||command==='pdftoppm';
+    const argv=pdf?['-I','-B','-c',pdfScript,'/usr/bin/'+command,...args]:args;
+    const child=spawn('/usr/bin/prlimit',['--as=402653184','--cpu=4',pdf?'--fsize=4800000':'--fsize=0','--core=0',
+      '--','/usr/bin/python3',...argv],{cwd:'/tmp',env:{LANG:'C',HOME:'/nonexistent'},
       stdio:['pipe','pipe','ignore'],timeout:5500,killSignal:'SIGKILL'});
     const chunks=[];
     let length=0;
@@ -75,7 +87,11 @@ export async function documentPage(deps,selection,slot,page,render=renderDocumen
       stage='Private storage';
       const result=await deps.exchange('/storage/v1/object/authenticated/wm-private-sample-20261216/'+file.object,
         {method:'GET',headers:{Authorization:'Bearer '+token}},'document');
-      if(result?.status!==200||!result.ok||!Buffer.isBuffer(result.body))throw unavailable();
+      if(result?.status!==200||!result.ok||!Buffer.isBuffer(result.body)){
+        if([400,404].includes(result?.status))stage='Stored file';
+        if([401,403].includes(result?.status))stage='Storage authorization';
+        throw unavailable();
+      }
       data=result.body;
     }else throw unavailable();
     stage='Integrity check';

@@ -394,6 +394,7 @@ function archiveDocuments(route,view,count){
       }
     }catch(error){
       const message=['File lookup unavailable.','File verification unavailable.','Private storage unavailable.',
+        'Stored file unavailable.','Storage authorization unavailable.',
         'Integrity check unavailable.','Page rendering unavailable.'].includes(error.message)?error.message:
         error.status===403?'Document access denied.':error.status===503?'Document service unavailable.':'Page unavailable. Check access or try again.';
       if(step===current&&valid(view))viewer.replaceChildren(node('p',message),button('Close',close));

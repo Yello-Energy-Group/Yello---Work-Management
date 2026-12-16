@@ -74,7 +74,7 @@ function statement(role,name){
     and exists(select from pg_proc p where p.oid=to_regprocedure('wm_access.wm_access_${name}(${signatures[name].join(',')})')
     and p.proowner='postgres'::regrole and p.prosecdef and p.provolatile='s'
     and p.proconfig=array['search_path=pg_catalog, pg_temp']
-    and encode(sha256(convert_to(p.prosrc,'UTF8')),'hex')='${doc?'3b1f18eacfee32c9f77490bc5c177fac31048136e18ceed9e1cc14e0058bf12b':'2b7465bd462ca674dfa1bd03231fada7fb440b0bea290ff8b3fd80bc55b1a45b'}'
+    and encode(sha256(convert_to(p.prosrc,'UTF8')),'hex')='${doc?'a0b5c469db3389f0ffe1dc282dc18d967b3fb47da0b1595835b44c0e16bff4ea':'2b7465bd462ca674dfa1bd03231fada7fb440b0bea290ff8b3fd80bc55b1a45b'}'
     and p.proacl is not null and not exists(select from aclexplode(p.proacl) a
       where a.grantee<>p.proowner and (a.grantee<>'wm_preview_app'::regrole or a.is_grantable)))`:identity;
   if(name==='finish'){

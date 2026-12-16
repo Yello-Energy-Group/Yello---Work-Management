@@ -133,16 +133,12 @@
 .manager[data-dept=admin] {--dept:#245782}
 .manager[data-dept=projects] {--dept:#83471e}
 .manager[data-dept=finance] {--dept:#176049}
-.manager>header,.mgr-tabs,.mgr-teams {display:flex;align-items:center;gap:8px;overflow:auto}
+.manager>header,.mgr-tabs {display:flex;align-items:center;gap:8px;overflow:auto}
 .manager>header {margin-bottom:14px;flex-wrap:wrap}
 .manager h2 {margin:0 auto 0 0;color:var(--dept)}
-.mgr-report {font-size:12px;text-align:right;margin-bottom:8px}
-.mgr-teams {margin-bottom:14px}
-.mgr-teams button {flex:1 0 175px;display:grid;gap:5px;padding:12px;background:#f3f8fa;border-top:3px solid var(--dept)}
-.mgr-teams span {font-size:12px;font-weight:500}
 .mgr-tabs {margin-top:12px}
 .mgr-tabs button {white-space:nowrap}
-.manager :is(.mgr-teams,.mgr-tabs) [aria-pressed=true],.manager thead tr:first-child th {background:var(--dept);color:white}
+.manager thead tr:first-child th {background:var(--dept);color:white}
 .manager .adm-scroll td:not(:first-child) {text-align:center}
 .manager .adm-scroll td:nth-child(5) {text-align:left;max-width:230px;white-space:normal}
 .manager .adm-scroll td:nth-child(1),.manager .adm-scroll td:nth-child(5) {border-right:1px solid #b57400}
@@ -158,3 +154,36 @@
 .mgr-week [data-slot=Available] {color:#105345;background:#e0f5f0}
 .mgr-week [data-slot=Booked],.mgr-week [data-slot=Planned] {background:#edf4fc;color:#174675}
 .mgr-week [data-slot="Check roster"] {color:#a52a20;background:#fff1ee}
+
+.mo-grid {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,390px),1fr));gap:14px;margin:8px 0 14px}
+.mo-grid>section {display:flex;flex-direction:column;min-width:0;border:1px solid #d6e3e8;border-radius:10px;overflow:hidden;background:white}
+.mo-grid h3 {margin:0;border-radius:0;background:var(--dept)}
+.mo-grid button {background:none;border:none;border-radius:0}
+.mo-grid button:hover,.mo-event:hover {background:#edf7f5}
+.mo-grid section>button {margin-top:auto;color:#086d66;border-top:1px solid #e0e9ed;padding:10px}
+.mo-mix,.mo-bars {padding:14px;flex:1;align-content:center}
+.mo-mix {display:grid;grid-template-columns:40% 1fr;align-items:center;gap:10px}
+.mo-mix .mo-ring {display:grid;place-items:center;padding:0}
+.mo-ring>* {grid-area:1/1}
+.mo-ring svg {width:100%;max-width:155px;transform:rotate(-90deg);fill:none;stroke:#edf3f6;stroke-width:11}
+.mo-ring strong {display:block;font-size:24px}
+.mo-grid .mo-legend,.mo-bars button {display:flex;align-items:center;gap:8px;width:100%;padding:8px 4px}
+.mo-legend b {margin-left:auto}
+.mo-grid i {display:inline-block;width:9px;height:9px;border-radius:50%;background:#16847a}
+.mo-grid .seg0,.mo-grid .late {stroke:#c65543;background:#c65543}
+.mo-grid .seg1 {stroke:#3076b8;background:#3076b8}
+.mo-grid .seg2 {stroke:#16847a;background:#16847a}
+.mo-bars {display:grid}
+.mo-bars span {width:92px;text-align:left}
+.mo-bars svg {flex:1;height:12px;min-width:0;border-radius:3px}
+.mo-bars b {width:24px}
+.mo-bars small {text-align:center;padding:6px}
+.mo-event {display:grid;align-items:center;grid-template-columns:auto minmax(0,1fr) auto auto;gap:10px;padding:10px 14px;text-decoration:none;border-bottom:1px solid #edf2f6;color:#153755;font-size:13px}
+.mo-feed small,.mo-event span>b {display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.mo-event time,.mo-feed small,.mo-bars small {font-size:12px;color:#53687a}
+.mo-feed p {padding:14px}
+.mo-days {display:flex;flex:1;align-items:center;justify-content:center;padding:14px 6px}
+.mo-days button {display:grid;justify-items:center;gap:5px;padding:5px 0;flex:1;font-size:11px}
+.mo-days svg {height:100px;width:100%}
+.manager .mgr-tabs {margin-bottom:12px}
+@media(min-width:1450px){.mo-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}

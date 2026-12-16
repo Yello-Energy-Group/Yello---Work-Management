@@ -39,3 +39,23 @@ assert.equal(week[0].resources[0],'Planned');
 assert.equal(week[0].resources[4],'Planned');
 assert.equal(week[3].resources[0],'Off');
 console.log('Manager dashboard checks passed for review routing, corrections, training, release gates and roster coverage.');
+
+const {dashboardScope,dashboardData,financeDashboard}=await import('./manager-dashboard.mjs');
+const env={WORK_CRM_ADMIN_USER_IDS:'a',WORK_CRM_PROJECTS_USER_IDS:'p',WORK_CRM_ACCOUNTS_REVIEW_USER_IDS:'f',WORK_CRM_COMPANY_USER_IDS:'c'};
+const scopeFor=actor=>dashboardScope({actor,role:'management'},env);
+assert.equal(scopeFor('c'),'systems');
+assert.equal(dashboardScope({systemsReview:true,role:'management'},env),'systems');
+assert.equal(scopeFor('other'),null);
+assert.equal(dashboardScope({role:'rep',actor:'c'},env),null);
+assert.equal(dashboardScope({role:'management',actor:'a'},{...env,WORK_CRM_PROJECTS_USER_IDS:'a'}),null);
+for(const [user,expected] of Object.entries({a:'admin',p:'projects',f:'finance'})){
+  assert.equal(scopeFor(user),expected);
+  const result=dashboardData(expected,clients,[invoice],{});
+  assert(result.rows.length>0);
+  assert(result.rows.every(t=>t.dept===expected&&!t.r.contracts&&!t.r.crossover&&!t.r.events));
+  assert.equal(result.week.length,expected==='projects'?7:0);
+}
+assert.deepEqual(dashboardData(scopeFor('c'),clients,[invoice],{}),dashboardData('systems',clients,[invoice],{}));
+assert.equal(financeDashboard([],today).rows.length,0);
+assert.throws(()=>dashboardData(null,clients,[],{}));
+console.log('Dashboard checks passed for departmental isolation, missing and conflicting roles, and shared company oversight.');

@@ -1,3 +1,4 @@
+import {financeDashboard} from './manager-dashboard.mjs';
 import {journeyShortcuts} from './journey-access.mjs';
 import http from 'node:http';
 import {createGate,readAssignedPayments} from './work-auth.mjs';
@@ -43,6 +44,13 @@ const server = http.createServer(async (request, response) => {
           await handleClients(request,response,apiUrl,{role:'rep',actor:identity.actor,assigned});return;
         }
         if(identity.role==='management' && await handleClients(request,response,apiUrl,{actor:identity.actor,role:'management',rep:'',systemsReview:journeyShortcuts(identity.actor)}))return;
+        if(identity.role==='finance'&&apiUrl.pathname==='/api/manager-dashboard'&&request.method==='GET'){
+          try{
+            const rows=await readAssignedPayments(identity.token,process.env.SUPABASE_PUBLISHABLE_KEY);
+            json(200,financeDashboard(rows));
+          }catch{json(503,{error:'Assigned payments unavailable.'});}
+          return;
+        }
         const pay=apiUrl.pathname.match(/^\/api\/payments(?:\/([\w-]+))?$/);
         if(!pay || identity.role!=='finance'){json(403,{error:'Your account does not have access to this workspace.'});return;}
         if(request.method!=='GET'){json(403,{error:'Finance QA access is read-only.'});return;}

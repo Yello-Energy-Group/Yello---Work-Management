@@ -17,7 +17,7 @@ export function watchReviews(){
       if(!badge){
         badge=document.createElement('a');
         badge.className='review-alert';
-        badge.href='#dashboards/systems';
+        badge.href='#dashboards';
         badge.setAttribute('role','status');
         nav.querySelector('[href="#systems-management"]')?.after(badge);
       }

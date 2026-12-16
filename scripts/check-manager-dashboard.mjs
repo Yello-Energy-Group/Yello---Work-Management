@@ -70,10 +70,17 @@ for(const scope of ['company','systems','admin','projects','finance']){
   assert.equal(view.id,scope==='finance'?'accounts':scope);
   assert.equal(Boolean(view.performance),scope==='company');
   assert.deepEqual(view.rows,data.rows);
-  assert(!('choices' in view));
+  const expected=scope==='company'?['company','systems','admin','projects','finance']:scope==='systems'?['systems','admin','projects','finance']:[scope];
+  assert.deepEqual(view.choices.map(v=>v.role),expected);
+  for(const role of ['company','systems','admin','projects','finance']){
+    const selected=assignedDashboard(data,role==='finance'?'accounts':role);
+    assert.equal(selected.key,expected.includes(role)?role:scope);
+    assert.equal(Boolean(selected.performance),selected.key==='company');
+    if(!['company','systems'].includes(selected.key))assert(selected.rows.every(t=>t.dept===selected.key));
+  }
 }
 const {managerPerformance}=await import('./manager-dashboard.mjs');
 const review={by:'Reviewer',at:'2026-11-30T14:00:00Z',key:'order'};
 const example={crossover:{checkHistory:[review,review],systemsChecks:{order:review},findings:[{history:[{...review,action:'Verified'}]}],submission:{...review,workflow:'cross-bridge',invalidatedAt:review.at}}};
 assert.deepEqual(managerPerformance([example],'2026-12-15'),{month:'2026-12',checks:1,reviewed:1,corrections:1,releases:0});
-console.log('One assigned dashboard per role verified.');
+console.log('Dashboard access matrix verified for all five roles.');

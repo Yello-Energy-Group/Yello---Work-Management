@@ -17,11 +17,15 @@ async function load(path){
   if(!res.ok)throw Error(res.status===403?'Your account has no assigned dashboard.':'Unable to load the dashboard. Please retry.');
   return res.json();
 }
-export function assignedDashboard(data){
-  const key=data.scope;
-  if(key!=='company'&&!Object.hasOwn(departments,key))throw Error('Your account has no assigned dashboard.');
+export function assignedDashboard(data,requested){
+  const {scope}=data;
+  if(scope!=='company'&&!Object.hasOwn(departments,scope))throw Error('Your account has no assigned dashboard.');
+  const roles=scope==='company'?['company',...Object.keys(departments)]:scope==='systems'?Object.keys(departments):[scope];
+  const choices=roles.map(role=>({role,id:role==='finance'?'accounts':role,title:role==='company'?'Company':departments[role]}));
+  const active=choices.find(v=>v.id===requested||v.role===requested)||choices[0];
+  const key=active.role;
   const overview=key==='company'||key==='systems';
-  return {key,id:key==='finance'?'accounts':key,title:key==='company'?'Company':departments[key],
+  return {key,id:active.id,title:active.title,choices,
     performance:key==='company'?data.performance:null,
     rows:overview?data.rows:data.rows.filter(t=>t.dept===key),
     week:overview||key==='projects'?data.week:[]};
@@ -100,7 +104,7 @@ export function mountManagers(panel,navigate){
     try{
       const data=await load('manager-dashboard');
       if(!root.isConnected)return;
-      const view=assignedDashboard(data);
+      const view=assignedDashboard(data,location.hash.split('/')[1]);
       const changed=key!==view.key||root.dataset.scope!==data.scope;
       root.dataset.scope=data.scope;
       key=view.key;overview=key==='systems'||key==='company';performance=view.performance;rows=view.rows;week=view.week;today=sydneyToday();

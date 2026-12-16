@@ -46,7 +46,18 @@ async function reconciledHistory(rpc,args){
      typeof electrician!=='string'||!electrician.trim()||electrician.length>120||
      typeof invoice!=='string'||!invoice.trim()||invoice.length>80||!Number.isSafeInteger(paidCents)||
      typeof sent!=='string'||!date(sent.slice(0,10))||!/^\d{4}-\d{2}-\d{2} ([01]\d|2[0-3]):[0-5]\d$/.test(sent))throw unavailable();
-  return {until:row.until,output:{booking,electrician,battery,panel,installation,invoice,sent,paidCents,done}};
+  const output={booking,electrician,battery,panel,installation,invoice,sent,paidCents,done};
+  if(Object.hasOwn(row,'evidence')){
+    const e=row.evidence;
+    const times=['bookingEmailAt','bookingNoteAt','completionEmailAt','invoiceNoteAt','revisionNoteAt','followupNoteAt','attachmentNoteAt'];
+    const clock=t=>typeof t==='string'&&/^([01]\d|2[0-3]):[0-5]\d$/.test(t);
+    const instant=t=>typeof t==='string'&&/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$/.test(t)&&
+      new Date(t).toJSON()===t.slice(0,-1)+'.000Z';
+    if(!e||e.visitDay!==booking||!clock(e.arrivalFrom)||!clock(e.arrivalTo)||e.arrivalFrom>=e.arrivalTo||
+       times.some(k=>!instant(e[k]))||e.revisionNoteAt<=e.invoiceNoteAt)throw unavailable();
+    output.evidence=Object.fromEntries([...times,'visitDay','arrivalFrom','arrivalTo'].map(k=>[k,e[k]]));
+  }
+  return {until:row.until,output};
 }
 
 export function createNativeActiveReader({rpc,unseal,verify,exchange,archiveReader}){

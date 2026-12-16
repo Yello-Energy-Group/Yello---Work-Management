@@ -72,11 +72,16 @@ function statement(role,name){
   const call='wm_access.wm_access_'+name+'('+args.join(',')+')';
   const identity="session_user = '"+role+"' and current_user = '"+role+"'";
   const doc=name==='document'||name==='proposal'||name==='reconciled';
+  const fingerprints=name==='reconciled'?[
+    '1ed46d88efd10878dd51cd8dfdfd47469e7a92ca46cf6bd230cbe4a05d809119',
+    '5eba240e092042da06f625b1570af7024a3fb764d1726f1bbaf6535a35ffba22'
+  ]:[name==='proposal'?'68c3b5d4106f29d71f76e0d347d480e8bb4056e3d03936610aca758815cfdc97':
+    doc?'3b1f18eacfee32c9f77490bc5c177fac31048136e18ceed9e1cc14e0058bf12b':'2b7465bd462ca674dfa1bd03231fada7fb440b0bea290ff8b3fd80bc55b1a45b'];
   const gate=name==='archive'||doc?identity+` and current_setting('transaction_read_only')='on'
     and exists(select from pg_proc p where p.oid=to_regprocedure('wm_access.wm_access_${name}(${signatures[name].join(',')})')
     and p.proowner='postgres'::regrole and p.prosecdef and p.provolatile='s'
     and p.proconfig=array['search_path=pg_catalog, pg_temp']
-    and encode(sha256(convert_to(p.prosrc,'UTF8')),'hex')='${name==='reconciled'?'5eba240e092042da06f625b1570af7024a3fb764d1726f1bbaf6535a35ffba22':name==='proposal'?'68c3b5d4106f29d71f76e0d347d480e8bb4056e3d03936610aca758815cfdc97':doc?'3b1f18eacfee32c9f77490bc5c177fac31048136e18ceed9e1cc14e0058bf12b':'2b7465bd462ca674dfa1bd03231fada7fb440b0bea290ff8b3fd80bc55b1a45b'}'
+    and encode(sha256(convert_to(p.prosrc,'UTF8')),'hex') in (${fingerprints.map(pin=>"'"+pin+"'").join(',')})
     and p.proacl is not null and not exists(select from aclexplode(p.proacl) a
       where a.grantee<>p.proowner and (a.grantee<>'wm_preview_app'::regrole or a.is_grantable)))`:identity;
   if(name==='finish'){

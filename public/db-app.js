@@ -189,6 +189,23 @@ async function appendHistory(block,record,view){
       node('p','Monday records only. Delivery, receipt and settlement remain unverified.'),
       details([['Invoice number',h.invoice],['Recorded sent',day(h.sent.slice(0,10))+' '+h.sent.slice(11)+' (timezone unknown)'],
         ['Recorded paid',money(h.paidCents)],['Payment Done date',day(h.done)]]));
+    if(h.evidence){
+      const e=h.evidence;
+      const timestamp=new Intl.DateTimeFormat('en-AU',{timeZone:'Australia/Sydney',day:'numeric',month:'short',
+        year:'numeric',hour:'numeric',minute:'2-digit',second:'2-digit'});
+      const at=value=>timestamp.format(new Date(value));
+      block.append(node('h3','Jobpack and payment updates'),
+        node('p','Update times are Sydney time. The arrival window is as written in the booking email.'),
+        details([['Booking email logged',at(e.bookingEmailAt)],
+          ['Planned arrival',day(e.visitDay)+' · '+e.arrivalFrom+'–'+e.arrivalTo],
+          ['Staff recorded booking confirmation with client',at(e.bookingNoteAt)],
+          ['Installation completion email logged',at(e.completionEmailAt)],
+          ['Invoice reported sent',at(e.invoiceNoteAt)],
+          ['Revised invoice reported sent',at(e.revisionNoteAt)],
+          ['Payment follow-up noted',at(e.followupNoteAt)],
+          ['Payment update with unverified attachment',at(e.attachmentNoteAt)]]),
+        node('p','The revised invoice needs reconciliation. No delivery or settlement has been verified.'));
+    }
     status.remove();
   }catch(error){
     if(!valid(view))return;

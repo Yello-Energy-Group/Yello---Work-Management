@@ -1,6 +1,6 @@
 import {spawn} from 'node:child_process';
 import {createHash} from 'node:crypto';
-import {unavailable} from './hosted-access-provider.mjs';
+import {AccessError,unavailable} from './hosted-access-provider.mjs';
 
 // Isolated renderer. No user paths, temporary files, credentials or inherited app environment.
 const imageScript=`
@@ -58,10 +58,12 @@ let active=0;
 export async function documentPage(deps,selection,slot,page,render=renderDocument){
   if(active>=2||!Number.isSafeInteger(slot)||slot<1||slot>91)throw unavailable();
   active++;
+  let stage='File lookup';
   try{
     const {nativeSessionId,actorId,providerSessionId,boardId,itemId,token}=selection;
     const args=[nativeSessionId,actorId,providerSessionId,boardId,itemId,String(slot)];
     const file=await deps.rpc('document',args);
+    stage='File verification';
     if(file?.nativeSessionId!==nativeSessionId||file.actorId!==actorId||
        file.providerSessionId!==providerSessionId||file.boardId!==boardId||file.itemId!==itemId||
        file.slot!==slot||!Number.isSafeInteger(file.bytes)||file.bytes<1||file.bytes>4800000||
@@ -70,14 +72,17 @@ export async function documentPage(deps,selection,slot,page,render=renderDocumen
     if(file.object===null&&typeof file.content==='string'){
       data=Buffer.from(file.content,'base64');
     }else if(file.content===null&&typeof file.object==='string'&&/^\d{4}\.(pdf|png|jpg)$/.test(file.object)){
+      stage='Private storage';
       const result=await deps.exchange('/storage/v1/object/authenticated/wm-private-sample-20261216/'+file.object,
         {method:'GET',headers:{Authorization:'Bearer '+token}},'document');
       if(result?.status!==200||!result.ok||!Buffer.isBuffer(result.body))throw unavailable();
       data=result.body;
     }else throw unavailable();
+    stage='Integrity check';
     if(data.length!==file.bytes||createHash('sha256').update(data).digest('hex')!==file.digest)throw unavailable();
+    stage='Page rendering';
     const output=await render(data,page);
     return {slot,...output};
-  }catch{throw unavailable();}
+  }catch{throw new AccessError(503,stage+' unavailable.');}
   finally{active--;}
 }

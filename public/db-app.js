@@ -392,8 +392,11 @@ function archiveDocuments(route,view,count){
         a.download='archive-file-'+slot+'-page-'+page+'.jpg';
         a.click();
       }
-    }catch{
-      if(step===current&&valid(view))viewer.replaceChildren(node('p','Page unavailable. Check access or try again.'),button('Close',close));
+    }catch(error){
+      const message=['File lookup unavailable.','File verification unavailable.','Private storage unavailable.',
+        'Integrity check unavailable.','Page rendering unavailable.'].includes(error.message)?error.message:
+        error.status===403?'Document access denied.':error.status===503?'Document service unavailable.':'Page unavailable. Check access or try again.';
+      if(step===current&&valid(view))viewer.replaceChildren(node('p',message),button('Close',close));
     }
   }
   for(let slot=1;slot<=count;slot++)controls.append(button('View file '+slot,()=>open(slot,1)));

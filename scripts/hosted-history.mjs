@@ -15,7 +15,7 @@ function requireOk(value){if(!value)throw unavailable();}
 export function hostedHistory(deps){
   return async(id,route,discover=false)=>{
     if(route?.area!=='archive'&&(route||!discover))return createNativeActiveReader(deps)(id,route,discover);
-    let attachments,rendered,expiry=Infinity;
+    let attachments,rendered,pageFailure,expiry=Infinity;
     const invoke=async(selection,mode)=>{
       const {nativeSessionId,actorId,providerSessionId,boardId,itemId=null}=selection;
       const scope={actorId,providerSessionId,nativeSessionId,boardId};
@@ -53,7 +53,8 @@ export function hostedHistory(deps){
         attachments={total:pair.total,sampled:pair.sampled};
         if(route.document){
           requireOk(route.document.slot<=pair.sampled);
-          rendered=await documentPage(deps,selection,route.document.slot,route.document.page);
+          try{rendered=await documentPage(deps,selection,route.document.slot,route.document.page);}
+          catch(error){pageFailure=error;}
         }
       }else requireOk(body.attachments===null);
       return {...scope,status:'ok',records};
@@ -64,6 +65,7 @@ export function hostedHistory(deps){
     requireOk(until>Date.now());
     if(!route)return {...result,until};
     if(route.document){
+      if(pageFailure)throw pageFailure;
       requireOk(rendered&&result.output.record?.itemId===route.id);
       return {until,finance:result.finance,output:rendered};
     }

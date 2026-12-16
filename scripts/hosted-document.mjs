@@ -71,7 +71,19 @@ export async function inspectProposal(bytes,execute=run){
   try{
     const text=(await execute('pdftotext',['-f','1','-l','100','-'],bytes,800000)).toString();
     if(text.trim()){
-      hint=['DocuSign','PandaDoc','Dropbox Sign','HelloSign','Adobe Acrobat Sign','OpenSolar','Pylon','SolarPlus','SignNow','DocuSeal'].filter(name=>text.toLowerCase().includes(name.toLowerCase())).join(', ')||'none';
+      hint=['DocuSign','PandaDoc','Dropbox Sign','HelloSign','Adobe Acrobat Sign','OpenSolar','Pylon','SolarPlus','SignNow','DocuSeal'].filter(name=>new RegExp('\\b'+name+'\\b','i').test(text)).join(', ')||'none';
+      // Only fixed classifications. Do not emit any reference, contact or signature text.
+      const clean=text.replace(/\s+/g,' ');
+      const certificate=/signature certificate|certificate of (?:completion|signature)|signature audit trail/i.test(clean);
+      const markers=[
+        /(?:getpylon\.com|pylon\.solar|powered by pylon\b)/i.test(clean)&&'Pylon branding',
+        certificate&&'certificate',
+        /reference (?:number|no\.?)\s*:?\s*(?:[A-Z0-9]{4}[ -]){4}[A-Z0-9]{4}\b/i.test(clean)&&'reference',
+        /(?:\bsigned\b|\baccepted\b|signature date)\s*(?:by\s+.{0,80}?\s+)?(?:on\s+)?[: -]*\d{1,4}[ ./-](?:\d\d?|[a-z]{3,9})[ ./-]\d{2,4}\b/i.test(clean)&&'dated wording',
+        /(?:IP address|recipient verification|signature request|signed via)/i.test(clean)&&'audit wording',
+        /(?:\bsale id|\bclient id|\blead id)\s*:?\s*[a-z0-9-]{3,}\b/i.test(clean)&&'CRM label',
+      ].filter(Boolean);
+      if(markers.length)hint+=' ('+markers.join(', ')+')';
       const index=text.split('\f').findIndex(page=>/\b(?:signed by|accepted by|date signed|signed electronically|electronically signed|date of acceptance)\b/i.test(page));
       acceptance=index<0?'not-detected':'page '+(index+1);
     }

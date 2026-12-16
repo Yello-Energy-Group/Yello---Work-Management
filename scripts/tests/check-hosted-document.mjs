@@ -16,6 +16,9 @@ assert.deepEqual(await inspectProposal(Buffer.from('%PDF-/ByteRange'),tool),
 assert.equal((await inspectProposal(data,tool)).signature,'review');
 assert.equal((await inspectProposal(data,async()=>Buffer.from('File does not contain any signatures'))).signature,'not-detected');
 assert.equal((await inspectProposal(data,async()=>{throw Error();})).signature,'no-byte-range');
+const report=await inspectProposal(data,async cmd=>Buffer.from(cmd==='pdfsig'?'File does not contain any signatures':
+  'Pylontech\fSignature Certificate Reference number: AAAA BBBB CCCC DDDD EEEE Signed on 01 Jan 2020 IP address: confidential'));
+assert.equal(report.hint,'none (certificate, reference, dated wording, audit wording)');
 const file={...selection,slot:1,digest:createHash('sha256').update(data).digest('hex'),
   bytes:data.length,content:data.toString('base64'),object:null};
 const jpeg=Buffer.from('ffd8ffe0ffd9','hex');

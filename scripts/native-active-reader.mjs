@@ -1,3 +1,4 @@
+import {proposalPage} from './hosted-document.mjs';
 import {AccessError,unavailable} from './hosted-access-provider.mjs';
 import {allowsNativeRole,projectNativeRead,validateNativeRows} from './native-read-routes.mjs';
 import {RequestError} from './request-error.mjs';
@@ -158,6 +159,14 @@ export function createNativeActiveReader({rpc,unseal,verify,exchange,archiveRead
         return {output,until,finance};
       }
       const output=await projectNativeRead(route,binding.role,result,finance);
+      if(route.proposalPage){
+        if(binding.role!=='management'||route.area!=='clients'||output.record?.id!==route.id||
+          output.record.sourceVersion!==1||output.record.orderVersion!==1)throw denied();
+        const result=await proposalPage({rpc,exchange},[id,binding.userId,binding.providerId,route.id],token,route.proposalPage);
+        await activeBinding(binding);
+        observeTime(result.until);
+        return {output:result.output,until,finance:invoiceRoleAllowed&&finance};
+      }
       return {output,until,finance:invoiceRoleAllowed&&finance};
     }catch(error){
       if(error instanceof AccessError)throw error;

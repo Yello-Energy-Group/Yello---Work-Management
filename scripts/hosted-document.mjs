@@ -107,3 +107,24 @@ export async function documentPage(deps,selection,slot,page,render=renderDocumen
   }catch{throw new AccessError(503,stage+' unavailable.');}
   finally{active--;}
 }
+
+export async function proposalPage({rpc,exchange},args,token,page,render=renderDocument){
+  if(active>=2||!Number.isSafeInteger(page)||page<1||page>500)throw unavailable();
+  active++;
+  try{
+    const file=await rpc('proposal',args);
+    if(!Number.isSafeInteger(file.until)||file.until<=Date.now()||file.until>Date.now()+86400000||
+       !Number.isSafeInteger(file.bytes)||file.bytes<5||file.bytes>4800000||
+       !/^[0-9]{4}\.pdf$/.test(file.object)||![file.digest,file.proof].every(v=>typeof v==='string'&&/^[0-9a-f]{64}$/.test(v)))throw unavailable();
+    const response=await exchange('/storage/v1/object/authenticated/wm-private-sample-20261216/'+file.object,
+      {method:'GET',headers:{Authorization:'Bearer '+token,'x-wm-proposal':file.proof}},'document');
+    const data=response?.body;
+    if(!response?.ok||response.status!==200||!Buffer.isBuffer(data)||data.length!==file.bytes||
+       data.subarray(0,5).toString()!=='%PDF-'||createHash('sha256').update(data).digest('hex')!==file.digest)
+      throw new AccessError(503,'Private storage unavailable.');
+    const {pages,image}=await render(data,page);
+    const current=await rpc('proposal',args);
+    if(Object.keys(file).some(k=>file[k]!==current[k])||file.until<=Date.now())throw unavailable();
+    return {until:file.until,output:{slot:1,page,pages,image}};
+  }finally{active--;}
+}

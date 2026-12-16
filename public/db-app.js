@@ -362,7 +362,7 @@ function archiveRegister(route,records,fields,view){
   if(anonymous)block.append(node('p','Client names are unavailable in this view. Use the source item ID to identify a record.'));
   block.append(form,count,...(completed?[]:[totals]),rows);apply(records);return block;
 }
-function archiveDocuments(route,view,count){
+function archiveDocuments(route,view,count,proposal=false){
   const group=node('section'),controls=node('div'),viewer=node('div');
   let current=0;
   viewer.setAttribute('aria-live','polite');
@@ -372,7 +372,7 @@ function archiveDocuments(route,view,count){
     const step=++current;
     viewer.replaceChildren(node('p','Checking access and preparing page…'),button('Close',close));
     try{
-      const result=await request(view,'/api/archive-page/'+route.archive+'/'+route.id+'/'+slot+'/'+page,
+      const result=await request(view,proposal?'/api/proposal-page/'+route.id+'/1/1/'+page:'/api/archive-page/'+route.archive+'/'+route.id+'/'+slot+'/'+page,
         {headers:{'X-WM-Page':'1'}});
       if(step!==current||!valid(view))return;
       if(result.slot!==slot||result.page!==page||!Number.isSafeInteger(result.pages)||result.pages<page||
@@ -385,9 +385,10 @@ function archiveDocuments(route,view,count){
       tools.append(node('p','File '+slot+' of '+count+' · Page '+page+' of '+result.pages));
       if(page>1)tools.append(button('Previous page',()=>open(slot,page-1)));
       if(page<result.pages)tools.append(button('Next page',()=>open(slot,page+1)));
-      tools.append(button('Download page (JPEG)',()=>open(slot,page,true)),button('Close',close));
+      if(!proposal)tools.append(button('Download page (JPEG)',()=>open(slot,page,true)));
+      tools.append(button('Close',close));
       viewer.replaceChildren(tools,image);
-      if(download){
+      if(download&&!proposal){
         const bytes=Uint8Array.from(atob(result.image),c=>c.charCodeAt(0));
         const url=URL.createObjectURL(new Blob([bytes],{type:'image/jpeg'}));
         const a=link('Download page',url);
@@ -405,6 +406,7 @@ function archiveDocuments(route,view,count){
       if(step===current&&valid(view))viewer.replaceChildren(node('p',message),button('Close',close));
     }
   }
+  if(proposal){group.className='archive-documents';group.append(viewer);open(1,1);return group;}
   for(let slot=1;slot<=count;slot++)controls.append(button('View file '+slot,()=>open(slot,1)));
   group.append(node('p','Private copies. Download one rendered page at a time.'),controls,viewer);
   group.className='archive-documents';
@@ -588,7 +590,7 @@ function salesScreen(route,records,view) {
   }
   draw();return section;
 }
-function order(route,r,protectedReadOnly) {
+function order(route,r,protectedReadOnly,view) {
   const block=node('section'),s=r.signed,page=route.page||'client',tabs=node('nav',null,'mg-status-filters');
   for(const [slug,label] of Object.entries(orderPages))tabs.append(link(label,routeHash(route.section,r,slug)));
   block.append(link('Back to register',routeHash(route.section==='job-source'?'job-management':route.section)),node('h2',s.clientName),tabs);
@@ -604,6 +606,10 @@ function order(route,r,protectedReadOnly) {
     block.append(s.products==null?node('p','Signed products unavailable.'):
       table([['Product',p=>p.name],['Quantity',p=>p.quantity],['Capacity',p=>p.capacity]],s.products));
     block.append(details([['Extras',s.extras==null?'Unavailable':s.extras.join(', ')||'None recorded']]));
+  }
+  else if(page==='documents'&&protectedReadOnly&&route.section==='sales-management'&&route.area==='clients'&&
+    r.id===route.id&&r.sourceVersion===1&&r.orderVersion===1&&s.kind==='Management Approval Submission'){
+    block.append(node('h3','Signed proposal'),archiveDocuments(route,view,1,true));
   }
   else if(fields[page])block.append(details(fields[page]));else block.append(node('p','Documents or selected order page unavailable.'));
   if(route.area==='clients')block.append(link('View client history',routeHash('activity-logs',r)));
@@ -731,7 +737,7 @@ async function mount(draft){
       else if(route.area==='payments')content=payments(route,data,view,protectedReadOnly);
       else if(route.area==='activity')content=await activity(route,data,view,session.actor,draft,protectedReadOnly);
       else if(!route.id && route.area==='clients')content=salesScreen(route,data.records,view);
-      else if(route.id)content=route.section==='job-source'?order(route,data.job,protectedReadOnly):route.area==='job-workspace'?job(data.job,session.role,view,protectedReadOnly):order(route,data.record,protectedReadOnly);
+      else if(route.id)content=route.section==='job-source'?order(route,data.job,protectedReadOnly):route.area==='job-workspace'?job(data.job,session.role,view,protectedReadOnly):order(route,data.record,protectedReadOnly,view);
       else content=register(route,data.records||data.jobs,view);
     }
     if(!valid(view))return;

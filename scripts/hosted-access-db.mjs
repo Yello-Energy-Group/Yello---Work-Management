@@ -9,6 +9,7 @@ const textOid=25,cleanupMs=25;
 const signatures={
   readiness:[],
   archive:['text','uuid','uuid','text','text','text'],
+  proposal:['text','uuid','uuid','uuid'],
   document:['text','uuid','uuid','text','text','int4'],
   open:['text','uuid','uuid','timestamptz','timestamptz','timestamptz','text'],
   read:['text','text','text'],
@@ -17,7 +18,7 @@ const signatures={
   finish:['text','bool']
 };
 const operations={
-  wm_preview_app:['readiness','open','read','retire','finish','archive','document'],
+  wm_preview_app:['readiness','open','read','retire','finish','archive','document','proposal'],
   wm_preview_worker:['pending','finish']
 };
 
@@ -69,12 +70,12 @@ function statement(role,name){
   const args=signatures[name].map((type,index)=>'($'+(index+1)+'::pg_catalog.text)::pg_catalog.'+type);
   const call='wm_access.wm_access_'+name+'('+args.join(',')+')';
   const identity="session_user = '"+role+"' and current_user = '"+role+"'";
-  const doc=name==='document';
+  const doc=name==='document'||name==='proposal';
   const gate=name==='archive'||doc?identity+` and current_setting('transaction_read_only')='on'
     and exists(select from pg_proc p where p.oid=to_regprocedure('wm_access.wm_access_${name}(${signatures[name].join(',')})')
     and p.proowner='postgres'::regrole and p.prosecdef and p.provolatile='s'
     and p.proconfig=array['search_path=pg_catalog, pg_temp']
-    and encode(sha256(convert_to(p.prosrc,'UTF8')),'hex')='${doc?'3b1f18eacfee32c9f77490bc5c177fac31048136e18ceed9e1cc14e0058bf12b':'2b7465bd462ca674dfa1bd03231fada7fb440b0bea290ff8b3fd80bc55b1a45b'}'
+    and encode(sha256(convert_to(p.prosrc,'UTF8')),'hex')='${name==='proposal'?'68c3b5d4106f29d71f76e0d347d480e8bb4056e3d03936610aca758815cfdc97':doc?'3b1f18eacfee32c9f77490bc5c177fac31048136e18ceed9e1cc14e0058bf12b':'2b7465bd462ca674dfa1bd03231fada7fb440b0bea290ff8b3fd80bc55b1a45b'}'
     and p.proacl is not null and not exists(select from aclexplode(p.proacl) a
       where a.grantee<>p.proowner and (a.grantee<>'wm_preview_app'::regrole or a.is_grantable)))`:identity;
   if(name==='finish'){
@@ -104,6 +105,11 @@ function parseResult(name,values,rows){
   if(row?.overflow!==false||typeof row.payload!=='string'||Object.keys(row).length!==2
     ||Buffer.byteLength(row.payload,'utf8')>replyLimit(name))throw unavailable();
   const value=JSON.parse(row.payload);
+  if(name==='proposal'){
+    if(!value||value.nativeSessionId!==values[0]||value.actorId!==values[1]||
+      value.providerSessionId!==values[2]||value.root!==values[3])throw unavailable();
+    return value;
+  }
   if(name==='archive'||name==='document'){
     if(!value||value.nativeSessionId!==values[0]||value.actorId!==values[1]||
       value.providerSessionId!==values[2]||value.boardId!==values[3])throw unavailable();
@@ -205,7 +211,7 @@ export function createDatabaseRpc(config,{createClient,timeoutMs=8000,offline=fa
       requireTime();
       const result=await client.begin(async tx=>{
         requireTime();
-        if(name==='document'||name==='archive'||name==='readiness'||(name==='read'&&['native-active-read','finance-binding'].includes(values[1])))
+        if(name==='proposal'||name==='document'||name==='archive'||name==='readiness'||(name==='read'&&['native-active-read','finance-binding'].includes(values[1])))
           await tx.unsafe('set transaction read only');
         const remaining=Math.ceil(requireTime());
         await tx.unsafe(setupTransaction,[tx.typed(String(remaining),textOid)]);

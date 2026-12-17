@@ -5,7 +5,7 @@ import {signedAdminInput} from './bridge-intake.mjs';
 const hash=x=>createHash('sha256').update(JSON.stringify(x)).digest('hex');
 const uuid=x=>typeof x==='string'&&/^[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(x);
 function requireValid(ok){if(!ok)throw Error('Admin action unavailable or stale');}
-function fingerprint(input,o,{currentSignedFile,adminOrderChecks}){
+export function fingerprint(input,o,{currentSignedFile,adminOrderChecks}){
  const r=input.record;
  requireValid(input.eventId===o.event_id&&input.sourceId===o.source_id&&input.sourceVersion===o.source_version&&
    input.clientId===o.client_id&&same(input.snapshot,o.snapshot)&&r.fields['Sale ID']===o.sale_id&&
@@ -26,7 +26,7 @@ function fingerprint(input,o,{currentSignedFile,adminOrderChecks}){
  }
  return hash([o.event_id,o.source_id,o.source_version,o.order_version,o.receipt_id,docs,adminOrderChecks(r)]);
 }
-const command=(operation,revision,item,documentId,page)=>({
+export const command=(operation,revision,item,documentId,page)=>({
  board:'order',section:'Order review',revision,
  operation:['check','remove'].includes(operation)?'confirmOrderCheck':operation,
  confirmed:operation==='approve'?'yes':operation==='check',item,documentId,page

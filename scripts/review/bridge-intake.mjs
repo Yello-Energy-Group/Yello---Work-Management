@@ -20,7 +20,11 @@ export async function signedAdminInput(tx,{root,eventId,sourceId,sourceVersion,o
         where o.root_id=i.root_id and o.event_id<>i.event_id)`,
     [root,eventId,sourceId,sourceVersion,orderVersion]);
   requireSource(rows.length===1);
-  const [row]=rows,s=row.snapshot;
+  return projectSignedRow(rows[0]);
+}
+
+export function projectSignedRow(row){
+  const {event_id:eventId,source_id:sourceId,source_version:sourceVersion,order_version:orderVersion,snapshot:s}=row;
   requireSource(Array.isArray(s.products)&&Array.isArray(s.extras)&&Array.isArray(s.outstanding));
   const signed={version:orderVersion,systemType:text(s.systemType),products:s.products.map(p=>{
     requireSource(typeof p.group==='string'&&p.group.trim()&&typeof p.name==='string'&&p.name.trim()&&

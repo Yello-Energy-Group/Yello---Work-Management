@@ -137,9 +137,16 @@ begin
    join wm_endpoint.admin_order_event decision on decision.event_id=w.event_id and decision.operation='approve'
     and decision.action_id::text=approval.proof->>'actionId' and decision.actor=approval.actor
     and decision.happened_at=approval.happened_at
+   join wm_endpoint.bridge_source pricing on pricing.event_id=w.event_id and pricing.id=e.accounts_confirmation
+   join wm_endpoint.accounts_event payment_check on payment_check.event_id=w.event_id
+    and payment_check.approval=decision.action_id and payment_check.operation='confirm'
+    and payment_check.actor=pricing.actor and payment_check.at_time=pricing.happened_at
+    and payment_check.pricing_digest=pricing.proof->>'stamp' and payment_check.revision<=r.revision
    join wm_endpoint.bridge_source voice on voice.event_id=w.event_id and voice.id=e.final_call
    where w.root_id=z and w.source_version=sv and w.order_version=ov and r.stamp=e.stamp
    and approval.proof->'supporting'=doc.supporting
+   and not exists(select from wm_endpoint.accounts_event later where later.event_id=w.event_id
+      and later.revision>payment_check.revision)
    and not exists(select from wm_endpoint.admin_order_event later where later.event_id=w.event_id
       and later.revision>decision.revision)
    and approval.proof->>'signedDigest'=doc.contract_sha256

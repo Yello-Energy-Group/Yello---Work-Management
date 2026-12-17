@@ -9,3 +9,12 @@ This is review code for the protected test project. The hosted image excludes th
 5. Only after those bindings are verified, connect the protected same-origin confirmation action to the server session and the scoped database function. Require an explicit YES. Retry the original challenge after a lost acknowledgement. Confirm exactly one release in Projects. No historical pilot or simulated event qualifies.
 
 Offline verification used an in-memory PostgreSQL-compatible database, fictional uploads and simulated authentication. It covered saved checks and approval replay, file changes, revocation, mismatched sessions, expired confirmation and retry. A real eligible order and staff sign-off remain required.
+
+## Protected service dependencies
+
+The first two storage migrations are present in the test project. No eligible orders existed at the latest count. Do not extend the QA designation to manufacture access.
+
+- After the Admin event tables, review `admin-order-rpc.sql` and `admin-document.sql` separately. Both deny application execution by default. Bind the private store to the validated native session and a trusted count of unresolved corrections under the same order lock. Use one read-committed transaction for replay, append and recheck. Do not expose its internal projection.
+- For viewing, supply the selected digest from the server, render through the isolated hosted document renderer and recheck in a fresh read-only transaction. Use the document-specific reply size limit for base64 files. Deliver only a rendered page with private, no-store headers.
+- The release function now depends on `bridge-accounts.sql`. Install both only as a reviewed set before any execution privileges. Accounts confirmation covers the exact signed price and extras. It does not establish payment or settlement. The owning service must verify the independent Accounts designation, persist the revision and run the writer in the same transaction. Withdrawal cancels pending confirmation and preserves history.
+- The hosted process still needs narrow database operations and verified correction, operational evidence and staff bindings. Do not solve this by giving the web process direct table permissions. Disable the action routes and revoke their execution rights to roll back. Retain event history and receipts.

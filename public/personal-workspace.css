@@ -15,6 +15,11 @@
 .personal .pw-month {padding:9px 10px 4px}
 .personal .pw-month b {flex:1;text-align:center}
 .personal .pw-month button {padding:4px 9px}
+.personal .pw-calendar-links {display:flex;align-items:center;flex-wrap:wrap;gap:6px 10px;padding:9px 10px 4px}
+.personal .pw-calendar-links a {font-size:12px;font-weight:650}
+.personal .pw-calendar-links button {font-size:12px;padding:4px 7px}
+.personal .pw-calendar-links small {flex-basis:100%}
+.personal .pw-calendar-links small:empty {display:none}
 .personal .pw-days {display:grid;grid-template-columns:repeat(7,1fr);gap:2px;padding:4px 10px 10px;text-align:center;border-bottom:1px solid #dae5eb}
 .personal .pw-days button {padding:4px 0 7px;border:1px solid transparent;position:relative}
 .personal .pw-days .marked::after {content:'';position:absolute;bottom:2px;left:calc(50% - 2px);width:4px;height:4px;border-radius:50%;background:currentColor}
@@ -201,3 +206,6 @@
 .manager .personal .desk .todo:hover {box-shadow:0 0 0 1px var(--dept-secondary)}
 .manager .personal :is(.pw-days button[aria-pressed=true],button[type=submit],.notice-actions button:last-child,.desk button[data-do=new]:not(.capture)) {background:var(--dept-banner);color:var(--dept-banner-ink)}
 .manager .personal :is(.pw-people,.todo) input[type=checkbox] {accent-color:var(--dept)}
+.personal .pw-task-files>div {display:flex;justify-content:space-between;align-items:center;gap:8px;overflow-wrap:anywhere}
+.personal .pw-task-files>div label {display:flex;align-items:center}
+.personal .pw-task-files input[type=file] {min-width:0;max-width:100%}

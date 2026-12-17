@@ -1,5 +1,7 @@
 import {esc} from './admin-board.js';
 import {sydneyToday,dayPlus} from './project-plan.js';
+import {maxTaskAttachments,maxTaskLabels,workspaceAttachmentLimit,workspaceAttachmentName} from './task-workspace-policy.js';
+import {googleCalendar} from './google-calendar.js';
 
 const dateLabel=(date,options={day:'numeric',month:'short'})=>new Date(date+'T12:00:00Z').toLocaleDateString('en-AU',{...options,timeZone:'UTC'});
 const options=(list,key)=>list.map(([v,label])=>'<option value="'+esc(v)+'" '+(v===key?'selected':'')+'>'+esc(label)+'</option>').join('');
@@ -10,6 +12,8 @@ const boardLinks={admin:[['order-management','Orders'],['grid-management','Grid'
   finance:[['payment-management/client-ready','Client Ready'],['inventory-management','Inventory']]};
 
 const categoryOf=item=>item?.category||'General';
+const taskLabelOf=item=>item?.taskLabel||categoryOf(item);
+const attachmentLink=attachment=>'<a href="/api/personal-workspace?attachment='+encodeURIComponent(attachment.ref)+'">'+esc(attachment.name)+'</a>';
 const progress=[['Open','To do'],['In progress','Working on it'],['Waiting','Waiting'],['Partial complete','Partial complete'],['Completed','Completed']];
 const progressLabel=status=>progress.find(([id])=>id===status)?.[1]||status;
 const icons={
@@ -52,6 +56,9 @@ export function personalWorkspace(root,selectPane){
     <p role="status" hidden></p>
     <section class="pw-alerts" hidden></section>
     <section><header><h3>Calendar</h3>${button('event','+ Event')}</header>
+      <div class="pw-calendar-links"><a href="https://calendar.google.com/calendar/" target="_blank" rel="noopener noreferrer">Open Google Calendar ↗</a>
+        <button type="button" data-google-connect disabled>Connect Google Calendar</button><button type="button" data-google-sync hidden>Sync now</button>
+        <button type="button" data-google-disconnect hidden>Disconnect</button><small data-google-status aria-live="polite"></small></div>
       <div class="pw-month">${button('prev','‹')}<b></b>${button('today','Today')}${button('next','›')}</div>
       <div class="pw-days"></div><div class="pw-list pw-agenda"></div></section>
     ${panel("task")}${panel("note")}
@@ -59,6 +66,9 @@ export function personalWorkspace(root,selectPane){
     <section><header><h3>Quick links</h3></header><nav></nav></section>
     <dialog aria-label="Workspace editor"></dialog>`;
   const msg=find('[role=status]'),dialog=find('dialog'),tasksPanel=find('.pw-task-panel'),notesPanel=find('.pw-note-panel');
+  const calendar=googleCalendar(find('[data-google-connect]'),find('[data-google-sync]'),find('[data-google-disconnect]'),find('[data-google-status]'),()=>{
+    if(root.isConnected&&data)draw();
+  });
   const feedback=text=>{msg.hidden=!text;msg.textContent=text;};
   const items=kind=>data.items.filter(i=>i.kind===kind);
   const members=t=>t.members||[{id:t.assignee,status:t.status}];
@@ -68,7 +78,7 @@ export function personalWorkspace(root,selectPane){
   const names=t=>members(t).map(m=>display(m.id)).join(', ');
   const linked=url=>rows.some(r=>r.url===url);
   const taskLink=t=>t.url&&linked(t.url)?'<a href="'+esc(t.url)+'">Open record ↗</a>':'';
-  const cats=kind=>[...new Set([...(kind==='note'?['General','Client notes','Meetings','Training','Ideas']:['General']),...items(kind==='note'?'folder':'list').map(x=>x.text),...items(kind).map(categoryOf)])];
+  const cats=kind=>[...new Set(kind==='note'?['General','Client notes','Meetings','Training','Ideas',...items('folder').map(x=>x.text),...items('note').map(categoryOf)]:['General',...items('list').map(x=>x.text)])];
   const matches=(panel,text)=>text.toLowerCase().includes(panel.querySelector('input').value.trim().toLowerCase());
   const source=t=>'<a class="pw-source" href="'+esc(t.url)+'">'+row(person(t),t.next+' · '+t.area,'↗',t.risk?'late':'')+'</a>';
   function counts(){
@@ -81,6 +91,7 @@ export function personalWorkspace(root,selectPane){
   function drawTasks(){
     const today=sydneyToday(),tasks=items('task'),open=tasks.filter(t=>!t.completed),own=open.filter(mine);
     const board=rows.filter(t=>!t.done&&(t.notification||t.risk||t.today));
+    const rowStatus=task=>task.completed||creator(task)?task.status:members(task).find(member=>member.id===data.actor)?.status||task.status;
     const groups=[
       ['day','My Day','sun',own.filter(t=>t.date<=today||reminderDue(t,today))],
       ['star','Important','star',own.filter(t=>t.priority==='High')],
@@ -91,20 +102,22 @@ export function personalWorkspace(root,selectPane){
       ['partial','Partial complete','clock',open.filter(t=>t.status==='Partial complete'||members(t).some(m=>m.status==='Partial complete'))],
       ['Board','System tasks','board',board],
       ['Done','Completed','done',tasks.filter(t=>t.completed)],
-      ...cats('task').map(c=>['cat:'+c,c,'list',own.filter(t=>categoryOf(t)===c)])
+      ...cats('task').map(c=>['cat:'+c,c,'list',open.filter(t=>taskLabelOf(t)===c)])
     ];
     const group=groups.find(g=>g[0]===filter)||groups[0];
-    tasksPanel.querySelector('.rail').innerHTML='<b>Tasks</b>'+groups.map(([id,label,symbol,list],i)=>(i===9?'<hr><small>MY LISTS</small>':'')+menu('filter',id,label,symbol,list.length,group[0])).join('')+button('list','＋ New list');
+    const labelCount=items('list').length;
+    const createLabel=labelCount<maxTaskLabels?button('list','＋ New label'):'<small>Five custom labels used</small>';
+    tasksPanel.querySelector('.rail').innerHTML='<b>Tasks</b>'+groups.map(([id,label,symbol,list],i)=>(i===9?'<hr><small>MY LABELS</small>':'')+menu('filter',id,label,symbol,list.length,group[0])).join('')+createLabel;
     tasksPanel.querySelector('.desk-head').innerHTML=scenery+'<h2>'+esc(group[1])+'</h2><span>'+dateLabel(today,{weekday:'long',day:'numeric',month:'long'})+'</span>';
     const list=tasksPanel.querySelector('.desk-list');
-    const visible=group[3].filter(t=>matches(tasksPanel,t.r?person(t)+' '+t.next+' '+t.area:[t.text,t.description,t.category,t.status,names(t)].join(' ')));
+    const visible=group[3].filter(t=>matches(tasksPanel,t.r?person(t)+' '+t.next+' '+t.area:[t.text,t.description,taskLabelOf(t),t.category,rowStatus(t),names(t)].join(' ')));
     const pending=list.querySelector('.quick input')?.value||'';
     const add=filter==='Board'?'':'<form class="quick"><input name="title" required maxlength="250" placeholder="＋  Add a task" aria-label="Task title"><button>Details →</button></form>';
     const taskRow=t=>{
       const id=t.id,star=t.priority==='High';
       return '<div class="todo '+(t.completed?'finished':'')+'">'+(creator(t)?'<input type="checkbox" data-complete="'+id+'" aria-label="Complete '+esc(t.text)+'" '+(t.completed?'checked':'')+'>':icon('send'))+
-        '<button data-do="edit" data-id="'+id+'"><b>'+esc(t.text)+'</b><small><span class="'+(!t.completed&&t.date<today?'late':'')+'">'+dateLabel(t.date)+'</span> · '+esc(categoryOf(t))+(creator(t)?'':' · From '+esc(display(t.creator)))+(members(t).length>1||delegated(t)?' · '+esc(names(t)):'')+(t.url?' · Linked record':'')+(t.reminder&&!t.completed?' · Reminder '+reminderLabel(t):'')+'</small></button>'+
-        '<span class="stage">'+progressLabel(t.status)+'</span>'+
+        '<button data-do="edit" data-id="'+id+'"><b>'+esc(t.text)+'</b><small><span class="'+(!t.completed&&t.date<today?'late':'')+'">'+dateLabel(t.date)+'</span> · '+esc(taskLabelOf(t))+(creator(t)?'':' · From '+esc(display(t.creator)))+(members(t).length>1||delegated(t)?' · '+esc(names(t)):'')+(t.attachments?.length?' · '+t.attachments.length+' '+(t.attachments.length===1?'attachment':'attachments'):'')+(t.url?' · Linked record':'')+(t.reminder&&!t.completed?' · Reminder '+reminderLabel(t):'')+'</small></button>'+
+        '<span class="stage">'+progressLabel(rowStatus(t))+'</span>'+
         (mine(t)&&!t.completed?'<button data-do="star" data-id="'+id+'" aria-label="Mark important" aria-pressed="'+star+'">'+icon('star')+'</button>':star?icon('star'):'')+'</div>';
     };
     visible.sort((a,b)=>filter==='Done'?b.completed.localeCompare(a.completed):Number(b.priority==='High')-Number(a.priority==='High')||a.date.localeCompare(b.date));
@@ -112,7 +125,7 @@ export function personalWorkspace(root,selectPane){
     if(filter==='Board')html=visible.map(source).join('');
     else if(filter==='Done')html=visible.map(taskRow).join('');
     else for(const [id,name] of progress.slice(0,-1)){
-      const part=visible.filter(t=>t.status===id);
+      const part=visible.filter(t=>rowStatus(t)===id);
       if(part.length)html+='<h4>'+name+' · '+part.length+'</h4>'+part.map(taskRow).join('');
     }
     list.innerHTML=add+(html||'<div class="desk-empty">'+icon(group[2])+'<b>'+(tasksPanel.querySelector('input').value?'No matches':filter==='day'?'You’re up to date':'No tasks here')+'</b>'+(filter==='day'?'Tasks due today and overdue work appear here.':'')+'</div>');
@@ -140,8 +153,8 @@ export function personalWorkspace(root,selectPane){
   tasksPanel.querySelector('input').oninput=drawTasks;
   notesPanel.querySelector('input').oninput=drawNotes;
   async function request(input){
-    const res=await fetch('/api/personal-workspace',input?{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(input),keepalive:!input.upload}:{cache:'no-store'});
-    if(res.status===403&&!input){side.hidden=true;delete root.dataset.personal;return;}
+    const res=await fetch('/api/personal-workspace',input?{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(input),keepalive:!input.upload&&!input.uploads?.length}:{cache:'no-store'});
+    if([401,403].includes(res.status)&&!input){calendar.reset();side.hidden=true;delete root.dataset.personal;return;}
     const result=await res.json();
     if(!res.ok)throw Error(result.error||'Could not load workspace.');
     return result;
@@ -202,14 +215,15 @@ export function personalWorkspace(root,selectPane){
     const today=sydneyToday(),tasks=items('task'),active=tasks.filter(t=>!t.completed),own=active.filter(mine);
     find('.pw-title small').textContent=dateLabel(today,{weekday:'short',day:'numeric',month:'short'});
     const start=day.slice(0,7)+'-01',offset=(new Date(start).getUTCDay()+6)%7;
-    const agenda=[...items('event'),...own,...rows.filter(t=>!t.done&&t.date)];
+    calendar.load(day);
+    const agenda=[...items('event'),...own,...rows.filter(t=>!t.done&&t.date),...calendar.events()];
     const dates=new Set(agenda.map(i=>i.date));
     find('.pw-month b').textContent=dateLabel(day,{month:'long',year:'numeric'});
     find('.pw-days').innerHTML=['M','T','W','T','F','S','S'].map(v=>'<small>'+v+'</small>').join('')+'<i></i>'.repeat(offset)+
       Array.from({length:31},(_,i)=>dayPlus(start,i)).filter(d=>d.slice(0,7)===start.slice(0,7)).map(d=>
         '<button data-do="day" data-id="'+d+'" aria-label="'+d+'" aria-pressed="'+(day===d)+'" class="'+(dates.has(d)?'marked ':'')+(d===today?'today':'')+'">'+Number(d.slice(-2))+'</button>').join('');
     find('.pw-agenda').innerHTML='<small>'+dateLabel(day,{weekday:'long',day:'numeric',month:'short'})+' · Sydney</small>'+
-      (agenda.filter(i=>i.date===day).sort((a,b)=>(a.time||'99').localeCompare(b.time||'99')).map(i=>i.r?source(i):
+      (agenda.filter(i=>i.date===day).sort((a,b)=>(a.time||'99').localeCompare(b.time||'99')).map(i=>i.google?row(i.text,i.hint+' · Google Calendar'):i.r?source(i):
         row(i.text,i.time||'Task due',taskLink(i)+button(i.time?'edit':'show',i.time?'Edit':'View',i.id))).join('')||'<small>Nothing scheduled</small>');
     find('.pw-deadlines').innerHTML=own.filter(t=>t.date>today).sort((a,b)=>a.date.localeCompare(b.date)).slice(0,5)
       .map(t=>row(t.text,dateLabel(t.date)+' · '+t.priority,button('show','View',t.id))).join('');
@@ -238,7 +252,8 @@ export function personalWorkspace(root,selectPane){
     };
   }
   function createGroup(kind){
-    show('<form>'+head('New '+kind)+field('text','Name','','text','required maxlength="32"')+'<p role="alert"></p><button type="submit">Create '+kind+'</button></form>');
+    const label=kind==='list'?'label':kind;
+    show('<form>'+head('New '+label)+field('text','Name','','text','required maxlength="32"')+'<p role="alert"></p><button type="submit">Create '+label+'</button></form>');
     submit(async input=>{
       const name=input.text.trim();
       if(cats(kind==='list'?'task':'note').some(c=>c.toLowerCase()===name.toLowerCase()))throw Error('That name is already in use.');
@@ -251,39 +266,69 @@ export function personalWorkspace(root,selectPane){
       '<div class="note-fields" '+(item?.reminder?'':'hidden')+'>'+field('reminder','Reminder date',item?.reminder,'date')+
       field('reminderTime','Sydney time',item?.reminderTime,'time')+'</div></div>';
   }
+  function taskFiles(item,edit){
+    const files=item?.attachments??[];
+    if(!edit&&!files.length)return '';
+    return '<fieldset class="pw-task-files"><legend>Attachments</legend>'+files.map(file=>'<div>'+attachmentLink(file)+(edit?
+      '<label><input name="removeAttachments" type="checkbox" value="'+esc(file.ref)+'" aria-label="Remove '+esc(file.name)+'">Remove</label>':'')+'</div>').join('')+
+      (edit?'<label>Attach files or screenshots<input name="taskFiles" type="file" multiple accept=".txt,.pdf,.jpg,.jpeg,.png"></label><small>Up to four PDF, PNG, JPG or TXT files per task. 2 MB per file.</small>':'')+'</fieldset>';
+  }
+
+  function encodeTaskFile(file){
+    return new Promise((resolve,reject)=>{
+      const reader=new FileReader();
+      reader.onload=()=>resolve({name:file.name,base64:reader.result.split(',')[1]});
+      reader.onerror=()=>reject(Error('Could not read '+file.name+'.'));
+      reader.readAsDataURL(file);
+    });
+  }
+
   function editor(item,initial='',event=false,from=null){
     const records=new Map(rows.map(t=>[t.url,person(t)+' · '+t.area]));
     if(item?.url&&!records.has(item.url))records.set(item.url,'Previous record');
     const edit=!item||item.creator===data.actor&&!item.completed;
     const dayValue=item?.date||(event?day:dayPlus(sydneyToday(),filter==='next'?1:0));
-    const group=from?.category||item?.category||(filter.startsWith('cat:')?filter.slice(4):'General');
+    const labels=cats('task');
+    const group=item?taskLabelOf(item):labels.includes(from?.category)?from.category:filter.startsWith('cat:')?filter.slice(4):'General';
+    const labelField=select('taskLabel','My label',[...new Set([...labels,group])].map(c=>[c,c]),group);
     const selected=item&&!event?members(item).map(m=>m.id):[data.actor];
-    const assignees=data.people.map(p=>[p.id,p.label]);
-    for(const id of selected)if(!assignees.some(([v])=>v===id))assignees.push([id,id]);
+    const assignees=(data.assignees??data.people).map(p=>[p.id,p.label]);
+    for(const id of selected)if(!assignees.some(([v])=>v===id))assignees.push([id,display(id)]);
     const canUpdate=item&&!event&&(!item.completed||creator(item));
     const statusValue=canUpdate&&!creator(item)?members(item).find(m=>m.id===data.actor)?.status:item?.status;
     const progressList=item&&!event?'<div class="pw-progress"><b>Raised by '+esc(display(item.creator))+'</b>'+members(item).map(m=>'<div><span>'+esc(display(m.id))+'</span> '+progressLabel(m.status)+'</div>').join('')+'</div>':'';
     show('<form>'+head(event?'Calendar event':item?'Task details':'New task')+
       (item?taskLink(item):'')+(item&&!event?conversation(item):'')+
       progressList+(canUpdate?select('status',creator(item)?'Task status':'My progress',creator(item)?progress:progress.slice(0,-1),statusValue):'')+
+      (!event&&!edit?labelField:'')+
       '<fieldset '+(edit?'':'disabled')+'>'+field('text','Title',item?.text||initial.slice(0,250),'text','required maxlength="250"')+
       field('date',event?'Date':'Due date',dayValue,'date','required')+
       (event?field('time','Sydney time',item?.time||'09:00','time','required'):
-        select('category','List',[...new Set([...cats('task'),group])].map(c=>[c,c]),group)+
+        (edit?labelField:'')+
         '<div class="pw-people"><b>Assign to</b>'+assignees.map(([id,label])=>'<label><input type="checkbox" name="assignees" value="'+esc(id)+'" '+(selected.includes(id)?'checked':'')+'>'+esc(label)+'</label>').join('')+'</div>'+
         select('priority','Priority',[['Normal','Normal'],['High','Important'],['Low','Low']],item?.priority||(filter==='star'?'High':'Normal'))+
         reminderFields(item)+
         '<label>Details<textarea name="description" maxlength="5000">'+esc(item?.description||from?.text||'')+'</textarea></label>')+
-      select('url','Client and board',[['','No link'],...records],item?.url||from?.url)+'</fieldset>'+
-      '<p role="alert"></p>'+((edit||canUpdate)?'<button type="submit">Save '+(event?'event':'task')+'</button>':'')+'</form>',!event);
+      select('url','Client and board',[['','No link'],...records],item?.url||from?.url)+'</fieldset>'+(event?'':taskFiles(item,edit))+
+      '<p role="alert"></p>'+((edit||!event)?'<button type="submit">Save '+(event?'event':'task')+'</button>':'')+'</form>',!event);
     submit(async values=>{
-      const input={id:item?.id||crypto.randomUUID(),kind:event?'event':'task',version:item?.version||0,...values};
+      const {taskFiles:unusedFiles,removeAttachments:unusedRemovals,...details}=values;
+      const input={id:item?.id||crypto.randomUUID(),kind:event?'event':'task',version:item?.version||0,...details};
       if(edit&&!event){
         if(from?.noticeId)input.noticeId=from.noticeId;
-        input.assignees=new FormData(dialog.querySelector('form')).getAll('assignees');
+        input.category=from?.category||item?.category||'General';
+        const form=dialog.querySelector('form');
+        const fields=new FormData(form);
+        input.assignees=fields.getAll('assignees');
         if(!input.assignees.length)throw Error('Select at least one person.');
+        const files=Array.from(form.elements.taskFiles.files);
+        input.removeAttachments=fields.getAll('removeAttachments');
+        if(files.length+(item?.attachments?.length||0)-input.removeAttachments.length>maxTaskAttachments)throw Error('A task can have up to four attachments.');
+        if(files.some(file=>!file.size||file.size>workspaceAttachmentLimit||!workspaceAttachmentName.test(file.name)))throw Error('Choose a PDF, PNG, JPG or TXT up to 2 MB.');
+        input.uploads=await Promise.all(files.map(encodeTaskFile));
       }
       if(edit)await save(input);
+      else if(!event&&values.taskLabel!==group)await save({id:item.id,kind:'task',action:'label',version:item.version,taskLabel:values.taskLabel});
       if(canUpdate&&values.status!==statusValue){
         const current=data.items.find(t=>t.id===item.id);
         await save({...current,action:'status',status:values.status});
@@ -291,7 +336,14 @@ export function personalWorkspace(root,selectPane){
       if(event)day=input.date;
       else{
         if(!item&&!from){const quick=tasksPanel.querySelector('.quick input');if(quick)quick.value='';}
-        filter=values.status==='Completed'?'Done':values.status==='Partial complete'?'partial':!mine(data.items.find(t=>t.id===input.id))?'Sent':'Mine';
+        const saved=data.items.find(t=>t.id===input.id);
+        if(values.status==='Completed')filter='Done';
+        else if(values.status==='Partial complete')filter='partial';
+        else if(!mine(saved))filter='Sent';
+        else if(!item){
+          const today=sydneyToday();
+          filter=filter==='cat:'+taskLabelOf(saved)?filter:saved.date<=today||reminderDue(saved,today)?'day':'next';
+        }
         selectPane('tasks');
       }
     });
@@ -371,7 +423,7 @@ export function personalWorkspace(root,selectPane){
       const t=data.items.find(i=>i.id===el.dataset.complete);
       el.disabled=true;
       try{await save({...t,action:'status',status:el.checked?'Completed':'Open'});}catch{draw();}
-    }else if(el.type==='file'&&el.files[0]){
+    }else if(draft&&el.type==='file'&&el.files[0]){
       const f=el.files[0],current=draft;
       if(f.size>2097152||! /\.(pdf|png|jpe?g|txt)$/i.test(f.name)){el.value='';dialog.querySelector('[role=alert]').textContent='Choose a PDF, PNG, JPG or TXT under 2 MB.';return;}
       const reader=new FileReader();
@@ -464,7 +516,7 @@ export function personalWorkspace(root,selectPane){
   window.addEventListener('pagehide',leave);
   return {
     hide(){side.hidden=true;delete root.dataset.personal;},
-    close(){leave();window.removeEventListener('pagehide',leave);},
+    close(){leave();calendar.close();window.removeEventListener('pagehide',leave);},
     counts,
     day(){filter='day';tasksPanel.querySelector('input').value='';if(data)draw();},
     mine(){filter='Mine';tasksPanel.querySelector('input').value='';if(data)draw();},
@@ -477,9 +529,11 @@ export function personalWorkspace(root,selectPane){
         const result=await request();
         if(!result||!root.isConnected||token!==serial)return;
         if(!data||data.actor!==result.actor||scope!==payload.scope){
+          if(data&&data.actor!==result.actor)calendar.reset();
           dialog.close();draft=null;dirty=false;noteGroup='all';filter='day';
         }
         if(restore){day=restore.day;filter=restore.filter;noteGroup=restore.noteGroup||'all';}
+        if(!data&&payload.scope!=='tasks')calendar.activate(()=>day);
         data=result;scope=payload.scope;rows=view.rows;key=view.key;
         find('.pw-preview').hidden=!data.preview;
         side.hidden=false;root.dataset.personal='ready';feedback('');draw();

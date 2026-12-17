@@ -1,4 +1,5 @@
-import {workspace,recipients} from './personal-workspace.mjs';
+import {workspace,recipients,taskRecipients} from './personal-workspace.mjs';
+import {taskAssigneeLabels} from '../public/task-workspace-policy.js';
 import {dashboardData,dashboardScope,dashboardActivity} from './manager-dashboard.mjs';
 import {bridgeApproval,bridgeSummary} from '../public/crossover-policy.js';
 import {installStep} from '../public/install-steps.js';
@@ -195,17 +196,21 @@ export async function handleClients(request,response,url,identity){
       if(personal){
         const actor=identity?context.actor:userId||context.actor;
         if(!actor){json(response,403,{error:'Sign in first.'});return true;}
-        const demo=localPreview&&!identity?[{id:'demo-sales',label:'Sales · Demo'},{id:'demo-accounts',label:'Accounts · Demo'},{id:'demo-work',label:'Work CRM · Demo'}]:[];
-        const people=recipients(actor,scope,process.env,identity?.online||demo);
+        const preview=localPreview&&!identity;
+        const demo=preview?taskAssigneeLabels.map((label,index)=>({id:'demo-task-'+(index+1),label})):[];
+        const legacyDemo=preview?[{id:'demo-sales',label:'Sales · Demo'},{id:'demo-accounts',label:'Accounts · Demo'},{id:'demo-work',label:'Work CRM · Demo'}]:[];
+        const people=recipients(actor,scope,process.env,identity?.online||[...demo,...legacyDemo]);
+        const assignees=taskRecipients(actor,preview?demo:people);
         const tasksOnly=!scope||context.role==='rep'||(context.role==='finance'&&!identity?.financeRows);
         const ref=url.searchParams.get('attachment');
-        if(ref&&tasksOnly){json(response,403,{error:'Unavailable.'});return true;}
         if(ref){
-          const note=workspace(directory,actor,people).items.find(i=>i.kind==='note'&&i.attachment?.ref===ref);
-          if(!note){json(response,404,{error:'Attachment unavailable.'});return true;}
-          const bytes=await readFile(path.join(directory,'note-'+ref));
+          const item=workspace(directory,actor,people).items.find(i=>i.kind==='task'?i.attachments?.some(file=>file.ref===ref):
+            !tasksOnly&&i.kind==='note'&&i.attachment?.ref===ref);
+          if(!item){json(response,404,{error:'Attachment unavailable.'});return true;}
+          const attachment=item.kind==='task'?item.attachments.find(file=>file.ref===ref):item.attachment;
+          const bytes=await readFile(path.join(directory,item.kind+'-'+ref));
           response.writeHead(200,{'Content-Type':'application/octet-stream','X-Content-Type-Options':'nosniff',
-            'Cache-Control':'no-store','Content-Disposition':"attachment; filename*=UTF-8''"+encodeURIComponent(note.attachment.name)});
+            'Cache-Control':'no-store','Content-Disposition':"attachment; filename*=UTF-8''"+encodeURIComponent(attachment.name)});
           response.end(bytes);return true;
         }
         const input=request.method==='POST'?await readBody(request):undefined;
@@ -222,7 +227,7 @@ export async function handleClients(request,response,url,identity){
             boardRows=dashboardData(scope,visible.map(r=>project(r,paymentContext)),payments,rosterExceptions).rows;
             links.push(...boardRows.map(t=>t.url));
           }
-          const result=workspace(directory,actor,people,input,links,{rows:boardRows,scope:tasksOnly?null:scope});
+          const result=workspace(directory,actor,people,input,links,{rows:boardRows,scope:tasksOnly?null:scope,assignees});
           if(tasksOnly){
             const tasks=new Set(result.items.filter(i=>i.kind==='task').map(i=>i.id));
             result.items=result.items.filter(i=>['task','list'].includes(i.kind)||i.kind==='notice'&&tasks.has(i.source)).map(i=>({...i,url:''}));
@@ -231,7 +236,7 @@ export async function handleClients(request,response,url,identity){
             if(item.url&&!links.includes(item.url))item.url='';
             if(item.kind==='notice')delete item.key;
           }
-          json(response,200,{...result,preview:!identity});
+          json(response,200,{...result,assignees,preview:!identity});
         }catch(e){
           if(e.cause!=='workspace')throw e;
           json(response,409,{error:e.message});

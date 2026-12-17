@@ -100,6 +100,30 @@
 .adm article textarea { width:min(100%,32rem); min-height:42px; }
 .adm article input { max-width:100%; }
 .adm article p { overflow-wrap:anywhere; }
+.order-evidence-layout {display:grid;grid-template-columns:minmax(0,2fr) minmax(min(245px,100%),1fr);gap:14px;align-items:start}
+.order-checklist-heading {display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;margin-top:8px}
+.order-checklist-heading span,.order-evidence-files>small {color:#43576a;font-size:12px}
+.order-checklist-items,.order-file-row {display:flex;gap:6px;overflow-x:auto;padding:5px 3px 8px}
+.order-checklist-items button,.order-file-row button {flex:0 0 auto;max-width:195px;text-align:left;overflow-wrap:anywhere}
+.order-checklist-items button small,.order-file-row button small {display:block;font-weight:500}
+.adm :is(.order-checklist-items,.order-file-row) button[aria-pressed=true] {background:var(--petrol);color:white;border-color:var(--petrol)}
+.adm article .order-evidence-files {margin:4px 0 8px}
+.order-evidence-viewer {min-width:0;background:#f8fafb;border:1px solid #d9dfe7;border-radius:8px;padding:8px}
+.order-evidence-empty {min-height:12rem;display:grid;place-items:center}
+.order-evidence-viewer .or-document-title strong {min-width:0;overflow-wrap:anywhere}
+.order-evidence-viewer iframe {display:block;border:1px solid #d9dfe7;border-radius:6px;width:100%;height:clamp(360px,65vh,720px);background:white}
+.order-evidence-viewer>img {display:block;max-width:100%;max-height:72vh;margin:auto;object-fit:contain}
+.order-evidence-viewer .or-pdf-page {height:clamp(360px,65vh,720px)}
+.order-review-details {min-width:0}
+.order-selected-check {margin:0 0 9px;padding:8px 9px;border:1px solid #d9dfe7;border-radius:6px}
+.order-selected-check h5 {margin:7px 0 0;color:#12365a}
+.order-selected-check>button {margin-top:6px}
+.order-review-facts {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(128px,100%),1fr));gap:5px;margin:6px 0}
+.order-review-facts div {background:#f4f7fa;border:1px solid #d9dfe7;border-radius:5px;padding:5px 7px;overflow-wrap:anywhere}
+.order-review-facts dt {color:#43576a;font-size:11px}
+.order-review-facts dd {margin:0;font-weight:650;white-space:pre-line}
+@media(min-width:1050px){.adm-detail:has(.order-checklist:not([hidden])) {grid-template-columns:minmax(150px,15%) minmax(0,1fr)}}
+@media(max-width:900px){.order-evidence-layout {grid-template-columns:minmax(0,1fr)}}
 .adm label:has(input[type=checkbox]) { display:block; }
 @media(max-width:680px){.adm-detail { grid-template-columns:minmax(0,1fr); }}
 

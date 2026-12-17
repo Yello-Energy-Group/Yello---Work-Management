@@ -1,6 +1,7 @@
 import {randomUUID} from 'node:crypto';
 import {mkdirSync,readFileSync,renameSync,writeFileSync,unlinkSync} from 'node:fs';
 import {join} from 'node:path';
+import {maxTaskAttachments,maxTaskLabels,taskAssigneeLabels,workspaceAttachmentLimit,workspaceAttachmentName} from '../public/task-workspace-policy.js';
 // Only trusted directory entries and identities verified by the sign-in gate.
 export function recipients(actor,scope,env=process.env,online=[]){
   const people=new Map([[actor,'Me']]);
@@ -15,10 +16,28 @@ export function recipients(actor,scope,env=process.env,online=[]){
   return Array.from(people,([id,label])=>({id,label}));
 }
 
+export function taskRecipients(actor,people){
+  const options=[{id:actor,label:'Me'}];
+  for(const label of taskAssigneeLabels){
+    const matches=people.filter(person=>person.label.trim().toLowerCase()===label.toLowerCase());
+    if(matches.length===1)options.push({id:matches[0].id,label});
+  }
+  return options;
+}
+
 function validDate(v){
   return /^\d{4}-\d{2}-\d{2}$/.test(v)&&Number.isFinite(Date.parse(v))&&new Date(v).toISOString().slice(0,10)===v;
 }
 function requireValue(ok,message){if(!ok)throw new Error(message,{cause:'workspace'});}
+
+function taskUpload(input){
+  const {name,base64}=input??{};
+  const valid=typeof name==='string'&&name.length<=160&&workspaceAttachmentName.test(name)&&
+    typeof base64==='string'&&base64.length<=Math.ceil(workspaceAttachmentLimit/3)*4&&/^[a-zA-Z0-9+/]+={0,2}$/.test(base64);
+  const bytes=valid?Buffer.from(base64,'base64'):null;
+  requireValue(bytes?.length&&bytes.length<=workspaceAttachmentLimit,'Attach a PDF, PNG, JPG or TXT up to 2 MB.');
+  return {name,ref:randomUUID(),bytes};
+}
 
 function participants(task){
   if(task?.kind!=='task')return [];
@@ -72,6 +91,11 @@ export function workspace(directory,actor,people,input,links=[],inbox=null){
   let items=[];
   try{items=JSON.parse(readFileSync(file,'utf8'));}catch(e){if(e.code!=='ENOENT')throw e;}
   const visible=x=>x.creator===actor||participants(x).some(m=>m.id===actor);
+  const labelFor=task=>Object.hasOwn(task.labels??{},actor)?task.labels[actor]:task.creator===actor?task.category||'General':'General';
+  function setLabel(task,label){
+    requireValue(label==='General'||items.some(i=>i.kind==='list'&&i.creator===actor&&i.text===label),'Choose one of your My Day labels.');
+    task.labels={...task.labels,[actor]:label};
+  }
   const persist=()=>{
     mkdirSync(directory,{recursive:true});
     const temp=file+'.'+randomUUID();
@@ -85,9 +109,14 @@ export function workspace(directory,actor,people,input,links=[],inbox=null){
     requireValue((old?.version||0)===input.version,'Item changed. Refresh before saving.');
     const now=new Date().toISOString();
     const item={id:input.id,creator:actor,version:input.version+1,updated:now};
+    let newTaskAttachments=[],removedTaskAttachments=[];
     if(input.action==='notice'){
       requireValue(old?.kind==='notice'&&old.status!=='Completed'&&old.creator===actor&&['Acknowledged','Completed'].includes(input.status),'Invalid notification.');
       Object.assign(item,old,{status:input.status,version:old.version+1,actionAt:now});
+    }else if(input.action==='label'){
+      requireValue(old?.kind==='task','Task unavailable.');
+      Object.assign(item,old,{version:old.version+1});
+      setLabel(item,input.taskLabel);
     }else if(input.action==='message'){
       requireValue(old?.kind==='task'&&!old.completed,'Reopen the task to reply.');
       requireValue(typeof input.message==='string'&&input.message.trim()&&input.message.length<=2000,'Enter a reply up to 2,000 characters.');
@@ -117,7 +146,12 @@ export function workspace(directory,actor,people,input,links=[],inbox=null){
         item.category=category.trim();
       }
       if(item.kind==='folder'||item.kind==='list'){
-        requireValue(item.text.length<=32&&!items.some(i=>i.creator===actor&&i.kind===item.kind&&i.text.toLowerCase()===item.text.toLowerCase()),'Use a unique name up to 32 characters.');
+        const groups=items.filter(i=>i.creator===actor&&i.kind===item.kind);
+        requireValue(item.text.length<=32&&!groups.some(i=>i.id!==item.id&&i.text.toLowerCase()===item.text.toLowerCase()),'Use a unique name up to 32 characters.');
+        if(item.kind==='list'){
+          requireValue(item.text.toLowerCase()!=='general','General is already available.');
+          requireValue(old||groups.length<maxTaskLabels,'My Day allows up to five custom labels.');
+        }
       }else if(item.kind==='note'){
         requireValue(!input.title||typeof input.title==='string'&&input.title.length<=140,'Title too long.');
         setReminder(item,input);
@@ -145,10 +179,13 @@ export function workspace(directory,actor,people,input,links=[],inbox=null){
           requireValue(!input.description||typeof input.description==='string'&&input.description.length<=5000,'Description too long.');
           item.description=input.description||'';
           const ids=input.assignees??[input.assignee];
-          requireValue(Array.isArray(ids)&&ids.length&&ids.every(id=>people.some(p=>p.id===id)||participants(old).some(m=>m.id===id)),'Select at least one authorised assignee.');
+          const assignable=inbox?.assignees??people;
+          requireValue(Array.isArray(ids)&&ids.length&&ids.every(id=>assignable.some(p=>p.id===id)||participants(old).some(m=>m.id===id)),'Select at least one authorised assignee.');
           const previous=participants(old);
           item.messages=old?.messages||[];
           item.changes=old?.changes||[];
+          item.labels=old?.labels||{};
+          if(input.taskLabel!==undefined&&(!old||input.taskLabel!==labelFor(old)))setLabel(item,input.taskLabel);
           item.noticeId=old?.noticeId||'';
           if(!old&&input.noticeId){
             const notice=items.find(i=>i.kind==='notice'&&i.creator===actor&&i.id===input.noticeId);
@@ -160,13 +197,37 @@ export function workspace(directory,actor,people,input,links=[],inbox=null){
           requireValue(['Normal','High','Low'].includes(input.priority),'Choose a priority.');
           setReminder(item,input);
           requireValue(!old?.completed,'Reopen the task before editing.');
+          const uploads=input.uploads??[], removals=input.removeAttachments??[];
+          const previousFiles=old?.attachments??[];
+          requireValue(Array.isArray(uploads)&&uploads.length<=maxTaskAttachments&&Array.isArray(removals)&&
+            removals.every(ref=>previousFiles.some(file=>file.ref===ref)),'Choose valid task attachments.');
+          const kept=previousFiles.filter(file=>!removals.includes(file.ref));
+          requireValue(kept.length+uploads.length<=maxTaskAttachments,'A task can have up to four attachments.');
+          newTaskAttachments=uploads.map(taskUpload);
+          removedTaskAttachments=previousFiles.filter(file=>removals.includes(file.ref));
+          item.attachments=[...kept,...newTaskAttachments.map(({name,ref})=>({name,ref}))];
           Object.assign(item,{assignee:item.members[0].id,priority:input.priority,status:old?.status||'Open'});
         }
       }
     }
     if(old)items[items.indexOf(old)]=item;
     else items.push(item);
-    persist();
+    const written=[];
+    try{
+      if(newTaskAttachments.length)mkdirSync(directory,{recursive:true});
+      for(const {ref,bytes} of newTaskAttachments){
+        const path=join(directory,'task-'+ref);
+        writeFileSync(path,bytes,{mode:0o600,flag:'wx'});
+        written.push(path);
+      }
+      persist();
+    }catch(error){
+      for(const path of written){try{unlinkSync(path);}catch{}}
+      throw error;
+    }
+    for(const {ref} of removedTaskAttachments){
+      try{unlinkSync(join(directory,'task-'+ref));}catch(e){if(e.code!=='ENOENT')console.warn('Could not clean up a removed task attachment.');}
+    }
     if(old?.attachment&&old.attachment.ref!==item.attachment?.ref){
       try{unlinkSync(join(directory,'note-'+old.attachment.ref));}catch(e){if(e.code!=='ENOENT')console.warn('Could not clean up a replaced note attachment.');}
     }
@@ -177,6 +238,11 @@ export function workspace(directory,actor,people,input,links=[],inbox=null){
     if(count!==items.length)persist();
   }
   const ids=new Set(items.filter(visible).map(i=>i.id));
-  return {actor,people,items:items.filter(i=>visible(i)&&(i.kind!=='notice'||(
-    (!i.source||ids.has(i.source))&&(!i.dept||inbox?.scope===i.dept||['company','systems'].includes(inbox?.scope)))))};
+  const accessible=items.filter(i=>visible(i)&&(i.kind!=='notice'||(
+    (!i.source||ids.has(i.source))&&(!i.dept||inbox?.scope===i.dept||['company','systems'].includes(inbox?.scope)))));
+  return {actor,people,items:accessible.map(item=>{
+    if(item.kind!=='task')return item;
+    const {labels,...shared}=item;
+    return {...shared,taskLabel:labelFor(item)};
+  })};
 }

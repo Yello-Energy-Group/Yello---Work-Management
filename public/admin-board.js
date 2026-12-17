@@ -3,6 +3,8 @@ import {stcSummary,stcPeriod,stcRegisterGroups,stcKpis} from './admin-stc-regist
 import {boards,work,currentStatus,eligible,inPeriod,value} from './admin-model.js';
 import {complexGridDocuments,gridApprovalFile,gridMilestones} from './admin-grid.js';
 import {crmYears,formatCrmDate} from './crm-standards.js';
+import {mountAdminOrderEvidence} from './admin-order-evidence.js';
+import {adminOrderChecks,savedOrderCheck} from './admin-order-checklist.js';
 export const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 export const display=v=>Array.isArray(v)?v.join(', '):v??'';
 export const field=(label,v)=>'<div class="adm-field"><small>'+esc(label)+'</small><strong>'+esc(display(v)||'Not given')+'</strong></div>';
@@ -138,13 +140,26 @@ export async function mountAdmin(panel,key,id,archive=false){
       const params=new URLSearchParams(location.hash.split('?')[1]);
       const from=(params.get('focus')||params.get('fromBridge'));
       let section=from==='check-notes'&&key==='order'?'Install Notes':from==='check-documents'&&b.sections.includes('Documents')?'Documents':from==='check-stc'&&b.sections.includes('STC Progress')?'STC Progress':b.sections[0];
+      const sourceView={id:null,page:1};
       function detail(){
         const w=work(record),endpoint='/api/clients/'+encodeURIComponent(id);
+        const showEvidence=project&&section!=='Activity';
+        const projectReview=project&&section===b.sections[0];
         let content;
-        if(section==='Documents')content=record.documents.map(d=>'<p><a href="'+endpoint+'/documents/'+encodeURIComponent(d.id)+'">'+esc(d.label)+' · '+esc(d.name)+'</a></p>').join('')||'No documents saved.';
+        if(section==='Documents')content=project?'':record.documents.map(d=>'<p><a href="'+endpoint+'/documents/'+encodeURIComponent(d.id)+'">'+esc(d.label)+' · '+esc(d.name)+'</a></p>').join('')||'No documents saved.';
         else if(section==='Activity')content=record.events.filter(e=>e.source===b.title).reverse().map(e=>'<p>'+esc(formatCrmDate(e.at))+' · '+esc(e.person)+' · '+esc(e.action)+'</p>').join('')||'No board activity yet.';
         else if(section==='Install Notes')content=field('Site instructions',record.fields['Site Instructions / Rep Advice'])+field('Site visit notes',record.fields['Site Visit Notes']);
-        else if(key==='order')content='<div class="adm-fields">'+['Sale ID',...b.columns].map(k=>field(k,k.endsWith('Date')&&b.value(record,k)?formatCrmDate(b.value(record,k)):b.value(record,k))).join('')+'</div><a href="#sales-management/'+encodeURIComponent(id)+'">Open Sales record</a>'+(!w.approval&&!w.review?action('review','Start project review'):!w.approval?action('approve','Approve project',confirmBox('I have reviewed this sold project and its supporting documents.')):!w.welcome?action('welcome','Record welcome sent',confirmBox('The welcome email and SMS have been sent.')):'Welcome communication recorded.');
+        else if(key==='order'){
+          const ready=adminOrderChecks(record).every(item=>savedOrderCheck(record,item));
+          const projectDetails=['Sale ID',...b.columns].map(label=>{
+            const value=b.value(record,label);
+            return field(label,label.endsWith(' Date')&&value?formatCrmDate(value):value);
+          }).join('');
+          content='<div class="order-selected-check"></div>'+
+            '<details><summary>Project details</summary><div class="adm-fields">'+projectDetails+'</div></details>'+
+            '<a href="#sales-management/'+encodeURIComponent(id)+'">Open Sales record</a>'+
+            (!w.approval&&!w.review?action('review','Start project review'):!w.approval?ready?action('approve','Approve project',confirmBox('I confirm the current order is ready for approval.')):'<p>Confirm the full checklist before approving.</p>':!w.welcome?action('welcome','Record welcome sent',confirmBox('The welcome email and SMS have been sent.')):'Welcome communication recorded.');
+        }
         else if(key==='grid'){
           const proof='<label>Attach proof<input required name="proof" type="file" accept=".pdf,.jpg,.jpeg,.png"></label>';
           content='<div class="adm-fields">'+b.columns.map(c=>field(c,b.value(record,c))).join('')+'</div>';
@@ -189,7 +204,26 @@ export async function mountAdmin(panel,key,id,archive=false){
           content+=action('approveMeterCompletion','Approve completion',confirmBox('I approve moving this project to Completed Meters at its current meter status.'));
         }
         const notes=(w.notes||[]).filter(n=>n.board===key&&n.section===section).reverse();
-        panel.innerHTML='<div class="adm"><a href="'+(archive?archiveLink:link(key))+'">← '+(archive?archiveLabel:b.title)+'</a><header class="adm-hero"><strong>'+esc(nameOf(record))+'</strong><span>'+contacts(record)+'</span></header>'+ (key==='grid'?'<div class="adm-statusbar"><strong>Grid Status</strong> '+esc(currentStatus(record,key))+'</div>':'')+'<div class="adm-detail"><aside><nav>'+b.sections.map((s,i)=>'<button data-section="'+i+'" aria-pressed="'+(s===section)+'">'+(i+1)+'　'+esc(sectionLabel(s))+'</button>').join('')+'</nav><h3>Job details</h3>'+field('Status',key==='stc'?stcSummary(record).status:key==='meter'?meterSummary(record).status:currentStatus(record,key))+(key==='grid'?field('Work Type',b.value(record,'Work Type')):'')+'<h3>Client details</h3>'+clientFields(record).map(([k,v])=>field(k,v)).join('')+'</aside><article><h3>'+esc(sectionLabel(section))+'</h3>'+content+'<section><h3>Notes</h3>'+action('note','Save note','<textarea name="note" aria-label="Section note" maxlength="3000" required></textarea>')+'<h4>Saved notes</h4>'+ (notes.map(n=>'<p>'+esc(n.note)+'<br><small>'+esc(n.actor)+' · '+esc(formatCrmDate(n.at))+'</small></p>').join('')||'No saved notes yet.')+'</section><p role="status"></p></article></div></div>';
+        const noteSection='<section><h3>Notes</h3>'+action('note','Save note','<textarea name="note" aria-label="Section note" maxlength="3000" required></textarea>')+'<h4>Saved notes</h4>'+ (notes.map(n=>'<p>'+esc(n.note)+'<br><small>'+esc(n.actor)+' · '+esc(formatCrmDate(n.at))+'</small></p>').join('')||'No saved notes yet.')+'</section>';
+        const detailContent=showEvidence?'<div class="order-checklist"'+(projectReview?'':' hidden')+'></div><section class="order-evidence-files" aria-label="Source documents"></section><div class="order-evidence-layout"><div class="order-evidence-viewer" aria-label="Open source document"></div><div class="order-review-details">'+content+noteSection+'</div></div>':content+noteSection;
+        panel.innerHTML='<div class="adm"><a href="'+(archive?archiveLink:link(key))+'">← '+(archive?archiveLabel:b.title)+'</a><header class="adm-hero"><strong>'+esc(nameOf(record))+'</strong><span>'+contacts(record)+'</span></header>'+ (key==='grid'?'<div class="adm-statusbar"><strong>Grid Status</strong> '+esc(currentStatus(record,key))+'</div>':'')+'<div class="adm-detail"><aside><nav>'+b.sections.map((s,i)=>'<button data-section="'+i+'" aria-pressed="'+(s===section)+'">'+(i+1)+'　'+esc(sectionLabel(s))+'</button>').join('')+'</nav><h3>Job details</h3>'+field('Status',key==='stc'?stcSummary(record).status:key==='meter'?meterSummary(record).status:currentStatus(record,key))+(key==='grid'?field('Work Type',b.value(record,'Work Type')):'')+'<h3>Client details</h3>'+clientFields(record).map(([k,v])=>field(k,v)).join('')+'</aside><article><h3>'+esc(sectionLabel(section))+'</h3>'+detailContent+'<p role="status"></p></article></div></div>';
+        if(showEvidence){
+          const article=panel.querySelector('.adm-detail article');
+          mountAdminOrderEvidence(article,record,sourceView,{review:projectReview,save:async(item,confirmed,button)=>{
+            button.disabled=true;
+            try{
+              const result=await api(endpoint,{action:'admin-work',board:key,section,operation:'confirmOrderCheck',item,confirmed,
+                documentId:sourceView.id,page:sourceView.page,revision:record.revision});
+              if(!alive())return;
+              record=result.record;detail();
+              panel.querySelector('.adm-detail article > [role=status]').textContent=confirmed?'Check confirmed.':'Confirmation removed.';
+            }catch(error){
+              if(!alive())return;
+              button.disabled=false;
+              if(button.isConnected)article.querySelector(':scope > [role=status]').textContent=error.message;
+            }
+          }});
+        }
         panel.querySelectorAll('[data-section]').forEach(btn=>btn.onclick=()=>{section=b.sections[Number(btn.dataset.section)];detail();});
         sourcePanel(panel,record,key,async body=>{
           const result=await api(endpoint,body);
@@ -231,8 +265,8 @@ export async function mountAdmin(panel,key,id,archive=false){
               data.proof=await uploadFile(data.proof,'Other');
             }else delete data.proof;
             const result=await api(endpoint,{...data,action:'admin-work',board:key,operation:form.dataset.op,section,revision:record.revision});
-            if(alive()){record=result.record;detail();panel.querySelector('[role=status]').textContent='Saved.';}
-          }catch(err){if(alive()){panel.querySelector('[role=status]').textContent=err.message;button.disabled=false;}}
+            if(alive()){record=result.record;detail();panel.querySelector('.adm-detail article > [role=status]').textContent='Saved.';}
+          }catch(err){if(alive()){panel.querySelector('.adm-detail article > [role=status]').textContent=err.message;button.disabled=false;}}
         });
         panel.querySelectorAll('[data-copy]').forEach(btn=>btn.onclick=async()=>{try{await navigator.clipboard.writeText(btn.dataset.copy);btn.textContent='Copied';}catch{panel.querySelector('[role=status]').textContent='Select and copy the displayed value.';}});
       }

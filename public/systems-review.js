@@ -65,7 +65,7 @@ export function sourcePanel(panel,r,board,save){
     (k==='pricing'&&r.canConfirmAccounts&&bridgeCheck(r,k)==='New'?'<button class="sales-button" data-accounts>Confirm price and extras for Accounts</button>':'')+'</details>').join('')+
     issues.map(f=>'<p>'+esc(f.team)+' · '+esc(f.note)+'</p>'+(f.revision?'<a href="#job-crossover-check/'+encodeURIComponent(r.id)+'/check-'+f.key+'">Open correction thread</a>':
       f.status==='Pending'?'<form data-id="'+esc(f.id)+'"><label>Correction and evidence<input name="note" required maxlength="1500"></label><button class="sales-button">Resubmit to Systems</button></form>':'Awaiting verification')).join('')+'<p role="alert"></p>';
-  const target=panel.querySelector('.adm-detail article,#cx-tab')||panel;
+  const target=panel.querySelector('.order-review-details')||panel.querySelector('.adm-detail article,#cx-tab')||panel;
   if(chosen||issues.length)target.prepend(host);else (target.querySelector(':scope > section')||null)?.before(host);
   if(!target.contains(host))target.append(host);
   async function send(body){

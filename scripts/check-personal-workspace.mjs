@@ -1,9 +1,9 @@
 import assert from 'node:assert/strict';
 import {randomUUID} from 'node:crypto';
-import {mkdtempSync,unlinkSync,rmdirSync} from 'node:fs';
+import {mkdtempSync,readFileSync,unlinkSync,rmdirSync} from 'node:fs';
 import {join} from 'node:path';
 import {tmpdir} from 'node:os';
-import {workspace,recipients} from './personal-workspace.mjs';
+import {workspace,recipients,taskRecipients} from './personal-workspace.mjs';
 
 const env={WORK_CRM_OWNER_USER_ID:'owner',WORK_CRM_ADMIN_USER_IDS:'a,b',
   WORK_CRM_SYSTEMS_USER_IDS:'s',WORK_CRM_PROJECTS_USER_IDS:'p',WORK_CRM_ACCOUNTS_REVIEW_USER_IDS:'f'};
@@ -12,6 +12,8 @@ const people=id=>recipients(id,roles[id],env);
 assert.deepEqual(people('a').map(p=>p.id),['a','b','p','f','s','owner']);
 assert.deepEqual(people('s').map(p=>p.id),['s','a','b','p','f','owner']);
 assert.equal(people('owner').length,6);
+assert.deepEqual(taskRecipients('a',[{id:'p',label:'Projects Manager'},{id:'r',label:'Jaya - Rep'},{id:'s',label:'Systems'}]),[
+  {id:'a',label:'Me'},{id:'p',label:'Projects Manager'},{id:'r',label:'Jaya - Rep'}]);
 const directory=mkdtempSync(join(tmpdir(),'personal-check-'));
 const run=(actor,input)=>workspace(directory,actor,people(actor),input,['#grid-management/job/example']).items;
 const item=kind=>({kind,id:randomUUID(),version:0,text:'Follow up',date:'2026-12-18'});
@@ -86,6 +88,30 @@ try{
   run('a',{...alerts('a')[0],action:'notice',status:'Completed'});
   assert.equal(alerts('a').length,0);
   assert.equal(alerts('b')[0].status,'New');
+  const custom=actor=>run(actor).filter(entry=>entry.kind==='list');
+  for(const label of ['Install','Personal','Scheduling','Follow up'])run('a',{...item('list'),text:label});
+  assert.equal(custom('a').length,5);
+  assert.throws(()=>run('a',{...item('list'),text:'Too many'}),/five custom labels/);
+  run('b',{...item('list'),text:'My follow-ups'});
+  const upload={name:'drawing.png',base64:'aW1hZ2U='};
+  const taskInput={...item('task'),assignees:['b'],priority:'Normal',taskLabel:'Install',uploads:[upload,{...upload,name:'notes.txt'}]};
+  assert.throws(()=>workspace(directory,'a',people('a'),taskInput,[],{rows:[],assignees:[{id:'a'}]}),/authorised assignee/);
+  const attached=run('a',taskInput).find(t=>t.id===taskInput.id);
+  assert.equal(attached.attachments.length,2);
+  assert.equal(readFileSync(join(directory,'task-'+attached.attachments[0].ref),'utf8'),'image');
+  assert.equal(run('s').some(t=>t.id===attached.id),false);
+  const otherLabel=run('b',{id:attached.id,version:attached.version,kind:'task',action:'label',taskLabel:'My follow-ups'}).find(t=>t.id===attached.id);
+  assert.equal(otherLabel.taskLabel,'My follow-ups');
+  assert.equal(otherLabel.labels,undefined);
+  const ownerTask=run('a').find(t=>t.id===attached.id);
+  assert.equal(ownerTask.taskLabel,'Install');
+  assert.throws(()=>run('b',{...otherLabel,uploads:[]}),/Only the creator/);
+  assert.throws(()=>run('a',{...ownerTask,uploads:[upload,upload,upload]}),/up to four/);
+  assert.throws(()=>run('a',{...ownerTask,uploads:[{...upload,name:'script.html'}]}),/Attach a PDF/);
+  const cleared=run('a',{...ownerTask,removeAttachments:ownerTask.attachments.map(file=>file.ref)}).find(t=>t.id===attached.id);
+  assert.deepEqual(cleared.attachments,[]);
+  assert.equal(run('b').find(t=>t.id===attached.id).taskLabel,'My follow-ups');
+  assert.throws(()=>readFileSync(join(directory,'task-'+attached.attachments[0].ref)),{code:'ENOENT'});
   console.log('Workspace privacy, assignment, date checks, record links, stale writes and completion alerts passed.');
 }finally{
   unlinkSync(join(directory,'workspace.json'));

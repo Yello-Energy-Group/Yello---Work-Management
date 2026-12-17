@@ -118,6 +118,10 @@ function showBridgeReturn(panel, previousHash) {
 }
 
 function render(event) {
+  if(location.hash==='#admin-management'){
+    location.replace('#order-management');
+    return;
+  }
   const dashboard=document.querySelector('#module-panel')._switchDashboard;
   if(dashboard&&event?.oldURL&&location.hash.startsWith('#dashboards/')&&
     new URL(event.oldURL).hash.split('/').slice(0,2).join('/')===location.hash.split('/').slice(0,2).join('/')){
@@ -139,7 +143,7 @@ function render(event) {
   const number = isCentral ? '↗' : String(index + 1).padStart(2, '0');
   const content = tab || section;
   document.title = `${section.title} | Work Management`;
-  const navItem = (item, number, active=item===section, expanded) => `<a href="#${item.id}" class="nav-item${active ? ' active' : ''}"${active ? ' aria-current="page"' : ''}${expanded===undefined?'':` aria-expanded="${expanded}" aria-controls="sidebar-${item.id}" data-sidebar-menu`}>${icon(item.icon)}<span>${item.title}</span>${number ? `<small>${number}</small>` : ''}</a>`;
+  const navItem = (item, number, active=item===section, expanded, destination=item.id) => `<a href="#${destination}" class="nav-item${active ? ' active' : ''}"${active ? ' aria-current="page"' : ''}${expanded===undefined?'':` aria-expanded="${expanded}" aria-controls="sidebar-${item.id}" data-sidebar-menu`}>${icon(item.icon)}<span>${item.title}</span>${number ? `<small>${number}</small>` : ''}</a>`;
   const submenu=(item,expanded,links)=>`<div id="sidebar-${item.id}" class="job-sidebar-children"${expanded?'':' hidden'}>${links}</div>`;
   const tabNav = item => {
     const expanded = item === section;
@@ -156,7 +160,8 @@ function render(event) {
     const children=childItems.map(item=>item===managersReview
       ? `<span class="nav-item" role="link" aria-disabled="true">${icon(item.icon)}<span>${item.title}</span><small>Locked</small></span>`
       : item.id==='install-management'?tabNav(item):navItem(item,'',active(item))).join('');
-    return navItem(group,'',group===section,expanded)+submenu(group,expanded,children);
+    const destination=group.id==='admin-management'?group.children[0]:group.id;
+    return navItem(group,'',group===section,expanded,destination)+submenu(group,expanded,children);
   };
   const salesExpanded=[sections[0],completedSales].includes(section);
   const salesNav=navItem(sections[0],'',false,salesExpanded)+submenu(sections[0],salesExpanded,

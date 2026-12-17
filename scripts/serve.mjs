@@ -12,6 +12,8 @@ const port = Number(process.env.PORT || 3114);
 const types = { '.html': 'text/html; charset=utf-8', '.css': 'text/css; charset=utf-8', '.js': 'text/javascript; charset=utf-8' };
 const signedInMode=port===3114 || Boolean(process.env.YELLO_APP_ORIGIN);
 const authorize=createGate(port);
+const calendarClientId=(process.env.WORK_CRM_GOOGLE_CALENDAR_CLIENT_ID||'').trim();
+const calendarConfigured=/^[A-Za-z0-9_-]+\.apps\.googleusercontent\.com$/.test(calendarClientId);
 const server = http.createServer(async (request, response) => {
   try {
     const apiUrl=new URL(request.url,'http://localhost');
@@ -81,10 +83,16 @@ const server = http.createServer(async (request, response) => {
     const target = path.resolve(root, '.' + (pathname === '/' ? '/index.html' : pathname));
     if (!target.startsWith(root) || !types[path.extname(target)]) { response.writeHead(404); response.end('Not found'); return; }
     const content = await readFile(target);
-    response.writeHead(200, { 'Content-Type': types[path.extname(target)], 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff', 'Content-Security-Policy': "default-src 'self'; img-src 'self' data:; style-src 'self'; script-src 'self'; object-src 'none'; base-uri 'self'; frame-ancestors 'self'" });
     const shell=signedInMode && target===path.join(root,'index.html');
+    const googleCalendar=shell&&calendarConfigured;
+    const policy=googleCalendar
+      ? "default-src 'self'; img-src 'self' data:; style-src 'self' https://accounts.google.com/gsi/style; script-src 'self' https://accounts.google.com/gsi/client; connect-src 'self' https://accounts.google.com/gsi/ https://www.googleapis.com; frame-src https://accounts.google.com/gsi/; object-src 'none'; base-uri 'self'; frame-ancestors 'self'"
+      : "default-src 'self'; img-src 'self' data:; style-src 'self'; script-src 'self'; object-src 'none'; base-uri 'self'; frame-ancestors 'self'";
+    response.writeHead(200, { 'Content-Type': types[path.extname(target)], 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff',
+      'Content-Security-Policy':policy,...(googleCalendar?{'Cross-Origin-Opener-Policy':'same-origin-allow-popups'}:{}) });
     const signOut='<form method="post" action="/auth/logout"><button class="sales-button" type="submit">Sign out</button></form>';
-    response.end(request.method==='HEAD'?undefined:shell?content.toString().replace('</header>',signOut+'</header>').replace('No live job data connected','Signed-in QA workspace'):content);
+    const head=googleCalendar?'<meta name="google-calendar-client-id" content="'+calendarClientId+'">':'';
+    response.end(request.method==='HEAD'?undefined:shell?content.toString().replace('</head>',head+'</head>').replace('</header>',signOut+'</header>').replace('No live job data connected','Signed-in QA workspace'):content);
   } catch (error) {
     response.writeHead(error.code === 'ENOENT' ? 404 : 400);
     response.end(error.code === 'ENOENT' ? 'Not found' : 'Bad request');

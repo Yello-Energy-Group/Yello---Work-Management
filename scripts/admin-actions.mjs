@@ -1,5 +1,6 @@
 import {boards,eligible,work} from '../public/admin-model.js';
 import {event} from './client-model.mjs';
+import {adminOrderChecks,orderCheckEvidence,savedOrderCheck} from '../public/admin-order-checklist.js';
 
 export function updateAdmin(current,body,context,at=new Date().toISOString()){
   if(context.role!=='management')throw Error('Admin access is required.');
@@ -19,8 +20,24 @@ export function updateAdmin(current,body,context,at=new Date().toISOString()){
     (w.notes??=[]).push({board,section,note,at,actor});message='Section note saved';
   }else if(board==='order'&&operation==='review'&&!w.review&&!w.approval){
     w.review={at,actor};message='Project review started';
+  }else if(board==='order'&&section==='Order review'&&operation==='confirmOrderCheck'&&w.review&&!w.approval){
+    const item=adminOrderChecks(record).find(check=>check.id===body.item);
+    if(!item||typeof body.confirmed!=='boolean')throw Error('Choose a valid order check.');
+    const checks=w.orderChecks??={};
+    if(body.confirmed){
+      const stamp=orderCheckEvidence(record,item,body.documentId);
+      if(!stamp)throw Error('Open the correct evidence for this order check.');
+      const document=record.documents.find(file=>file.id===body.documentId);
+      const page=document.type==='application/pdf'&&Number.isInteger(body.page)&&body.page>0?body.page:null;
+      checks[item.id]={stamp,documentId:document.id,page,actor,at};
+    }else{
+      if(!Object.hasOwn(checks,item.id))throw Error('This item has no saved confirmation.');
+      delete checks[item.id];
+    }
+    message=item.label+(body.confirmed?' confirmed':' confirmation removed');
   }else if(board==='order'&&operation==='approve'&&w.review&&!w.approval){
     if(body.confirmed!=='yes'||record.reviewCorrections?.some(c=>c.status!=='Resolved'))throw Error('Review the signed project and resolve outstanding corrections before approving.');
+    if(!adminOrderChecks(record).every(item=>savedOrderCheck(record,item)))throw Error('Confirm each current order check before approving.');
     w.approval={at,actor};message='Project approved for downstream boards';
   }else if(board==='order'&&operation==='welcome'&&w.approval&&!w.welcome){
     if(body.confirmed!=='yes')throw Error('Confirm the welcome email and SMS were sent.');

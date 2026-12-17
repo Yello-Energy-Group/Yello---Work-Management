@@ -7,6 +7,7 @@ import {directMatchRequest} from '../public/direct-match.js';
 import {inputDate} from '../public/grid-model.js';
 import {event} from './client-model.mjs';
 import {updateJobWorkspace} from './job-workspace.mjs';
+import {adminOrderChecks} from '../public/admin-order-checklist.js';
 const base='http://127.0.0.1:3115';
 const directory=path.resolve('output',`api-test-${Date.now()}`);
 const child=spawn(process.execPath,['scripts/serve.mjs'],{env:{...process.env,PORT:'3115',WORK_CRM_REVIEW_USER_ID:'systems',WORK_CRM_REVIEW_DATA_DIR:directory,WORK_CRM_PAYMENT_REVIEW_AUTHORITY:'senior-management'},stdio:'pipe',windowsHide:true});
@@ -58,6 +59,7 @@ try{
   for(const key of CHECKS)await changeJob('crossover-check',{key});
   assert.equal((await request('/api/job-management')).value.records.length,0,'All green must not automatically release');
   await changeJob('admin-work',{board:'order',section:'Order review',operation:'review'});
+  for(const check of adminOrderChecks(job))await changeJob('admin-work',{board:'order',section:'Order review',operation:'confirmOrderCheck',item:check.id,confirmed:true,documentId:job.contractEvidence.documentId});
   await changeJob('admin-work',{board:'order',section:'Order review',operation:'approve',confirmed:'yes'});
   assert.equal(bridgeSummary(job).percent,0);
   await changeJob('crossover-accounts');

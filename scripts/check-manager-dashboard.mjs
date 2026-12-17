@@ -79,6 +79,14 @@ for(const scope of ['company','systems','admin','projects','finance']){
     const tabs=selected.key==='company'?['company','systems','admin','projects','accounts']:
       selected.key==='systems'?['systems','admin','projects','accounts']:[];
     assert.deepEqual(selected.tabs.map(v=>v.id),tabs,scope+' viewing '+role);
+    for(const target of ['company','systems','admin','projects','accounts']){
+      const nested=assignedDashboard(data,selected.id,target);
+      assert.equal(nested.id,selected.id);
+      assert.equal(nested.selected,tabs.includes(target)?target:selected.id);
+      assert.deepEqual(nested.tabs.map(t=>t.id),tabs);
+      assert.equal(Boolean(nested.performance),nested.selected==='company');
+      if(!['company','systems'].includes(nested.selected))assert(nested.rows.every(t=>t.dept===nested.key));
+    }
     assert.equal(Boolean(selected.performance),selected.key==='company');
     if(!['company','systems'].includes(selected.key))assert(selected.rows.every(t=>t.dept===selected.key));
   }

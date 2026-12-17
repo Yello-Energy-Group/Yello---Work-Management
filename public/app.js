@@ -118,6 +118,12 @@ function showBridgeReturn(panel, previousHash) {
 }
 
 function render(event) {
+  const dashboard=document.querySelector('#module-panel')._switchDashboard;
+  if(dashboard&&event?.oldURL&&location.hash.startsWith('#dashboards/')&&
+    new URL(event.oldURL).hash.split('/').slice(0,2).join('/')===location.hash.split('/').slice(0,2).join('/')){
+    dashboard();
+    return;
+  }
   document.querySelector('#module-panel')._adminResize?.disconnect();
   document.querySelector('main').classList.remove('admin-register-page');
   document.querySelector('#module-panel')._jobStepperCleanup?.();
@@ -209,13 +215,16 @@ function render(event) {
   if(section===inventoryWorkspace)mountInventory(panel);
   if(section.id==='dashboards')mountManagers(panel,active=>{
     const parent=document.querySelector('#workspace-navigation a[href="#dashboards"]');
-    const path='#dashboards/'+active.id;
+    const route=id=>'dashboards/'+active.id+(id===active.id?'':'/'+id);
+    const path='#'+route(active.selected);
     if(location.hash!==path)history.replaceState(history.state,'',path);
     const link=active.choices.map(c=>navItem({id:'dashboards/'+c.id,title:c.title,icon:'dashboard'},'',c.id===active.id)).join('');
     tabList.hidden=!active.tabs.length;
-    tabList.innerHTML=active.tabs.map(c=>'<button class="module-tab" id="tab-'+c.id+'" role="tab" aria-controls="module-panel" aria-selected="'+(c.id===active.id)+'" tabindex="'+(c.id===active.id?0:-1)+'" data-route="dashboards/'+c.id+'">'+c.title+'</button>').join('');
+    const restoreFocus=tabList.contains(document.activeElement);
+    tabList.innerHTML=active.tabs.map(c=>'<button class="module-tab" id="tab-'+c.id+'" role="tab" aria-controls="module-panel" aria-selected="'+(c.id===active.selected)+'" tabindex="'+(c.id===active.selected?0:-1)+'" data-route="'+route(c.id)+'">'+c.title+'</button>').join('');
+    if(restoreFocus)tabList.querySelector('[aria-selected=true]')?.focus({preventScroll:true});
     if(tabList.hidden){panel.removeAttribute('role');panel.removeAttribute('aria-labelledby');}
-    else {panel.setAttribute('role','tabpanel');panel.setAttribute('aria-labelledby','tab-'+active.id);}
+    else {panel.setAttribute('role','tabpanel');panel.setAttribute('aria-labelledby','tab-'+active.selected);}
     document.getElementById('sidebar-dashboards')?.remove();
     parent.outerHTML=navItem(section,'',false,true)+submenu(section,true,link);
     document.title=active.title+' Dashboard | Work Management';

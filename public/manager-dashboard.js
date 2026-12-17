@@ -18,17 +18,17 @@ async function load(path){
   if(!res.ok)throw Error(res.status===403?'Your account has no assigned dashboard.':'Unable to load the dashboard. Please retry.');
   return res.json();
 }
-export function assignedDashboard(data,requested){
+export function assignedDashboard(data,requested,selected){
   const {scope}=data;
   if(scope!=='company'&&!Object.hasOwn(departments,scope))throw Error('Your account has no assigned dashboard.');
   const roles=scope==='company'?['company',...Object.keys(departments)]:scope==='systems'?Object.keys(departments):[scope];
   const choices=roles.map(role=>({role,id:role==='finance'?'accounts':role,title:role==='company'?'Company':departments[role]}));
-  const active=choices.find(v=>v.id===requested||v.role===requested)||choices[0];
+  const parent=choices.find(v=>v.id===requested||v.role===requested)||choices[0];
+  const tabs=parent.role==='company'?choices:parent.role==='systems'?choices.filter(c=>c.role!=='company'):[];
+  const active=tabs.find(c=>c.id===selected)||parent;
   const key=active.role;
   const overview=key==='company'||key==='systems';
-  // Sidebar follows the account. Tabs follow the dashboard being viewed.
-  const tabs=key==='company'?choices:key==='systems'?choices.filter(c=>c.role!=='company'):[];
-  return {key,id:active.id,title:active.title,choices,tabs,
+  return {key,id:parent.id,title:parent.title,selected:active.id,choices,tabs,
     performance:key==='company'?data.performance:null,
     rows:overview?data.rows:data.rows.filter(t=>t.dept===key),
     week:overview||key==='projects'?data.week:[]};
@@ -63,7 +63,7 @@ export function showDashboardReturn(panel,previousHash){
 
 export function mountManagers(panel,navigate){
   document.querySelector('main').classList.add('admin-register-page');
-  let key,overview,performance,today=sydneyToday(),rows=[],week=[],loading=false,state;
+  let parentTitle,key,overview,performance,today=sydneyToday(),rows=[],week=[],loading=false,state;
   panel.innerHTML='<div class="adm manager"><header><h2>Dashboard</h2><small role="status">Loading…</small><button data-refresh>Refresh</button></header><div class="mgr-layout"><div class="mgr-body"></div><aside class="personal" hidden></aside></div></div>';
   const root=panel.firstElementChild,body=root.querySelector('.mgr-body'),status=root.querySelector('[role=status]');
   const layout=root.querySelector('.mgr-layout');
@@ -122,7 +122,7 @@ export function mountManagers(panel,navigate){
     if(!link||!boardKey(link.hash)||event.ctrlKey||event.metaKey||event.shiftKey||event.altKey)return;
     const scroll=body.querySelector('.adm-scroll');
     departure={origin:location.hash,target:link.hash,scope:root.dataset.scope,key,
-      title:key==='company'?'Company':departments[key],filters:state&&{...state},
+      title:parentTitle,filters:state&&{...state},
       personal:personal.selection(),expanded:body.querySelector('details')?.open,y:window.scrollY,left:scroll?.scrollLeft,top:scroll?.scrollTop};
     history.replaceState({...history.state,dashboardView:departure},'');
   });
@@ -208,7 +208,9 @@ export function mountManagers(panel,navigate){
     try{
       const data=await load('manager-dashboard');
       if(!root.isConnected)return;
-      const view=assignedDashboard(data,location.hash.split('/')[1]);
+      const [,parent,selected]=location.hash.split('/');
+      const view=assignedDashboard(data,parent,selected);
+      parentTitle=view.title;
       const restore=!key&&saved?.key===view.key&&saved.scope===data.scope?saved:null;
       const changed=key!==view.key||root.dataset.scope!==data.scope;
       root.dataset.scope=data.scope;
@@ -217,8 +219,8 @@ export function mountManagers(panel,navigate){
       personal.refresh(data,view,restore?.personal);
       root.dataset.dept=key;
       root.querySelector('h2').textContent=({systems:'Systems overview',company:'Company overview',admin:'Applications and approvals',projects:'Scheduling and installation',finance:'Payments and inventory'})[key];
-      document.querySelector('#page-title').textContent=key==='company'?'Company Dashboard':departments[key]+' Dashboard';
-      document.querySelector('#page-description').textContent=overview?'Admin, Projects and Accounts report to the Systems Manager.':'Reports to the Systems Manager';
+      document.querySelector('#page-title').textContent=view.title+' Dashboard';
+      document.querySelector('#page-description').textContent=['company','systems'].includes(view.id)?'Admin, Projects and Accounts report to the Systems Manager.':'Reports to the Systems Manager';
       const priorPane=restore?.personal?.pane||(!changed&&root.dataset.pane);
       if(restore?.filters){home();drill({dataset:{}},restore.filters);}
       else if(changed||!state||!body.firstChild){
@@ -244,5 +246,6 @@ export function mountManagers(panel,navigate){
   root.querySelector('[data-refresh]').onclick=refresh;
   refresh();
   const timer=setInterval(()=>{if(!document.hidden&&!root.querySelector('form')?.contains(document.activeElement))refresh();},30000);
-  panel._crossoverCleanup=()=>{clearInterval(timer);personal.close();};
+  panel._switchDashboard=refresh;
+  panel._crossoverCleanup=()=>{delete panel._switchDashboard;clearInterval(timer);personal.close();};
 }

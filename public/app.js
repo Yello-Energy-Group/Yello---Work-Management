@@ -212,8 +212,8 @@ function render(event) {
     const path='#dashboards/'+active.id;
     if(location.hash!==path)history.replaceState(history.state,'',path);
     const link=active.choices.map(c=>navItem({id:'dashboards/'+c.id,title:c.title,icon:'dashboard'},'',c.id===active.id)).join('');
-    tabList.hidden=active.choices.length===1;
-    tabList.innerHTML=tabList.hidden?'':active.choices.map(c=>'<button class="module-tab" id="tab-'+c.id+'" role="tab" aria-controls="module-panel" aria-selected="'+(c.id===active.id)+'" tabindex="'+(c.id===active.id?0:-1)+'" data-route="dashboards/'+c.id+'">'+c.title+'</button>').join('');
+    tabList.hidden=!active.tabs.length;
+    tabList.innerHTML=active.tabs.map(c=>'<button class="module-tab" id="tab-'+c.id+'" role="tab" aria-controls="module-panel" aria-selected="'+(c.id===active.id)+'" tabindex="'+(c.id===active.id?0:-1)+'" data-route="dashboards/'+c.id+'">'+c.title+'</button>').join('');
     if(tabList.hidden){panel.removeAttribute('role');panel.removeAttribute('aria-labelledby');}
     else {panel.setAttribute('role','tabpanel');panel.setAttribute('aria-labelledby','tab-'+active.id);}
     document.getElementById('sidebar-dashboards')?.remove();

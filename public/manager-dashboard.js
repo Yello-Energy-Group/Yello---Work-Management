@@ -26,7 +26,9 @@ export function assignedDashboard(data,requested){
   const active=choices.find(v=>v.id===requested||v.role===requested)||choices[0];
   const key=active.role;
   const overview=key==='company'||key==='systems';
-  return {key,id:active.id,title:active.title,choices,
+  // Sidebar follows the account. Tabs follow the dashboard being viewed.
+  const tabs=key==='company'?choices:key==='systems'?choices.filter(c=>c.role!=='company'):[];
+  return {key,id:active.id,title:active.title,choices,tabs,
     performance:key==='company'?data.performance:null,
     rows:overview?data.rows:data.rows.filter(t=>t.dept===key),
     week:overview||key==='projects'?data.week:[]};

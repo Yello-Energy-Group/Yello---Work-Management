@@ -75,6 +75,10 @@ for(const scope of ['company','systems','admin','projects','finance']){
   for(const role of ['company','systems','admin','projects','finance']){
     const selected=assignedDashboard(data,role==='finance'?'accounts':role);
     assert.equal(selected.key,expected.includes(role)?role:scope);
+    assert.deepEqual(selected.choices.map(v=>v.role),expected);
+    const tabs=selected.key==='company'?['company','systems','admin','projects','accounts']:
+      selected.key==='systems'?['systems','admin','projects','accounts']:[];
+    assert.deepEqual(selected.tabs.map(v=>v.id),tabs,scope+' viewing '+role);
     assert.equal(Boolean(selected.performance),selected.key==='company');
     if(!['company','systems'].includes(selected.key))assert(selected.rows.every(t=>t.dept===selected.key));
   }

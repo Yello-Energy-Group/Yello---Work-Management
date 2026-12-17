@@ -72,11 +72,89 @@
 .personal .pw-note-panel .pw-notes button {padding:12px}
 
 .personal .pw-tabs button {white-space:nowrap}
-.personal .pw-note-panel .pw-notes button {display:flex;align-items:center;gap:10px}
-.pw-notes .pw-summary {overflow:hidden;text-overflow:ellipsis}
-.personal .pw-tag {display:inline-block;padding:3px 8px;background:#e4f0f7;color:#154768;border-radius:5px;font-size:12px}
-.personal .pw-tag.important {color:#8d390b;background:#fff0d6}
-.personal .pw-tools label {display:flex;gap:8px;align-items:center;font-weight:600}
-.personal .pw-tools {flex-wrap:wrap}
-.personal .pw-row .pw-tag {margin:4px 5px 0 0}
-.personal .pw-note-panel .pw-tabs {border-bottom:1px solid #ccdcdf}
+
+/* Daily planner and notebook */
+.personal .desk {display:grid;grid-template-columns:214px minmax(0,1fr);border:1px solid #dde2ec;min-height:560px;border-radius:15px;font:14px/1.45 "Segoe UI",sans-serif;color:#242c42;--accent:#4453ac;--soft:#e7eafd}
+.personal .pw-note-panel {--accent:#8d5500;--soft:#ffedbb}
+.desk .rail {padding:18px 10px;background:#f8f9fc;border-right:1px solid #e0e4ee;max-height:690px;overflow:auto}
+.desk .rail>b {display:block;padding:0 12px 16px;font-size:20px}
+.desk .rail>small {margin:16px 12px 6px;font-size:10px;letter-spacing:.13em;font-weight:700}
+.desk .rail hr {border:0;border-top:1px solid #dde1eb;margin:14px 8px}
+.personal .desk button {font:inherit;color:inherit;background:transparent;border:none;text-align:left}
+.personal .desk .rail button {display:flex;align-items:center;gap:10px;width:100%;padding:10px;font-size:13px}
+.desk .rail button span {min-width:0;overflow-wrap:anywhere}
+.desk .rail small {margin-left:auto}
+.desk .rail svg {flex:none;color:var(--accent)}
+.desk .rail [data-id=late] svg,.todo .late {color:#bd3939}
+.desk .rail [data-id=star] svg {color:#be7200}
+.personal .desk .rail button:hover,.personal .desk .rail button[aria-pressed=true] {background:var(--soft);color:var(--accent);font-weight:600}
+.personal .desk .rail button:last-child {margin-top:10px;color:var(--accent);font-weight:600}
+.desk .canvas {min-width:0;position:relative}
+.pw-task-panel .canvas {background:#f1f4fb}
+.desk .desk-head {padding:23px 25px;position:relative;isolation:isolate}
+.pw-task-panel .desk-head {background:linear-gradient(115deg,#354993,#606dc7 55%,#a19cde);color:white}
+.personal .desk-head h2 {font:650 25px/1.3 "Segoe UI",sans-serif;color:inherit;overflow-wrap:anywhere;max-width:60%}
+.desk .land {position:absolute;inset:0 0 0 auto;width:65%;height:100%;z-index:-1}
+.desk-search {padding:12px 20px 0}
+.personal .desk-search input {border:none;background:#fff;width:100%;padding:10px 14px}
+.pw-note-panel .desk-search input[type=search] {background:#f1f3f6}
+.desk .desk-list {max-height:530px;overflow:auto;padding:14px 20px 24px}
+.desk .desk-list h4 {font-size:13px;color:#4e5877;margin:18px 0 8px}
+.desk .todo,.desk .quick,.desk .pw-source {display:flex;align-items:center;gap:8px;background:#fff;margin-bottom:5px;padding:6px 12px;border-radius:9px;box-shadow:0 1px 3px #23336912}
+.desk .pw-source .pw-row {width:100%;border:0}
+.desk .todo input {appearance:auto;accent-color:#15825f;width:19px;height:19px;flex:none;cursor:pointer}
+.desk .todo button[data-do=edit] {flex:1;overflow-wrap:anywhere;min-width:0}
+.desk .todo button[data-do=star] {display:flex;color:#727c98}
+.desk .todo button[data-do=star][aria-pressed=true] svg {fill:#ffc857;stroke:#ab6400}
+.desk .todo.finished b {text-decoration:line-through;color:#6d7585}
+.desk .todo .stage {color:#435198;font-size:11px;background:#eef1ff;padding:4px 8px;border-radius:16px}
+.desk .todo.finished .stage {background:#d8f5e7;color:#186549}
+.desk .todo:hover {box-shadow:0 0 0 1px #a9b9ea}
+.personal .quick {display:flex;flex-direction:row;padding:6px 10px;gap:4px;border:1px solid #bdc9ef}
+.personal .quick input[name=title] {flex:1;border:0}
+.personal .quick button {color:var(--accent);font-size:13px;font-weight:600}
+.desk-empty {display:grid;justify-items:center;text-align:center;gap:9px;padding:60px 18px;color:#626f85}
+.desk-empty svg {width:56px;height:56px;color:var(--accent);background:var(--soft);padding:13px;border-radius:18px}
+.desk-empty b {font-size:18px;color:#303851}
+.pw-note-panel .desk-head {display:flex;align-items:center;justify-content:space-between;padding-bottom:5px}
+.personal .desk button[data-do=new]:not(.capture) {background:#ffdc78;color:#493301;font-weight:600;border-radius:18px;padding:8px 14px}
+.personal .desk .capture {display:flex;justify-content:space-between;align-items:center;width:100%;background:white;border:1px solid #dfe3ea;border-radius:10px;box-shadow:0 2px 7px #26354918;padding:14px 18px;color:#5e687c}
+.papers {display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,210px),1fr));gap:12px}
+.personal .paper {border:1px solid #19253f20;border-radius:14px;padding:10px;display:flex;flex-direction:column;overflow:hidden}
+.personal .paper header {min-height:0;background:transparent;justify-content:space-between}
+.personal .paper header button {position:static;display:flex;gap:4px;align-items:center;font-size:12px}
+.personal .paper button:hover {background:#ffffff77}
+.personal .paper .paper-body {flex:1;width:100%;padding:8px;overflow-wrap:anywhere}
+.paper-body b {display:block;font-size:16px;margin-bottom:6px}
+.paper-body span {display:-webkit-box;-webkit-line-clamp:7;-webkit-box-orient:vertical;overflow:hidden;white-space:pre-line}
+.personal .paper footer {padding:8px;font-size:12px;color:#444f63;background:none;border:none}
+.personal .white {background:#fff}
+.personal .lemon {background:#fff1ab}
+.personal .mint {background:#cbf2df}
+.personal .sky {background:#d7edff}
+.personal .peach {background:#ffdfc9}
+.personal .lilac {background:#eae0ff}
+.personal .rose {background:#ffdbe6}
+.personal dialog {width:min(560px,94vw);border-radius:16px}
+.personal dialog.drawer {margin:0 0 0 auto;height:100dvh;max-height:100dvh;width:min(390px,95vw);border-radius:14px 0 0 14px;padding:16px}
+.personal dialog fieldset {display:grid;min-width:0;border:0;margin:0;padding:0;gap:12px}
+.personal dialog .dialog-title,.personal .swatches {display:flex;align-items:center;gap:9px}
+.personal dialog .dialog-title b {font-size:19px;margin-right:auto}
+.personal dialog .swatches button {width:26px;height:26px;border-radius:50%;border:1px solid #0002;padding:0}
+.personal .swatches button[aria-pressed=true] {outline:2px solid #2f4059;outline-offset:2px}
+.personal .note-edit {border-radius:10px;padding:16px}
+.personal .note-edit input[name=title],.personal .note-edit textarea {background:#ffffff77;font-size:15px}
+.personal .note-edit textarea,.personal .preview {min-height:170px;max-height:35vh;overflow:auto;white-space:pre-wrap;resize:vertical}
+.personal .preview label {display:inline-flex;align-items:center;gap:8px}
+.personal .preview input[type=checkbox] {width:auto}
+.personal .note-fields {display:grid;grid-template-columns:1fr 1fr;gap:10px}
+@media(max-width:810px){
+  .personal .desk {grid-template-columns:1fr}
+  .personal .desk .rail {display:flex;overflow:auto;padding:6px}
+  .personal .desk .rail button {white-space:nowrap;width:auto;margin:0}
+  .personal .desk .rail>:is(b,small,hr),.todo .stage {display:none}
+  .desk .desk-list {padding:12px}
+}
+.desk .desk-list h4 {text-align:left}
+.personal .note-edit [hidden] {display:none}
+.personal .note-edit .file-link {overflow-wrap:anywhere}

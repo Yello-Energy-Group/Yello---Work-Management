@@ -45,6 +45,16 @@ try{
   const done=run('s')[0];
   assert.ok(done.completed&&!done.ack);
   assert.ok(run('s',{...done,action:'ack'})[0].ack);
+  const archived=run('a',{...note,title:'Field visit',color:'mint',archived:true,upload:{name:'visit.txt',base64:'Q2hlY2s='}}).find(i=>i.id===note.id);
+  assert.ok(archived.archived&&archived.attachment.ref);
+  assert.equal(archived.color,'mint');
+  assert.deepEqual(run('owner'),[]);
+  assert.ok(!run('s').some(i=>i.attachment));
+  run('a',{...archived,removeFile:true,archived:false});
+  for(const kind of ['list','folder'])run('a',{...item(kind),text:'Site visits'});
+  assert.deepEqual(run('b'),[]);
+  const personal=run('a',{...task,id:randomUUID()}).at(-1);
+  assert.equal(run('a',{...personal,action:'star'}).at(-1).priority,'Normal');
   console.log('Workspace privacy, assignment, date checks, record links, stale writes and completion alerts passed.');
 }finally{
   unlinkSync(join(directory,'workspace.json'));

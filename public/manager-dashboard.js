@@ -89,13 +89,13 @@ export function mountManagers(panel,navigate){
   tabs.onclick=e=>{
     const name=e.target.dataset.pane;
     if(!name||!key)return;
-    if(name==='tasks')personal.mine();
+    if(name==='tasks')personal.day();
     selectPane(name);
   };
   cards.onclick=e=>{
     const b=e.target.closest('button');
     if(!b)return;
-    if(b.dataset.pane)tabs.querySelector('[data-pane="'+b.dataset.pane+'"]').click();
+    if(b.dataset.pane){if(b.dataset.pane==='tasks')personal.mine();selectPane(b.dataset.pane);}
     else drill(b);
   };
   const saved=history.state?.dashboardView||departure;
@@ -204,7 +204,13 @@ export function mountManagers(panel,navigate){
       root.querySelector('h2').textContent=({systems:'Systems overview',company:'Company overview',admin:'Applications and approvals',projects:'Scheduling and installation',finance:'Payments and inventory'})[key];
       document.querySelector('#page-title').textContent=view.title+' Dashboard';
       document.querySelector('#page-description').textContent=['company','systems'].includes(view.id)?'Admin, Projects and Accounts report to the Systems Manager.':'Reports to the Systems Manager';
-      const priorPane=restore?.personal?.pane||(!changed&&root.dataset.pane);
+      const entry=new URL(location.href);
+      const requested=entry.searchParams.get('workspace');
+      if(requested){
+        entry.searchParams.delete('workspace');
+        history.replaceState(history.state,'',entry);
+      }
+      const priorPane=restore?.personal?.pane||requested||(!changed&&root.dataset.pane);
       if(restore?.filters){home();drill({dataset:{}},restore.filters);}
       else if(changed||!state||!body.firstChild){
         const expanded=body.querySelector('details')?.open;

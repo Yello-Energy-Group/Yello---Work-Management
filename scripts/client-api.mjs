@@ -195,6 +195,15 @@ export async function handleClients(request,response,url,identity){
         const actor=identity?context.actor:userId||context.actor;
         if(!actor){json(response,403,{error:'Sign in first.'});return true;}
         const people=recipients(actor,scope);
+        const ref=url.searchParams.get('attachment');
+        if(ref){
+          const note=workspace(directory,actor,people).items.find(i=>i.kind==='note'&&i.attachment?.ref===ref);
+          if(!note){json(response,404,{error:'Attachment unavailable.'});return true;}
+          const bytes=await readFile(path.join(directory,'note-'+ref));
+          response.writeHead(200,{'Content-Type':'application/octet-stream','X-Content-Type-Options':'nosniff',
+            'Cache-Control':'no-store','Content-Disposition':"attachment; filename*=UTF-8''"+encodeURIComponent(note.attachment.name)});
+          response.end(bytes);return true;
+        }
         const input=request.method==='POST'?await readBody(request):undefined;
         try{
           const links=[];

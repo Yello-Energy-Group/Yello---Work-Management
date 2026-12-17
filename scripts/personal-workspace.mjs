@@ -1,5 +1,5 @@
 import {randomUUID} from 'node:crypto';
-import {mkdirSync,readFileSync,renameSync,writeFileSync} from 'node:fs';
+import {mkdirSync,readFileSync,renameSync,writeFileSync,unlinkSync} from 'node:fs';
 import {join} from 'node:path';
 import {dashboardScope} from './manager-dashboard.mjs';
 import {journeyShortcuts} from './journey-access.mjs';
@@ -35,7 +35,10 @@ export function workspace(directory,actor,people,input,links=[]){
     requireValue((old?.version||0)===input.version,'Item changed. Refresh before saving.');
     const now=new Date().toISOString();
     const item={id:input.id,creator:actor,version:input.version+1,updated:now};
-    if(input.action==='status'){
+    if(input.action==='star'){
+      requireValue(old?.kind==='task'&&old.assignee===actor&&!old.completed,'Only the assignee can star an open task.');
+      Object.assign(item,old,{priority:old.priority==='High'?'Normal':'High',version:old.version+1,updated:now});
+    }else if(input.action==='status'){
       requireValue(old?.kind==='task'&&old.assignee===actor&&['Open','In progress','Waiting','Completed'].includes(input.status),'Only the assigned person can update this task.');
       Object.assign(item,old,{status:input.status,updated:now,version:old.version+1,completed:input.status==='Completed'?now:null,ack:false});
     }else if(input.action==='ack'){
@@ -43,17 +46,33 @@ export function workspace(directory,actor,people,input,links=[]){
       Object.assign(item,old,{ack:true,version:old.version+1});
     }else{
       requireValue(!old||old.creator===actor,'Only the creator can edit this item.');
-      requireValue(['task','event','note'].includes(input.kind)&&(!old||old.kind===input.kind),'Invalid type.');
+      requireValue(['task','event','note','folder','list'].includes(input.kind)&&(!old||old.kind===input.kind),'Invalid type.');
       item.kind=input.kind;
-      requireValue(typeof input.text==='string'&&input.text.trim()&&input.text.length<=(item.kind==='note'?5000:250),'Enter a title or note within the length limit.');
+      requireValue(typeof input.text==='string'&&(input.text.trim()||item.kind==='note'&&typeof input.title==='string'&&input.title.trim())&&input.text.length<=(item.kind==='note'?5000:250),'Enter a title or note within the length limit.');
       item.text=input.text.trim();
       if(item.kind!=='event'){
         const category=input.category??old?.category??'General';
         requireValue(typeof category==='string'&&category.trim()&&category.length<=32,'Choose a category of up to 32 characters.');
         item.category=category.trim();
       }
-      if(item.kind==='note')item.pinned=!!input.pinned;
-      else{
+      if(item.kind==='folder'||item.kind==='list'){
+        requireValue(item.text.length<=32&&!items.some(i=>i.creator===actor&&i.kind===item.kind&&i.text.toLowerCase()===item.text.toLowerCase()),'Use a unique name up to 32 characters.');
+      }else if(item.kind==='note'){
+        requireValue(!input.title||typeof input.title==='string'&&input.title.length<=140,'Title too long.');
+        requireValue(!input.reminder||validDate(input.reminder),'Invalid reminder.');
+        Object.assign(item,{title:input.title||'',pinned:!!input.pinned,archived:!!input.archived,
+          reminder:input.reminder||'',color:['white','lemon','mint','sky','peach','lilac','rose'].includes(input.color)?input.color:'white'});
+        if(old?.attachment&&!input.removeFile)item.attachment=old.attachment;
+        if(input.upload){
+          const {name,base64}=input.upload;
+          requireValue(typeof name==='string'&&name.length<=160&&/\.(pdf|png|jpe?g|txt)$/i.test(name)&&
+            typeof base64==='string'&&base64.length<=2796204&&/^[a-zA-Z0-9+/]+=*$/.test(base64),'Attach a PDF, PNG, JPG or TXT up to 2 MB.');
+          const ref=randomUUID();
+          mkdirSync(directory,{recursive:true});
+          writeFileSync(join(directory,'note-'+ref),Buffer.from(base64,'base64'),{mode:0o600,flag:'wx'});
+          item.attachment={name,ref};
+        }
+      }else{
         requireValue(validDate(input.date),'Choose a valid date.');
         item.date=input.date;
         requireValue(!input.url||links.includes(input.url)||old?.url===input.url,'Select an available record.');
@@ -62,6 +81,8 @@ export function workspace(directory,actor,people,input,links=[]){
           requireValue(/^([01]\d|2[0-3]):[0-5]\d$/.test(input.time),'Choose a valid time.');
           item.time=input.time;
         }else{
+          requireValue(!input.description||typeof input.description==='string'&&input.description.length<=5000,'Description too long.');
+          item.description=input.description||'';
           requireValue(people.some(p=>p.id===input.assignee),'Choose an authorised assignee.');
           requireValue(['Normal','High','Low'].includes(input.priority),'Choose a priority.');
           requireValue(!input.reminder||validDate(input.reminder)&&input.reminder<=item.date,'Reminder must be on or before the due date.');
@@ -77,6 +98,9 @@ export function workspace(directory,actor,people,input,links=[]){
     const temp=file+'.'+randomUUID();
     writeFileSync(temp,JSON.stringify(items),{mode:0o600});
     renameSync(temp,file);
+    if(old?.attachment&&old.attachment.ref!==item.attachment?.ref){
+      try{unlinkSync(join(directory,'note-'+old.attachment.ref));}catch(e){if(e.code!=='ENOENT')console.warn('Could not clean up a replaced note attachment.');}
+    }
   }
   return {actor,people,items:items.filter(visible)};
 }

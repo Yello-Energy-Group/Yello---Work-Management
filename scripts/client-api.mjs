@@ -178,13 +178,14 @@ export async function handleClients(request,response,url,identity){
   const paymentContext={...context,accountsCheck,paymentAuthority:!identity&&context.role==='management'&&['accountant','senior-management'].includes(paymentRole)?paymentRole:''};
   if(!url.pathname.startsWith('/api/'))return false;
   try{
-    if(!['management','rep'].includes(context.role)){json(response,403,{error:'No authorised review role configured.'});return true;}
+    const sharedTasks=!!identity&&['rep','finance'].includes(context.role)&&url.pathname==='/api/personal-workspace';
+    if(!sharedTasks&&!['management','rep'].includes(context.role)){json(response,403,{error:'No authorised review role configured.'});return true;}
     if(request.headers.origin&&request.headers.origin!==`http://${request.headers.host}`){json(response,403,{error:'Cross-origin requests are not allowed.'});return true;}
     if(url.pathname==='/api/dashboard-activity'||url.pathname==='/api/manager-dashboard'||url.pathname==='/api/personal-workspace'){
       const personal=url.pathname==='/api/personal-workspace';
       if(request.method!=='GET'&&!(personal&&request.method==='POST')){json(response,405,{error:'Read only.'});return true;}
       const scope=dashboardScope(identity?paymentContext:{...paymentContext,actor:userId||context.actor,companyPreview:localPreview&&(!userId||userId==='vick')});
-      if(!scope){json(response,403,{error:'No dashboard assignment.'});return true;}
+      if(!scope&&!(personal&&identity)){json(response,403,{error:'No dashboard assignment.'});return true;}
       if(url.pathname==='/api/dashboard-activity'){
         const events=dashboardActivity(scope,url.searchParams.get('view'),records.filter(r=>canAccess(r,context)).flatMap(r=>jobHistory(r)));
         if(!events)json(response,403,{error:'Dashboard access denied.'});
@@ -194,8 +195,11 @@ export async function handleClients(request,response,url,identity){
       if(personal){
         const actor=identity?context.actor:userId||context.actor;
         if(!actor){json(response,403,{error:'Sign in first.'});return true;}
-        const people=recipients(actor,scope);
+        const demo=localPreview&&!identity?[{id:'demo-sales',label:'Sales · Demo'},{id:'demo-accounts',label:'Accounts · Demo'},{id:'demo-work',label:'Work CRM · Demo'}]:[];
+        const people=recipients(actor,scope,process.env,identity?.online||demo);
+        const tasksOnly=!scope||context.role==='rep'||(context.role==='finance'&&!identity?.financeRows);
         const ref=url.searchParams.get('attachment');
+        if(ref&&tasksOnly){json(response,403,{error:'Unavailable.'});return true;}
         if(ref){
           const note=workspace(directory,actor,people).items.find(i=>i.kind==='note'&&i.attachment?.ref===ref);
           if(!note){json(response,404,{error:'Attachment unavailable.'});return true;}
@@ -207,12 +211,27 @@ export async function handleClients(request,response,url,identity){
         const input=request.method==='POST'?await readBody(request):undefined;
         try{
           const links=[];
-          if(input?.url){
+          if(tasksOnly&&input&&(!['task','list','notice'].includes(input.kind)||input.url&&!input.action)){json(response,403,{error:'Task access only.'});return true;}
+          let boardRows=[];
+          if(identity?.financeRows){
+            boardRows=identity.financeRows;
+            links.push(...boardRows.map(t=>t.url));
+          }else if(!tasksOnly){
             const visible=records.filter(r=>canAccess(r,context));
             const payments=['finance','systems','company'].includes(scope)?visible.map(paymentView).filter(Boolean):[];
-            links.push(...dashboardData(scope,visible.map(r=>project(r,paymentContext)),payments,rosterExceptions).rows.map(t=>t.url));
+            boardRows=dashboardData(scope,visible.map(r=>project(r,paymentContext)),payments,rosterExceptions).rows;
+            links.push(...boardRows.map(t=>t.url));
           }
-          json(response,200,{...workspace(directory,actor,people,input,links),preview:!identity});
+          const result=workspace(directory,actor,people,input,links,{rows:boardRows,scope:tasksOnly?null:scope});
+          if(tasksOnly){
+            const tasks=new Set(result.items.filter(i=>i.kind==='task').map(i=>i.id));
+            result.items=result.items.filter(i=>['task','list'].includes(i.kind)||i.kind==='notice'&&tasks.has(i.source)).map(i=>({...i,url:''}));
+          }
+          for(const item of result.items){
+            if(item.url&&!links.includes(item.url))item.url='';
+            if(item.kind==='notice')delete item.key;
+          }
+          json(response,200,{...result,preview:!identity});
         }catch(e){
           if(e.cause!=='workspace')throw e;
           json(response,409,{error:e.message});

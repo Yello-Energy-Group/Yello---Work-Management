@@ -158,3 +158,31 @@
 .desk .desk-list h4 {text-align:left}
 .personal .note-edit [hidden] {display:none}
 .personal .note-edit .file-link {overflow-wrap:anywhere}
+.personal .pw-reminder .note-fields[hidden]{display:none}
+.personal .pw-reminder .note-fields{margin-top:8px}
+.personal .pw-reminder button{color:#315195;background:#f0f4ff}
+.personal .note-edit>.note-fields{grid-template-columns:1fr}
+.personal .pw-people,.personal .pw-progress {display:grid;gap:7px;border:1px solid #dde2ec;border-radius:10px;padding:12px;max-height:185px;overflow:auto;overflow-wrap:anywhere}
+.personal .pw-people label,.pw-progress div {display:flex;align-items:center;gap:8px;font-weight:400}
+.personal .pw-people input[type=checkbox]{width:17px;height:17px;flex:none;accent-color:#4453ac}
+.pw-progress div{justify-content:space-between;color:#42507c}
+.pw-progress span{max-width:60%}
+.manager[data-personal=ready][data-pane=notifications] .mgr-body,.manager:not([data-pane=notifications]) .personal .pw-alerts {display:none}
+.manager[data-pane=notifications] .mgr-layout:has(.personal:not([hidden])) {display:block}
+.pw-alerts .pw-tools {padding:12px}
+.personal .pw-alerts .pw-list {max-height:60vh}
+.pw-alerts .pw-row,.notice-actions {display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+.pw-alerts .pw-row>div:first-child {min-width:200px}
+.personal .notice-actions button {padding:8px}
+.personal .notice-actions button:last-child {background:#087c73;color:white}
+.mo-feed button.mo-event {width:100%;text-align:left}
+.personal .thread {display:grid;gap:8px}
+.personal .replies {max-height:180px;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere}
+.personal .replies article {background:#eef4fa;padding:8px;margin:5px 0;border-radius:8px}
+.personal .thread button {justify-self:end}
+.team-inbox {--dept:#245378;max-width:1200px;margin:auto;padding:20px}
+.team-inbox[data-pane=notifications] .personal {display:grid}
+.team-inbox[data-pane=notifications] .personal .pw-alerts {grid-column:1/-1}
+
+.notice-state{display:inline-block;background:#e2edff;color:#205194;border-radius:5px;padding:2px 7px;margin-top:4px}
+.notice-state[data-state=Acknowledged],.team-inbox button[aria-pressed=true]{background:#d9f4ef;color:#07564f}

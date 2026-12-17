@@ -1,20 +1,18 @@
 import {randomUUID} from 'node:crypto';
 import {mkdirSync,readFileSync,renameSync,writeFileSync,unlinkSync} from 'node:fs';
 import {join} from 'node:path';
-import {dashboardScope} from './manager-dashboard.mjs';
-import {journeyShortcuts} from './journey-access.mjs';
-
-export function recipients(actor,scope,env=process.env){
-  const people=[{id:actor,label:'Me'}];
-  const labels={admin:'Admin',projects:'Projects',finance:'Accounts',systems:'Systems'};
-  const ids=['ADMIN','PROJECTS','ACCOUNTS_REVIEW','SYSTEMS'].flatMap(k=>
-    (env['WORK_CRM_'+k+'_USER_IDS']||'').split(',').map(v=>v.trim()).filter(Boolean));
-  const allowed=scope==='company'?Object.keys(labels):scope==='systems'?['admin','projects','finance']:[];
-  for(const id of new Set(ids)){
-    const role=dashboardScope({role:'management',actor:id,systemsReview:journeyShortcuts(id,env)},env);
-    if(id!==actor&&allowed.includes(role))people.push({id,label:labels[role]+' · '+id});
+// Only trusted directory entries and identities verified by the sign-in gate.
+export function recipients(actor,scope,env=process.env,online=[]){
+  const people=new Map([[actor,'Me']]);
+  const add=(id,label)=>{if(id&&id!==actor)people.set(id,label||id);};
+  for(const [role,title] of Object.entries({COMPANY:'Company',ADMIN:'Admin',PROJECTS:'Projects',ACCOUNTS_REVIEW:'Accounts',SYSTEMS:'Systems',SALES:'Sales',PORTAL:'Portal'})){
+    for(const id of (env['WORK_CRM_'+role+'_USER_IDS']||'').split(',').map(v=>v.trim()).filter(Boolean))add(id,title+' · '+id);
   }
-  return people;
+  add(env.WORK_CRM_OWNER_USER_ID,'Company');
+  add(env.WORK_CRM_QA_MEMBER_ID,'Work CRM');
+  for(const p of online)add(p.id,p.label);
+  for(const [id,label] of Object.entries(JSON.parse(env.WORK_CRM_TASK_MEMBERS||'{}')))if(typeof label==='string')add(id,label);
+  return Array.from(people,([id,label])=>({id,label}));
 }
 
 function validDate(v){
@@ -22,12 +20,64 @@ function validDate(v){
 }
 function requireValue(ok,message){if(!ok)throw new Error(message,{cause:'workspace'});}
 
+function participants(task){
+  if(task?.kind!=='task')return [];
+  return task.members||[{id:task.assignee,status:task.status,completed:task.completed||null}];
+}
+function setReminder(item,input){
+  const date=input.reminder||'',time=input.reminderTime||'';
+  requireValue(!date||validDate(date),'Choose a valid reminder date.');
+  requireValue(!time||date&&typeof time==='string'&&/^([01]\d|2[0-3]):[0-5]\d$/.test(time),'Choose a valid Sydney time.');
+  requireValue(item.kind!=='task'||!date||date<=item.date,'Reminder must be on or before the due date.');
+  item.reminder=date;item.reminderTime=time;
+}
+
+const localTime=new Intl.DateTimeFormat('sv-SE',{timeZone:'Australia/Sydney',year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',hourCycle:'h23'});
+function syncNotices(items,actor,boards,now){
+  const known=new Set(items.filter(n=>n.kind==='notice'&&n.creator===actor).map(n=>n.key));
+  const add=(key,text,reason,extra)=>{
+    if(known.has(key))return;
+    known.add(key);
+    items.push({id:randomUUID(),kind:'notice',creator:actor,key,text,reason,updated:now,version:1,status:'New',...extra});
+  };
+  for(const row of boards){
+    if(!row.notification||row.done)continue;
+    const key=JSON.stringify([row.dept,row.r.id,row.area,row.url,row.status,row.next,row.date,row.detail]);
+    add(key,row.r.fields['Preferred Name']||row.r.fields['Client Name']||row.r.id,row.next,
+      {dept:row.dept,url:row.url,area:row.area,date:row.date});
+  }
+  const time=localTime.format(new Date(now));
+  for(const t of items.filter(i=>['task','note'].includes(i.kind))){
+    const assigned=participants(t).some(m=>m.id===actor);
+    if(t.creator!==actor&&!assigned)continue;
+    const text=t.title||t.text.slice(0,140);
+    if(t.kind==='task'){
+      if(assigned&&t.creator!==actor&&!t.completed)add('assign:'+t.id,text,'Assigned by '+t.creator,{source:t.id});
+      for(const post of t.messages||[]){
+        if(post.by!==actor)add('message:'+t.id+post.at,text,'Reply from '+post.by+' · '+post.text.slice(0,160),{source:t.id});
+      }
+      for(const change of t.changes||[]){
+        if(change.by!==actor)add('progress:'+t.id+change.at,text,change.status+' · '+change.by,{source:t.id});
+      }
+    }
+    if((assigned||t.kind==='note')&&t.reminder&&!t.archived&&!t.completed&&t.reminder+' '+(t.reminderTime||'00:00')<=time){
+      add('remind:'+t.id+t.reminder+t.reminderTime,text,(assigned?'Task':'Note')+' reminder · '+t.reminder+' '+(t.reminderTime||''),{source:t.id});
+    }
+  }
+}
+
 // One synchronous read/modify/rename per request in the single-process CRM server.
-export function workspace(directory,actor,people,input,links=[]){
+export function workspace(directory,actor,people,input,links=[],inbox=null){
   const file=join(directory,'workspace.json');
   let items=[];
   try{items=JSON.parse(readFileSync(file,'utf8'));}catch(e){if(e.code!=='ENOENT')throw e;}
-  const visible=x=>x.creator===actor||x.assignee===actor;
+  const visible=x=>x.creator===actor||participants(x).some(m=>m.id===actor);
+  const persist=()=>{
+    mkdirSync(directory,{recursive:true});
+    const temp=file+'.'+randomUUID();
+    writeFileSync(temp,JSON.stringify(items),{mode:0o600});
+    renameSync(temp,file);
+  };
   if(input!==undefined){
     requireValue(input&&typeof input.id==='string'&&/^[a-f0-9-]{36}$/.test(input.id),'Invalid item.');
     const old=items.find(x=>x.id===input.id);
@@ -35,12 +85,23 @@ export function workspace(directory,actor,people,input,links=[]){
     requireValue((old?.version||0)===input.version,'Item changed. Refresh before saving.');
     const now=new Date().toISOString();
     const item={id:input.id,creator:actor,version:input.version+1,updated:now};
-    if(input.action==='star'){
-      requireValue(old?.kind==='task'&&old.assignee===actor&&!old.completed,'Only the assignee can star an open task.');
+    if(input.action==='notice'){
+      requireValue(old?.kind==='notice'&&old.status!=='Completed'&&old.creator===actor&&['Acknowledged','Completed'].includes(input.status),'Invalid notification.');
+      Object.assign(item,old,{status:input.status,version:old.version+1,actionAt:now});
+    }else if(input.action==='message'){
+      requireValue(old?.kind==='task'&&!old.completed,'Reopen the task to reply.');
+      requireValue(typeof input.message==='string'&&input.message.trim()&&input.message.length<=2000,'Enter a reply up to 2,000 characters.');
+      Object.assign(item,old,{messages:[...(old.messages||[]),{by:actor,at:now,text:input.message.trim()}],updated:now,version:old.version+1});
+    }else if(input.action==='star'){
+      requireValue(participants(old).some(m=>m.id===actor)&&!old.completed,'Only the assignee can star an open task.');
       Object.assign(item,old,{priority:old.priority==='High'?'Normal':'High',version:old.version+1,updated:now});
     }else if(input.action==='status'){
-      requireValue(old?.kind==='task'&&old.assignee===actor&&['Open','In progress','Waiting','Completed'].includes(input.status),'Only the assigned person can update this task.');
-      Object.assign(item,old,{status:input.status,updated:now,version:old.version+1,completed:input.status==='Completed'?now:null,ack:false});
+      const owner=old?.creator===actor;
+      const closing=input.status==='Completed';
+      requireValue(old?.kind==='task'&&['Open','In progress','Waiting','Partial complete','Completed'].includes(input.status),'Invalid task status.');
+      requireValue(owner||(!closing&&!old.completed&&participants(old).some(m=>m.id===actor)),'Only the task creator may complete or reopen this task.');
+      const members=participants(old).map(m=>m.id!==actor||closing?m:{...m,status:input.status,at:now});
+      Object.assign(item,old,{members,changes:[...(old.changes||[]),{by:actor,status:input.status,at:now}],status:input.status,completed:closing?now:null,updated:now,version:old.version+1,ack:false});
     }else if(input.action==='ack'){
       requireValue(old?.creator===actor&&old.kind==='task'&&old.completed,'Completion unavailable.');
       Object.assign(item,old,{ack:true,version:old.version+1});
@@ -59,9 +120,9 @@ export function workspace(directory,actor,people,input,links=[]){
         requireValue(item.text.length<=32&&!items.some(i=>i.creator===actor&&i.kind===item.kind&&i.text.toLowerCase()===item.text.toLowerCase()),'Use a unique name up to 32 characters.');
       }else if(item.kind==='note'){
         requireValue(!input.title||typeof input.title==='string'&&input.title.length<=140,'Title too long.');
-        requireValue(!input.reminder||validDate(input.reminder),'Invalid reminder.');
+        setReminder(item,input);
         Object.assign(item,{title:input.title||'',pinned:!!input.pinned,archived:!!input.archived,
-          reminder:input.reminder||'',color:['white','lemon','mint','sky','peach','lilac','rose'].includes(input.color)?input.color:'white'});
+          color:['white','lemon','mint','sky','peach','lilac','rose'].includes(input.color)?input.color:'white'});
         if(old?.attachment&&!input.removeFile)item.attachment=old.attachment;
         if(input.upload){
           const {name,base64}=input.upload;
@@ -76,31 +137,46 @@ export function workspace(directory,actor,people,input,links=[]){
         requireValue(validDate(input.date),'Choose a valid date.');
         item.date=input.date;
         requireValue(!input.url||links.includes(input.url)||old?.url===input.url,'Select an available record.');
-        item.url=input.url||'';
+        item.url=old?.url&&!links.includes(old.url)?old.url:input.url||'';
         if(item.kind==='event'){
           requireValue(/^([01]\d|2[0-3]):[0-5]\d$/.test(input.time),'Choose a valid time.');
           item.time=input.time;
         }else{
           requireValue(!input.description||typeof input.description==='string'&&input.description.length<=5000,'Description too long.');
           item.description=input.description||'';
-          requireValue(people.some(p=>p.id===input.assignee),'Choose an authorised assignee.');
+          const ids=input.assignees??[input.assignee];
+          requireValue(Array.isArray(ids)&&ids.length&&ids.every(id=>people.some(p=>p.id===id)||participants(old).some(m=>m.id===id)),'Select at least one authorised assignee.');
+          const previous=participants(old);
+          item.messages=old?.messages||[];
+          item.changes=old?.changes||[];
+          item.noticeId=old?.noticeId||'';
+          if(!old&&input.noticeId){
+            const notice=items.find(i=>i.kind==='notice'&&i.creator===actor&&i.id===input.noticeId);
+            requireValue(notice&&!notice.taskId&&notice.status!=='Completed','This notification has already been handled.');
+            notice.taskId=item.id;notice.status='Acknowledged';notice.version++;notice.actionAt=now;
+            item.noticeId=notice.id;
+          }
+          item.members=[...new Set(ids)].map(id=>previous.find(m=>m.id===id)||{id,status:'Open',completed:null});
           requireValue(['Normal','High','Low'].includes(input.priority),'Choose a priority.');
-          requireValue(!input.reminder||validDate(input.reminder)&&input.reminder<=item.date,'Reminder must be on or before the due date.');
+          setReminder(item,input);
           requireValue(!old?.completed,'Reopen the task before editing.');
-          Object.assign(item,{assignee:input.assignee,priority:input.priority,reminder:input.reminder||'',
-            status:old?.assignee===input.assignee?old.status:'Open'});
+          Object.assign(item,{assignee:item.members[0].id,priority:input.priority,status:old?.status||'Open'});
         }
       }
     }
     if(old)items[items.indexOf(old)]=item;
     else items.push(item);
-    mkdirSync(directory,{recursive:true});
-    const temp=file+'.'+randomUUID();
-    writeFileSync(temp,JSON.stringify(items),{mode:0o600});
-    renameSync(temp,file);
+    persist();
     if(old?.attachment&&old.attachment.ref!==item.attachment?.ref){
       try{unlinkSync(join(directory,'note-'+old.attachment.ref));}catch(e){if(e.code!=='ENOENT')console.warn('Could not clean up a replaced note attachment.');}
     }
   }
-  return {actor,people,items:items.filter(visible)};
+  if(inbox){
+    const count=items.length;
+    syncNotices(items,actor,inbox.rows,new Date().toISOString());
+    if(count!==items.length)persist();
+  }
+  const ids=new Set(items.filter(visible).map(i=>i.id));
+  return {actor,people,items:items.filter(i=>visible(i)&&(i.kind!=='notice'||(
+    (!i.source||ids.has(i.source))&&(!i.dept||inbox?.scope===i.dept||['company','systems'].includes(inbox?.scope)))))};
 }

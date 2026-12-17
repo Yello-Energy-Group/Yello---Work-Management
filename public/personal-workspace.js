@@ -10,7 +10,7 @@ const boardLinks={admin:[['order-management','Orders'],['grid-management','Grid'
   finance:[['payment-management/client-ready','Client Ready'],['inventory-management','Inventory']]};
 
 const categoryOf=item=>item?.category||'General';
-const progress=[['Open','To do'],['In progress','Working on it'],['Waiting','Waiting'],['Completed','Completed']];
+const progress=[['Open','To do'],['In progress','Working on it'],['Waiting','Waiting'],['Partial complete','Partial complete'],['Completed','Completed']];
 const progressLabel=status=>progress.find(([id])=>id===status)?.[1]||status;
 const icons={
  sun:'M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1 1m12 12 1 1M5 19l1-1M18 6l1-1M17 12a5 5 0 1 1-10 0 5 5 0 1 1 10 0',
@@ -34,11 +34,18 @@ const menu=(action,id,label,symbol,count,selected)=>'<button type="button" data-
 const scenery='<svg class="land" viewBox="0 0 500 100" preserveAspectRatio="none" aria-hidden="true"><circle cx="405" cy="45" r="26" fill="#ffe7a5"/><path fill="#ffffff30" d="M100 100L310 46 365 68 460 37 500 53V100Z"/><path fill="#ffffff42" d="M180 100L320 72 383 83 500 51V100Z"/><path fill="#12276244" d="M230 100Q380 45 500 86V100Z"/></svg>';
 const panel=(kind)=>'<section class="pw-'+kind+'-panel desk"><div class="rail"></div><div class="canvas"><div class="desk-head"></div><div class="desk-search"><input type="search" aria-label="Search '+kind+'s" placeholder="Search '+kind+'s…"></div><div class="desk-list"></div></div></section>';
 
+const clock=new Intl.DateTimeFormat('en-GB',{timeZone:'Australia/Sydney',hour:'2-digit',minute:'2-digit',hourCycle:'h23'});
+export function reminderDue(item,today=sydneyToday(),time=clock.format(new Date())){
+  return !!item.reminder&&!item.completed&&!item.archived&&
+    (item.reminder<today||item.reminder===today&&(item.reminderTime||'00:00')<=time);
+}
+const reminderLabel=i=>dateLabel(i.reminder)+(i.reminderTime?' · '+i.reminderTime:'');
 export function personalWorkspace(root,selectPane){
   const side=root.querySelector('.personal'),find=s=>side.querySelector(s);
   let data,rows=[],scope,key,day=sydneyToday(),filter='day',noteGroup='all',serial=0;
   let timer,draft,dirty=false,writing=Promise.resolve(),reading=Promise.resolve();
-  let queue=Promise.resolve();
+  let queue=Promise.resolve(),noticeSearch='',noticeFilter='';
+  const display=id=>data.people.find(p=>p.id===id)?.label||id;
   side.innerHTML=`
     <div class="pw-title"><strong>My workspace</strong><small></small></div>
     <small class="pw-preview" hidden>Shared preview account · Use sample notes only</small>
@@ -54,7 +61,11 @@ export function personalWorkspace(root,selectPane){
   const msg=find('[role=status]'),dialog=find('dialog'),tasksPanel=find('.pw-task-panel'),notesPanel=find('.pw-note-panel');
   const feedback=text=>{msg.hidden=!text;msg.textContent=text;};
   const items=kind=>data.items.filter(i=>i.kind===kind);
-  const mine=t=>t.assignee===data.actor;
+  const members=t=>t.members||[{id:t.assignee,status:t.status}];
+  const mine=t=>members(t).some(m=>m.id===data.actor);
+  const creator=t=>t.creator===data.actor;
+  const delegated=t=>creator(t)&&members(t).some(m=>m.id!==data.actor);
+  const names=t=>members(t).map(m=>display(m.id)).join(', ');
   const linked=url=>rows.some(r=>r.url===url);
   const taskLink=t=>t.url&&linked(t.url)?'<a href="'+esc(t.url)+'">Open record ↗</a>':'';
   const cats=kind=>[...new Set([...(kind==='note'?['General','Client notes','Meetings','Training','Ideas']:['General']),...items(kind==='note'?'folder':'list').map(x=>x.text),...items(kind).map(categoryOf)])];
@@ -62,6 +73,7 @@ export function personalWorkspace(root,selectPane){
   const source=t=>'<a class="pw-source" href="'+esc(t.url)+'">'+row(person(t),t.next+' · '+t.area,'↗',t.risk?'late':'')+'</a>';
   function counts(){
     if(!data)return;
+    notices();
     root.querySelectorAll('[data-personal-count]').forEach(el=>{
       el.textContent=el.dataset.personalCount==='notes'?items('note').filter(n=>!n.archived).length:items('task').filter(t=>mine(t)&&!t.completed).length;
     });
@@ -70,27 +82,28 @@ export function personalWorkspace(root,selectPane){
     const today=sydneyToday(),tasks=items('task'),open=tasks.filter(t=>!t.completed),own=open.filter(mine);
     const board=rows.filter(t=>!t.done&&(t.notification||t.risk||t.today));
     const groups=[
-      ['day','My Day','sun',own.filter(t=>t.date<=today||t.reminder&&t.reminder<=today)],
+      ['day','My Day','sun',own.filter(t=>t.date<=today||reminderDue(t,today))],
       ['star','Important','star',own.filter(t=>t.priority==='High')],
       ['late','Overdue','clock',own.filter(t=>t.date<today)],
       ['next','Upcoming','date',own.filter(t=>t.date>today)],
       ['Mine','Assigned to me','user',own],
-      ['Sent','Assigned by me','send',open.filter(t=>!mine(t))],
+      ['Sent','Assigned by me','send',open.filter(delegated)],
+      ['partial','Partial complete','clock',open.filter(t=>t.status==='Partial complete'||members(t).some(m=>m.status==='Partial complete'))],
       ['Board','System tasks','board',board],
       ['Done','Completed','done',tasks.filter(t=>t.completed)],
       ...cats('task').map(c=>['cat:'+c,c,'list',own.filter(t=>categoryOf(t)===c)])
     ];
     const group=groups.find(g=>g[0]===filter)||groups[0];
-    tasksPanel.querySelector('.rail').innerHTML='<b>Tasks</b>'+groups.map(([id,label,symbol,list],i)=>(i===8?'<hr><small>MY LISTS</small>':'')+menu('filter',id,label,symbol,list.length,group[0])).join('')+button('list','＋ New list');
+    tasksPanel.querySelector('.rail').innerHTML='<b>Tasks</b>'+groups.map(([id,label,symbol,list],i)=>(i===9?'<hr><small>MY LISTS</small>':'')+menu('filter',id,label,symbol,list.length,group[0])).join('')+button('list','＋ New list');
     tasksPanel.querySelector('.desk-head').innerHTML=scenery+'<h2>'+esc(group[1])+'</h2><span>'+dateLabel(today,{weekday:'long',day:'numeric',month:'long'})+'</span>';
     const list=tasksPanel.querySelector('.desk-list');
-    const visible=group[3].filter(t=>matches(tasksPanel,t.r?person(t)+' '+t.next+' '+t.area:[t.text,t.description,t.category,t.status,t.assignee].join(' ')));
+    const visible=group[3].filter(t=>matches(tasksPanel,t.r?person(t)+' '+t.next+' '+t.area:[t.text,t.description,t.category,t.status,names(t)].join(' ')));
     const pending=list.querySelector('.quick input')?.value||'';
     const add=filter==='Board'?'':'<form class="quick"><input name="title" required maxlength="250" placeholder="＋  Add a task" aria-label="Task title"><button>Details →</button></form>';
     const taskRow=t=>{
       const id=t.id,star=t.priority==='High';
-      return '<div class="todo '+(t.completed?'finished':'')+'">'+(mine(t)?'<input type="checkbox" data-complete="'+id+'" aria-label="Complete '+esc(t.text)+'" '+(t.completed?'checked':'')+'>':icon('send'))+
-        '<button data-do="edit" data-id="'+id+'"><b>'+esc(t.text)+'</b><small><span class="'+(!t.completed&&t.date<today?'late':'')+'">'+dateLabel(t.date)+'</span> · '+esc(categoryOf(t))+(t.creator!==data.actor?' · From '+esc(t.creator):!mine(t)?' · To '+esc(t.assignee):'')+(t.url?' · Linked record':'')+'</small></button>'+
+      return '<div class="todo '+(t.completed?'finished':'')+'">'+(creator(t)?'<input type="checkbox" data-complete="'+id+'" aria-label="Complete '+esc(t.text)+'" '+(t.completed?'checked':'')+'>':icon('send'))+
+        '<button data-do="edit" data-id="'+id+'"><b>'+esc(t.text)+'</b><small><span class="'+(!t.completed&&t.date<today?'late':'')+'">'+dateLabel(t.date)+'</span> · '+esc(categoryOf(t))+(creator(t)?'':' · From '+esc(display(t.creator)))+(members(t).length>1||delegated(t)?' · '+esc(names(t)):'')+(t.url?' · Linked record':'')+(t.reminder&&!t.completed?' · Reminder '+reminderLabel(t):'')+'</small></button>'+
         '<span class="stage">'+progressLabel(t.status)+'</span>'+
         (mine(t)&&!t.completed?'<button data-do="star" data-id="'+id+'" aria-label="Mark important" aria-pressed="'+star+'">'+icon('star')+'</button>':star?icon('star'):'')+'</div>';
     };
@@ -98,7 +111,7 @@ export function personalWorkspace(root,selectPane){
     let html='';
     if(filter==='Board')html=visible.map(source).join('');
     else if(filter==='Done')html=visible.map(taskRow).join('');
-    else for(const [id,name] of progress.slice(0,3)){
+    else for(const [id,name] of progress.slice(0,-1)){
       const part=visible.filter(t=>t.status===id);
       if(part.length)html+='<h4>'+name+' · '+part.length+'</h4>'+part.map(taskRow).join('');
     }
@@ -119,7 +132,7 @@ export function personalWorkspace(root,selectPane){
     const visible=group[3].filter(n=>matches(notesPanel,[n.text,n.title,n.category,n.attachment?.name].join(' '))).sort((a,b)=>b.updated.localeCompare(a.updated));
     const card=n=>'<article class="paper '+(n.color||'white')+'"><header>'+button('pin',n.pinned?'Unpin':icon('pin')+' Pin',n.id)+button('archive',n.archived?'Restore':'Archive',n.id)+'</header>'+
       '<button class="paper-body" data-do="note" data-id="'+n.id+'"><b>'+esc(n.title||n.text.split('\n')[0].slice(0,45))+'</b><span>'+format(n.text).replace(/^\[ \] /gm,'☐ ').replace(/^\[x\] /gm,'☑ ')+'</span></button>'+
-      '<footer>'+esc(categoryOf(n))+(n.reminder?' · '+dateLabel(n.reminder):'')+(n.attachment?' · Attachment':'')+'</footer></article>';
+      '<footer>'+esc(categoryOf(n))+(n.reminder?' · Reminder '+reminderLabel(n):'')+(n.attachment?' · Attachment':'')+'</footer></article>';
     notesPanel.querySelector('.desk-list').innerHTML='<button class="capture" data-do="new">Take a note… '+icon('note')+'</button>'+
       ([true,false].map(flag=>{const part=visible.filter(n=>!!n.pinned===flag);return part.length?'<h4>'+(flag?'Pinned':'Notes')+' · '+part.length+'</h4><div class="papers">'+part.map(card).join('')+'</div>':'';}).join('')||
       '<div class="desk-empty">'+icon('note')+'<b>'+(notesPanel.querySelector('input').value?'No matches':'No notes here yet')+'</b></div>');
@@ -147,17 +160,46 @@ export function personalWorkspace(root,selectPane){
   function row(title,sub,controls='',cls='',labels=''){
     return '<div class="pw-row '+cls+'"><div><b>'+esc(title)+'</b><small>'+esc(sub)+'</small>'+labels+'</div>'+controls+'</div>';
   }
+  function noticeList(){
+    const dept=key==='company'?'systems':key;
+    return items('notice').filter(n=>n.status!=='Completed'&&(!n.dept||n.dept===dept))
+      .sort((a,b)=>b.updated.localeCompare(a.updated));
+  }
+  function noticeAction(n){
+    const target=data.items.find(i=>i.id===n.source);
+    const task=data.items.find(i=>i.id===n.taskId);
+    return '<div class="notice-actions">'+(target?button(target.kind==='note'?'note':'show','Open '+target.kind,target.id):n.url&&linked(n.url)?'<a href="'+esc(n.url)+'">Open record ↗</a>':'')+
+      (n.status==='New'?button('acknowledge','Acknowledge',n.id):'')+
+      (task?button('show','Linked task',task.id):button('follow','Create task',n.id))+
+      button('resolve','Mark completed',n.id)+'</div>';
+  }
+  function notices(){
+    if(!data)return;
+    const all=noticeList(),q=noticeSearch.trim().toLowerCase();
+    const visible=all.filter(n=>(!noticeFilter||n.status===noticeFilter)&&[n.text,n.reason,n.area].join(' ').toLowerCase().includes(q));
+    const box=find('.pw-alerts');
+    box.hidden=false;
+    if(!box.firstChild){
+      box.innerHTML='<header><h3>Notifications</h3></header><div class="pw-tools"><input type="search" placeholder="Search notifications" aria-label="Search notifications"><select aria-label="Filter notifications"><option value="">All active</option><option>New</option><option>Acknowledged</option></select></div><div class="pw-list"></div>';
+      box.querySelector('input').oninput=e=>{noticeSearch=e.target.value;notices();};
+      box.querySelector('select').onchange=e=>{noticeFilter=e.target.value;notices();};
+    }
+    box.querySelector('.pw-list').innerHTML=visible.map(n=>row(n.text,n.reason+' · '+dateLabel(n.date||n.updated.slice(0,10)),noticeAction(n),'','<span class="notice-state" data-state="'+esc(n.status)+'">'+esc(n.status)+'</span>')).join('')||'<small>No matching notifications.</small>';
+    const counter=root.querySelector('.workspace-kpis [data-mode=alerts] strong');
+    if(counter)counter.textContent=all.length;
+    const badge=root.querySelector('[data-inbox] [data-count]');
+    if(badge)badge.textContent=all.length;
+    const feed=root.querySelector('.mo-grid .mo-feed');
+    if(feed){
+      feed.innerHTML=all.slice(0,4).map(n=>'<button class="mo-event" data-mode="alerts"><i></i><span><b>'+esc(n.text)+'</b><small>'+esc(n.status+' · '+n.reason)+'</small></span><time>'+dateLabel(n.date||n.updated.slice(0,10))+'</time><b>›</b></button>').join('')||'<p>You’re up to date.</p>';
+    }
+  }
+  function conversation(item){
+    return '<div class="thread"><b>Conversation</b><div class="replies">'+((item.messages||[]).map(m=>'<article><small>'+esc(display(m.by))+' · '+esc(new Date(m.at).toLocaleString('en-AU',{timeZone:'Australia/Sydney'}))+'</small>'+esc(m.text)+'</article>').join('')||'<small>Only participants can see replies.</small>')+'</div>'+
+      (!item.completed?'<textarea aria-label="Reply" placeholder="Write a reply…" maxlength="2000"></textarea>'+button('reply','Send reply',item.id):'')+'</div>';
+  }
   function draw(){
     const today=sydneyToday(),tasks=items('task'),active=tasks.filter(t=>!t.completed),own=active.filter(mine);
-    const reminders=items('note').filter(n=>!n.archived&&n.reminder&&n.reminder<=today);
-    const alerts=tasks.filter(t=>t.creator===data.actor&&!mine(t)&&t.completed&&!t.ack);
-    const due=own.filter(t=>t.date<=today||t.reminder&&t.reminder<=today||t.creator!==data.actor&&t.status==='Open');
-    const notifications=find('.pw-alerts');
-    notifications.hidden=!reminders.length&&!alerts.length&&!due.length;
-    notifications.innerHTML='<header><h3>Reminders</h3></header><div class="pw-list">'+
-      reminders.map(n=>row(n.title||n.text.slice(0,60),'Note reminder',button('note','View',n.id))).join('')+
-      alerts.map(t=>row(t.text,'Completed by '+t.assignee,button('ack','Dismiss',t.id))).join('')+
-      due.map(t=>row(t.text,t.date<today?'Overdue · '+dateLabel(t.date):(t.creator!==data.actor?'Assigned · ':'')+'Due '+dateLabel(t.date),button('show','View',t.id),t.date<today?'late':'')).join('')+'</div>';
     find('.pw-title small').textContent=dateLabel(today,{weekday:'short',day:'numeric',month:'short'});
     const start=day.slice(0,7)+'-01',offset=(new Date(start).getUTCDay()+6)%7;
     const agenda=[...items('event'),...own,...rows.filter(t=>!t.done&&t.date)];
@@ -204,38 +246,52 @@ export function personalWorkspace(root,selectPane){
       if(kind==='list')filter='cat:'+name;else noteGroup='cat:'+name;
     });
   }
+  function reminderFields(item){
+    return '<div class="pw-reminder"><button type="button" data-do="reminder">'+(item?.reminder?'Remove reminder':'+ Set reminder')+'</button>'+
+      '<div class="note-fields" '+(item?.reminder?'':'hidden')+'>'+field('reminder','Reminder date',item?.reminder,'date')+
+      field('reminderTime','Sydney time',item?.reminderTime,'time')+'</div></div>';
+  }
   function editor(item,initial='',event=false,from=null){
     const records=new Map(rows.map(t=>[t.url,person(t)+' · '+t.area]));
     if(item?.url&&!records.has(item.url))records.set(item.url,'Previous record');
     const edit=!item||item.creator===data.actor&&!item.completed;
     const dayValue=item?.date||(event?day:dayPlus(sydneyToday(),filter==='next'?1:0));
     const group=from?.category||item?.category||(filter.startsWith('cat:')?filter.slice(4):'General');
+    const selected=item&&!event?members(item).map(m=>m.id):[data.actor];
     const assignees=data.people.map(p=>[p.id,p.label]);
-    if(item?.assignee&&!assignees.some(([id])=>id===item.assignee))assignees.push([item.assignee,item.assignee]);
+    for(const id of selected)if(!assignees.some(([v])=>v===id))assignees.push([id,id]);
+    const canUpdate=item&&!event&&(!item.completed||creator(item));
+    const statusValue=canUpdate&&!creator(item)?members(item).find(m=>m.id===data.actor)?.status:item?.status;
+    const progressList=item&&!event?'<div class="pw-progress"><b>Raised by '+esc(display(item.creator))+'</b>'+members(item).map(m=>'<div><span>'+esc(display(m.id))+'</span> '+progressLabel(m.status)+'</div>').join('')+'</div>':'';
     show('<form>'+head(event?'Calendar event':item?'Task details':'New task')+
-      (item?taskLink(item):'')+
-      (item&&!event&&mine(item)?select('status','Status',progress,item.status):'')+
+      (item?taskLink(item):'')+(item&&!event?conversation(item):'')+
+      progressList+(canUpdate?select('status',creator(item)?'Task status':'My progress',creator(item)?progress:progress.slice(0,-1),statusValue):'')+
       '<fieldset '+(edit?'':'disabled')+'>'+field('text','Title',item?.text||initial.slice(0,250),'text','required maxlength="250"')+
       field('date',event?'Date':'Due date',dayValue,'date','required')+
       (event?field('time','Sydney time',item?.time||'09:00','time','required'):
         select('category','List',[...new Set([...cats('task'),group])].map(c=>[c,c]),group)+
-        select('assignee','Assign to',assignees,item?.assignee||data.actor)+
+        '<div class="pw-people"><b>Assign to</b>'+assignees.map(([id,label])=>'<label><input type="checkbox" name="assignees" value="'+esc(id)+'" '+(selected.includes(id)?'checked':'')+'>'+esc(label)+'</label>').join('')+'</div>'+
         select('priority','Priority',[['Normal','Normal'],['High','Important'],['Low','Low']],item?.priority||(filter==='star'?'High':'Normal'))+
-        field('reminder','Reminder',item?.reminder,'date')+
+        reminderFields(item)+
         '<label>Details<textarea name="description" maxlength="5000">'+esc(item?.description||from?.text||'')+'</textarea></label>')+
-      select('url','Client and board',[['','No link'],...records],item?.url)+'</fieldset>'+
-      '<p role="alert"></p>'+((edit||mine(item))?'<button type="submit">Save '+(event?'event':'task')+'</button>':'')+'</form>',!event);
+      select('url','Client and board',[['','No link'],...records],item?.url||from?.url)+'</fieldset>'+
+      '<p role="alert"></p>'+((edit||canUpdate)?'<button type="submit">Save '+(event?'event':'task')+'</button>':'')+'</form>',!event);
     submit(async values=>{
       const input={id:item?.id||crypto.randomUUID(),kind:event?'event':'task',version:item?.version||0,...values};
+      if(edit&&!event){
+        if(from?.noticeId)input.noticeId=from.noticeId;
+        input.assignees=new FormData(dialog.querySelector('form')).getAll('assignees');
+        if(!input.assignees.length)throw Error('Select at least one person.');
+      }
       if(edit)await save(input);
-      if(item&&!event&&mine(item)&&values.status!==item.status&&(!edit||mine(input))){
+      if(canUpdate&&values.status!==statusValue){
         const current=data.items.find(t=>t.id===item.id);
         await save({...current,action:'status',status:values.status});
       }
       if(event)day=input.date;
       else{
         if(!item&&!from){const quick=tasksPanel.querySelector('.quick input');if(quick)quick.value='';}
-        filter=values.status==='Completed'?'Done':edit&&!mine(input)?'Sent':'Mine';
+        filter=values.status==='Completed'?'Done':values.status==='Partial complete'?'partial':!mine(data.items.find(t=>t.id===input.id))?'Sent':'Mine';
         selectPane('tasks');
       }
     });
@@ -250,7 +306,7 @@ export function personalWorkspace(root,selectPane){
       '<div class="pw-tools">'+button('bold','<b>B</b>')+button('italic','<i>Italic</i>')+button('check','☐ Checklist')+button('preview','Preview')+button('pin',draft.pinned?'Unpin':'Pin')+'</div>'+
       '<textarea aria-label="Note body" maxlength="5000" placeholder="Write a note…" name="text">'+esc(item?.text)+'</textarea><div class="preview" hidden></div>'+
       '<div class="swatches">'+colors.map(c=>'<button type="button" aria-label="'+c+'" data-do="color" data-id="'+c+'" class="'+c+'" aria-pressed="'+((draft.color||'white')===c)+'"></button>').join('')+'</div>'+
-      '<div class="note-fields">'+select('category','Folder',cats('note').map(c=>[c,c]),category)+field('reminder','Remind me',item?.reminder,'date')+'</div>'+
+      '<div class="note-fields">'+select('category','Folder',cats('note').map(c=>[c,c]),category)+reminderFields(item)+'</div>'+
       '<div class="file-link"></div><label>Attach a file · up to 2 MB<input type="file" accept=".txt,.pdf,.jpg,.jpeg,.png"></label>'+
       '<small aria-live="polite">Autosave on</small><p role="alert"></p><div class="pw-tools">'+button('convert','Create task')+button('archive',draft.archived?'Restore':'Archive')+'<button type="submit">Done</button></div></form>');
     const form=dialog.querySelector('form');
@@ -332,6 +388,36 @@ export function personalWorkspace(root,selectPane){
   side.onclick=async e=>{
     const b=e.target.closest('[data-do]');if(!b)return;
     const {do:action,id}=b.dataset,item=data.items.find(i=>i.id===id);
+    if(action==='reply'){
+      const field=dialog.querySelector('.thread textarea');
+      if(!field.value.trim())return field.focus();
+      b.disabled=true;
+      try{
+        await save({id,kind:'task',version:item.version,action:'message',message:field.value});
+        const current=data.items.find(i=>i.id===id);
+        Object.assign(item,current);
+        dialog.querySelector('.thread').outerHTML=conversation(current);
+        dialog.querySelector('.replies').scrollTop=1e6;
+      }catch(err){dialog.querySelector('[role=alert]').textContent=err.message;b.disabled=false;}
+      return;
+    }
+    if(action==='acknowledge'||action==='resolve'){
+      await save({id,kind:'notice',version:item.version,action:'notice',status:action==='resolve'?'Completed':'Acknowledged'}).catch(()=>{});
+      return;
+    }
+    if(action==='follow')return editor(null,item.text,false,{noticeId:id,text:item.reason,url:linked(item.url)?item.url:''});
+    if(action==='reminder'){
+      const fields=b.nextElementSibling,form=b.form.elements,enable=fields.hidden;
+      fields.hidden=!enable;
+      b.textContent=enable?'Remove reminder':'+ Set reminder';
+      const next=new Date(Date.now()+3600000);
+      const date=new Intl.DateTimeFormat('en-CA',{timeZone:'Australia/Sydney',year:'numeric',month:'2-digit',day:'2-digit'}).format(next);
+      form.reminder.value=enable?(form.date?.value&&form.date.value<date?form.date.value:date):'';
+      form.reminderTime.value=enable?clock.format(next):'';
+      form.reminder.required=form.reminderTime.required=enable;
+      if(draft)schedule();
+      return;
+    }
     if(action==='cancel')return draft?closeNote():dialog.close();
     if(action==='event')return editor(null,'',true);
     if(action==='edit')return editor(item,'',item.kind==='event');
@@ -371,7 +457,7 @@ export function personalWorkspace(root,selectPane){
     }
     if(action==='group'){noteGroup=id;notesPanel.querySelector('input').value='';drawNotes();return;}
     if(action==='filter'){filter=id;tasksPanel.querySelector('input').value='';drawTasks();return;}
-    if(action==='show'){filter='Mine';selectPane('tasks');editor(item);}
+    if(action==='show'){filter=item.completed?'Done':mine(item)?'Mine':'Sent';selectPane('tasks');editor(item);}
     draw();
   };
   const leave=()=>{if(dirty)flush().catch(()=>{});};

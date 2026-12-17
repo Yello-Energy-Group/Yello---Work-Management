@@ -35,7 +35,7 @@ export function createGate(port, env = process.env) {
     const result = await provider('user', {headers:{Authorization:'Bearer ' + token}});
     if (!result.ok) return {status:result.status === 401 || result.status === 403 ? 401 : 503};
     const user = await result.json();
-    return {context:{actor:user.id,token}};
+    return {context:{actor:user.id,token},display:user.email?.split('@')[0]||user.id};
 
   }
   return async function authorize(req, res, url) {
@@ -86,7 +86,7 @@ export function createGate(port, env = process.env) {
           if(!(await memberships.json()).length)return deny(403,'No Work Management QA assignment.');
           role='rep';
         }
-        sessions.set(id,{token,role,until:Date.now()+lifetime});
+        sessions.set(id,{token,role,actor:identity.context.actor,display:identity.display,until:Date.now()+lifetime});
         res.setHeader('Set-Cookie',cookieName+'='+id+attributes);
         res.writeHead(303,{Location:role==='rep'?'/qa/assigned-lead':role==='management'?'/':'/#payment-management'});res.end();return null;
       }
@@ -102,7 +102,8 @@ export function createGate(port, env = process.env) {
         if(identity.status!==503) sessions.delete(key);
         return deny(identity.status,'Work Management access denied.');
       }
-      return {...identity.context,role:session.role};
+      const online=[...sessions.values()].filter(s=>s.until>Date.now()).map(s=>({id:s.actor,label:s.display+' · '+({rep:'Sales',finance:'Accounts',management:'Work CRM'})[s.role]}));
+      return {...identity.context,role:session.role,online};
     } catch {return deny(503,'Identity provider unavailable.');}
   };
 }

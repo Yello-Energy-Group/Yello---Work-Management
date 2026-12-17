@@ -36,7 +36,7 @@ export function workspace(directory,actor,people,input,links=[]){
     const now=new Date().toISOString();
     const item={id:input.id,creator:actor,version:input.version+1,updated:now};
     if(input.action==='status'){
-      requireValue(old?.kind==='task'&&old.assignee===actor&&['Open','In progress','Completed'].includes(input.status),'Only the assigned person can update this task.');
+      requireValue(old?.kind==='task'&&old.assignee===actor&&['Open','In progress','Waiting','Completed'].includes(input.status),'Only the assigned person can update this task.');
       Object.assign(item,old,{status:input.status,updated:now,version:old.version+1,completed:input.status==='Completed'?now:null,ack:false});
     }else if(input.action==='ack'){
       requireValue(old?.creator===actor&&old.kind==='task'&&old.completed,'Completion unavailable.');
@@ -47,6 +47,11 @@ export function workspace(directory,actor,people,input,links=[]){
       item.kind=input.kind;
       requireValue(typeof input.text==='string'&&input.text.trim()&&input.text.length<=(item.kind==='note'?5000:250),'Enter a title or note within the length limit.');
       item.text=input.text.trim();
+      if(item.kind!=='event'){
+        const category=input.category??old?.category??'General';
+        requireValue(typeof category==='string'&&category.trim()&&category.length<=32,'Choose a category of up to 32 characters.');
+        item.category=category.trim();
+      }
       if(item.kind==='note')item.pinned=!!input.pinned;
       else{
         requireValue(validDate(input.date),'Choose a valid date.');

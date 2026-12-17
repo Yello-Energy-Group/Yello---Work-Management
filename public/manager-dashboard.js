@@ -70,33 +70,16 @@ export function mountManagers(panel,navigate){
   const tabs=document.createElement('nav');
   tabs.className='workspace-tabs';
   tabs.setAttribute('aria-label','Dashboard workspace');
-  tabs.innerHTML=['Overview','Tasks','Notes','Notifications','Activity Logs'].map(label=>
+  tabs.innerHTML=['Overview','Tasks','Notes','Notifications'].map(label=>
     '<button data-pane="'+label.split(' ')[0].toLowerCase()+'">'+label+'</button>').join('');
-  const cards=document.createElement('div'),logs=document.createElement('section');
+  const cards=document.createElement('div');
   cards.className='workspace-kpis';
-  logs.className='workspace-log';
-  logs.hidden=true;
-  layout.before(tabs,cards,logs);
+  layout.before(tabs,cards);
   const personal=personalWorkspace(root,selectPane);
-  let logRequest=0;
-  async function activity(){
-    const ticket=++logRequest;
-    logs.textContent='Loading activity…';
-    try{
-      const {events}=await load('dashboard-activity?view='+key);
-      if(ticket!==logRequest||!root.isConnected)return;
-      const stamp=new Intl.DateTimeFormat('en-AU',{timeZone:CRM_TIME_ZONE,dateStyle:'medium',timeStyle:'short'});
-      logs.innerHTML='<h3>Activity Logs · '+(key==='company'?'Company':departments[key])+'</h3><div class="workspace-events">'+
-        (events.map(e=>'<article><b>'+esc(e.client||'System')+'</b><span>'+esc(e.action)+'</span><small>'+
-          esc([e.source,e.person,e.at?.length===10?formatCrmDate(e.at):Number.isFinite(Date.parse(e.at))?stamp.format(new Date(e.at)):''].filter(Boolean).join(' · '))+
-          '</small></article>').join('')||'<p>No activity recorded for this dashboard.</p>')+'</div>';
-    }catch{if(ticket===logRequest)logs.textContent='Activity unavailable. Select Activity Logs to retry.';}
-  }
   function setPane(name){
     root.dataset.pane=name;
     tabs.querySelectorAll('button').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.pane===name)));
-    logs.hidden=name!=='activity';
-    if(name==='activity')activity();
+
   }
   function selectPane(name){
     if(name==='notifications')return drill({dataset:{mode:'alerts'}});
@@ -226,7 +209,7 @@ export function mountManagers(panel,navigate){
       else if(changed||!state||!body.firstChild){
         const expanded=body.querySelector('details')?.open;
         home();
-        if(priorPane&&priorPane!=='overview')selectPane(priorPane);
+        if(['tasks','notes','notifications'].includes(priorPane))selectPane(priorPane);
         if((restore?.expanded??(expanded||key==='projects'))&&body.querySelector('details'))body.querySelector('details').open=true;
       }else{
         const summary=document.createElement('div');
@@ -240,7 +223,7 @@ export function mountManagers(panel,navigate){
         window.scrollTo(0,restore.y);
       });
       status.textContent='Updated '+new Date().toLocaleTimeString('en-AU',{timeZone:CRM_TIME_ZONE,hour:'numeric',minute:'2-digit'})+' Sydney';
-    }catch(error){personal.hide();cards.replaceChildren();logs.hidden=true;logs.replaceChildren();body.replaceChildren();status.textContent=error.message;}
+    }catch(error){personal.hide();cards.replaceChildren();body.replaceChildren();status.textContent=error.message;}
     finally{loading=false;}
   }
   root.querySelector('[data-refresh]').onclick=refresh;

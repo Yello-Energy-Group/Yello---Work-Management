@@ -16,8 +16,10 @@ const directory=mkdtempSync(join(tmpdir(),'personal-check-'));
 const run=(actor,input)=>workspace(directory,actor,people(actor),input,['#grid-management/job/example']).items;
 const item=kind=>({kind,id:randomUUID(),version:0,text:'Follow up',date:'2026-12-18'});
 try{
-  const note=run('a',{...item('note'),pinned:true,assignee:'s'})[0];
+  const note=run('a',{...item('note'),category:'Training',pinned:true,assignee:'s'})[0];
   assert.equal(note.pinned,true);
+  assert.equal(note.category,'Training');
+  assert.throws(()=>run('a',{...item('note'),category:'x'.repeat(33)}));
   run('a',{...item('event'),time:'13:00'});
   assert.deepEqual(run('owner'),[]);
   assert.deepEqual(run('s'),[]);
@@ -31,7 +33,12 @@ try{
   assert.equal(run('a').length,3);
   assert.equal(run('b').length,0);
   assert.throws(()=>run('a',{...sent,text:'Changed'}));
-  const finish={...sent,action:'status',status:'Completed'};
+  run('a',{...sent,action:'status',status:'In progress'});
+  const working=run('s')[0];
+  run('a',{...working,action:'status',status:'Waiting'});
+  assert.equal(run('s')[0].status,'Waiting');
+  assert.equal(run('s')[0].priority,'High');
+  const finish={...run('s')[0],action:'status',status:'Completed'};
   assert.throws(()=>run('s',finish));
   run('a',finish);
   assert.throws(()=>run('a',finish));

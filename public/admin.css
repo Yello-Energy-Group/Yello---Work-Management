@@ -129,19 +129,63 @@
 .bridge-progress progress {width:75px;accent-color:#12635d}
 .adm-confirm:has(textarea) form {display:grid;gap:8px}
 
-.manager {--dept:#154f55}
-.manager[data-dept=admin] {--dept:#245782}
-.manager[data-dept=projects] {--dept:#83471e}
-.manager[data-dept=finance] {--dept:#176049}
+main:has(.manager) {
+  --dept:#004856;
+  --dept-bright:#39f5ff;
+  --dept-tint:color-mix(in srgb,var(--dept-bright) 12%,white);
+  --dept-line:color-mix(in srgb,var(--dept) 32%,white);
+  --dept-secondary:color-mix(in srgb,var(--dept) 57%,var(--dept-bright));
+  --dept-banner:linear-gradient(112deg,var(--dept),color-mix(in srgb,var(--dept) 74%,var(--dept-bright)));
+  --dept-banner-ink:#fff;
+}
+main:has(.manager[data-dept=projects]) {
+  --dept:#853600;
+  --dept-bright:#ff7200;
+  --dept-banner:linear-gradient(112deg,#ff7200,#ff9d34);
+  --dept-banner-ink:#301400;
+}
+main:has(.manager[data-dept=admin]) {--dept:#17388c;--dept-bright:#77a6ff}
+main:has(.manager[data-dept=company]) {
+  --dept:#554000;
+  --dept-bright:#ffd000;
+  --dept-banner:linear-gradient(112deg,#ffd000 0%,#fff02e 58%,#fff895 100%);
+  --dept-banner-ink:#2d2200;
+}
+main:has(.manager[data-dept=accounts]) {--dept:#075039;--dept-bright:#78ff9c}
+main:has(.manager) .page-heading {
+  background:var(--dept-banner);
+  box-shadow:inset 0 3px var(--dept-bright);
+}
+main:has(.manager) .page-heading :is(h1,p,.eyebrow) {color:var(--dept-banner-ink)}
+main:has(.manager) .module-tabs {border-color:var(--dept-line);background:var(--dept-tint)}
+main:has(.manager) .module-tab[aria-selected=true] {background:var(--dept-banner);color:var(--dept-banner-ink);border-color:var(--dept-bright)}
 .manager>header,.mgr-tabs {display:flex;align-items:center;gap:8px;overflow:auto}
 .manager>header {margin-bottom:14px;flex-wrap:wrap}
 .manager h2 {margin:0 auto 0 0;color:var(--dept)}
 .mgr-tabs {margin-top:12px}
 .mgr-tabs button {white-space:nowrap}
-.manager thead tr:first-child th {background:var(--dept);color:white}
+.manager :is(.workspace-kpis .adm-kpis button,.mo-grid>section,.manager-performance,.mgr-week,.adm-search,.adm-scroll) {border-color:var(--dept-line)}
+.manager :is(.workspace-kpis .adm-kpis button,.mgr-week summary,.adm-search,.manager-performance dl div) {background:var(--dept-tint)}
+.manager :is(.workspace-kpis .adm-kpis strong,.manager-performance dd,.mo-event,.mo-grid section>button) {color:var(--dept)}
+.manager .manager-performance dl {background:var(--dept-line)}
+.manager :is(.workspace-kpis .adm-kpis button>span,.mo-grid h3,.manager-performance h3) {
+  background:var(--dept-banner);
+  box-shadow:inset 0 2px var(--dept-bright);
+  color:var(--dept-banner-ink);
+}
+.manager :is(.mo-grid button:hover,.mo-event:hover) {background:var(--dept-tint)}
+.manager .mo-grid i {background:var(--dept)}
+.manager .mo-ring svg {stroke:var(--dept-tint)}
+.manager .mo-grid .seg0,.manager .mo-grid .late {stroke:#c65543;background:#c65543}
+.manager .mo-grid .seg1 {stroke:var(--dept-secondary);background:var(--dept-secondary)}
+.manager .mo-grid .seg2 {stroke:var(--dept);background:var(--dept)}
+.manager .mo-track {fill:var(--dept-tint)}
+.manager .mo-value {fill:var(--dept)}
+.manager .mo-exception {fill:#c65543}
+.manager thead tr:first-child th {background:var(--dept-banner);color:var(--dept-banner-ink)}
 .manager .adm-scroll td:not(:first-child) {text-align:center}
 .manager .adm-scroll td:nth-child(5) {text-align:left;max-width:230px;white-space:normal}
-.manager .adm-scroll td:nth-child(1),.manager .adm-scroll td:nth-child(5) {border-right:1px solid #b57400}
+.manager .adm-scroll td:nth-child(1),.manager .adm-scroll td:nth-child(5) {border-right:1px solid var(--dept-line)}
 .manager .adm-scroll td .urgent {background:#fff1ee;color:#a52a20;border-color:#edc2ba}
 .manager .adm-scroll td .good {background:#e0f5ef;color:#12654e;border-color:#9acabd}
 .manager .adm-scroll td>span {width:142px}
@@ -151,8 +195,8 @@
 .mgr-week summary {padding:9px 12px;font-weight:650;color:var(--dept);cursor:pointer;background:#f3f8fa}
 .mgr-week div {padding:10px}
 .mgr-week td {text-align:center}
-.mgr-week [data-slot=Available] {color:#105345;background:#e0f5f0}
-.mgr-week [data-slot=Booked],.mgr-week [data-slot=Planned] {background:#edf4fc;color:#174675}
+.mgr-week [data-slot=Available] {color:var(--dept);background:var(--dept-tint)}
+.mgr-week [data-slot=Booked],.mgr-week [data-slot=Planned] {background:var(--dept-line);color:var(--dept)}
 .mgr-week [data-slot="Check roster"] {color:#a52a20;background:#fff1ee}
 
 .mo-grid {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,390px),1fr));gap:14px;margin:8px 0 14px}

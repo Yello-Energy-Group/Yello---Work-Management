@@ -52,6 +52,8 @@
 .workspace-tabs {display:flex;gap:5px;overflow-x:auto;padding:5px;margin-bottom:12px;border:1px solid #d6e3e8;border-radius:8px;background:#f1f6f8}
 .workspace-tabs button {white-space:nowrap;flex:1}
 .workspace-tabs button[aria-pressed=true] {color:white;background:var(--dept);border-color:var(--dept)}
+.manager .workspace-tabs {background:var(--dept-tint);border-color:var(--dept-line)}
+.manager .workspace-tabs button[aria-pressed=true] {background:var(--dept-banner);box-shadow:inset 0 -2px var(--dept-bright);color:var(--dept-banner-ink)}
 .manager:not([data-personal=ready]) :is(.workspace-tabs,.workspace-kpis) :is([data-pane=tasks],[data-pane=notes]),
 .manager:is([data-pane=tasks],[data-pane=notes]) .mgr-body,
 .manager:not([data-pane=tasks]) .pw-task-panel,
@@ -93,6 +95,12 @@
 .pw-task-panel .canvas {background:#f1f4fb}
 .desk .desk-head {padding:23px 25px;position:relative;isolation:isolate}
 .pw-task-panel .desk-head {background:linear-gradient(115deg,#354993,#606dc7 55%,#a19cde);color:white}
+.manager .personal .desk {--accent:var(--dept);--soft:var(--dept-tint)}
+.manager .desk :is(.canvas,.rail) {background:var(--dept-tint)}
+.manager .personal :is(.desk-head,section:not(.desk)>header) {background:var(--dept-banner);box-shadow:inset 0 -2px var(--dept-bright);color:var(--dept-banner-ink)}
+.manager .personal section:not(.desk)>header :is(h3,button) {background:none;border-color:currentColor;color:inherit}
+.manager .personal .desk-head .land circle {fill:var(--dept-bright)}
+.manager .personal .desk-head .land path:last-child {fill:var(--dept);opacity:.3}
 .personal .desk-head h2 {font:650 25px/1.3 "Segoe UI",sans-serif;color:inherit;overflow-wrap:anywhere;max-width:60%}
 .desk .land {position:absolute;inset:0 0 0 auto;width:65%;height:100%;z-index:-1}
 .desk-search {padding:12px 20px 0}
@@ -186,3 +194,10 @@
 
 .notice-state{display:inline-block;background:#e2edff;color:#205194;border-radius:5px;padding:2px 7px;margin-top:4px}
 .notice-state[data-state=Acknowledged],.team-inbox button[aria-pressed=true]{background:#d9f4ef;color:#07564f}
+.manager .personal :is(section,dialog,.quick,.capture,.pw-people,.pw-progress) {border-color:var(--dept-line)}
+.manager .personal :is(a,.pw-progress div,.pw-reminder button) {color:var(--dept)}
+.manager .personal :is(.pw-source:hover,.pw-reminder button,.notice-state,.notice-state[data-state=Acknowledged],.replies article,.todo:not(.finished) .stage) {background:var(--dept-tint);color:var(--dept)}
+.manager .personal :is(.pw-days .today,.desk .todo:hover) {border-color:var(--dept-secondary)}
+.manager .personal .desk .todo:hover {box-shadow:0 0 0 1px var(--dept-secondary)}
+.manager .personal :is(.pw-days button[aria-pressed=true],button[type=submit],.notice-actions button:last-child,.desk button[data-do=new]:not(.capture)) {background:var(--dept-banner);color:var(--dept-banner-ink)}
+.manager .personal :is(.pw-people,.todo) input[type=checkbox] {accent-color:var(--dept)}

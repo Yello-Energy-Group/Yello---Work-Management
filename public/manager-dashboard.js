@@ -200,7 +200,7 @@ export function mountManagers(panel,navigate){
       key=view.key;overview=key==='systems'||key==='company';performance=view.performance;rows=view.rows;week=view.week;today=sydneyToday();
       if(changed){personal.hide();navigate(view);}
       personal.refresh(data,view,restore?.personal);
-      root.dataset.dept=key;
+      root.dataset.dept=view.id;
       root.querySelector('h2').textContent=({systems:'Systems overview',company:'Company overview',admin:'Applications and approvals',projects:'Scheduling and installation',finance:'Payments and inventory'})[key];
       document.querySelector('#page-title').textContent=view.title+' Dashboard';
       document.querySelector('#page-description').textContent=['company','systems'].includes(view.id)?'Admin, Projects and Accounts report to the Systems Manager.':'Reports to the Systems Manager';

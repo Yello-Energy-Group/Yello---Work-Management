@@ -2,15 +2,17 @@
 // No grants. Never forward this object or raw Sales fields to the browser.
 import {isDeepStrictEqual} from 'node:util';
 const requireSource=ok=>{if(!ok)throw Error('Current signed source unavailable');};
-const text=value=>{requireSource(value==null||typeof value==='string');return value??null;};
-const money=value=>{
-  requireSource(value===null||Number.isSafeInteger(value)&&value>=0&&value<=99999999999999);
-  return value===null?null:value/100;
-};
-const numbers=new Map([['Panel','No Of Panels'],['Battery','No Of Battery'],['Inverter','No Of Inverter'],
-  ['Cabinet','No Of Cabinet'],['Racking Kits','No Of Racking Kits']]);
+import {projectSignedRow} from './preview-bridge-intake.mjs';
+export {projectSignedRow};
 export async function signedAdminInput(tx,{root,eventId,sourceId,sourceVersion,orderVersion}){
   const {rows}=await tx.query(`select i.*,w.snapshot,d.contract_sha256,d.supporting,
+    case when i.approval_path='direct' and w.snapshot->'outstanding'='[]'::jsonb then (
+      select v.deposit_cents::text from sales_intake.rep_verification v
+      join sales_intake.rep_contract f on f.id=v.submission and f.actor=v.actor and f.session_id=v.session_id
+      where v.submission=i.source_id and v.digest=d.contract_sha256
+        and v.verified_items->'Deposit Checked'='true'::jsonb
+        and v.deposit_cents between 0 and (w.snapshot->>'priceCents')::bigint
+    ) end as verified_deposit,
     (select coalesce(jsonb_agg(jsonb_build_object('label',f.label,'name',f.filename,'sha256',f.digest)
        order by f.label),'[]'::jsonb) from sales_intake.support_review f where f.submission=d.submission) files
     from wm_endpoint.approved_intake i join wm_endpoint.signed_order w using(event_id)
@@ -20,39 +22,9 @@ export async function signedAdminInput(tx,{root,eventId,sourceId,sourceVersion,o
         where o.root_id=i.root_id and o.event_id<>i.event_id)`,
     [root,eventId,sourceId,sourceVersion,orderVersion]);
   requireSource(rows.length===1);
-  return projectSignedRow(rows[0]);
-}
-
-export function projectSignedRow(row){
-  const {event_id:eventId,source_id:sourceId,source_version:sourceVersion,order_version:orderVersion,snapshot:s}=row;
-  requireSource(Array.isArray(s.products)&&Array.isArray(s.extras)&&Array.isArray(s.outstanding));
-  const signed={version:orderVersion,systemType:text(s.systemType),products:s.products.map(p=>{
-    requireSource(typeof p.group==='string'&&p.group.trim()&&typeof p.name==='string'&&p.name.trim()&&
-      Number.isSafeInteger(p.quantity)&&p.quantity>0);
-    const fields={Name:p.name,[numbers.get(p.group)??'Quantity']:p.quantity};
-    if(p.capacity!=null)fields.Capacity=text(p.capacity);
-    return {group:p.group,fields};
-  }),extras:s.extras.map(name=>{requireSource(typeof name==='string'&&name.trim());return {name};}),
-    price:{'Total Price':money(s.priceCents),'STC Value':money(s.stcCents),
-      'OFP Balance':money(s.ofpCents),'OFP Pay Mode':text(s.paymentMethod)}};
-  const submission={version:sourceVersion,client:{Location:text(s.location),'Site Type':text(s.site)},
-    project:{'System Type':signed.systemType,'Connection Type':text(s.connectionType)},
-    grid:{NMI:text(s.nmi),'Grid Provider':text(s.gridProvider)}};
-  // The upload stores PDF bytes but no original contract filename.
-  const files=[{id:sourceId,label:'Signed Contract',name:null,type:'application/pdf',orderVersion}];
-  const documents=[{id:sourceId,eventId,sha256:row.contract_sha256}];
-  requireSource(row.files.length===Object.keys(row.supporting).length);
-  for(const {label,name,sha256} of row.files){
-    requireSource(['PV Design','Meter Pic','Site Legend','Strata Approval'].includes(label)&&
-      row.supporting[label]===sha256&&typeof name==='string'&&/\.(pdf|jpe?g|png)$/i.test(name));
-    const id=sourceId+':'+label;
-    files.push({id,label,name,orderVersion,type:/\.pdf$/i.test(name)?'application/pdf':/\.png$/i.test(name)?'image/png':'image/jpeg'});
-    documents.push({id,eventId,sha256});
-  }
-  const record={revision:0,fields:{'Sale ID':row.sale_id,'Client ID':row.client_id,'Client Name':text(s.clientName),
-    'Sales Date':text(s.saleDate),'Sale Submission Path':s.kind},contracts:[signed],saleSubmissions:[submission],
-    documents:files,events:[],changes:[],reviewCorrections:[]};
-  return {record,documents,snapshot:s,eventId,clientId:row.client_id,sourceId,sourceVersion,revision:0};
+  const deposit=rows[0].verified_deposit;
+  requireSource(deposit===null||typeof deposit==='string'&&/^(0|[1-9][0-9]{0,13})$/.test(deposit));
+  return projectSignedRow(rows[0],deposit===null?null:Number(deposit));
 }
 
 export function verifySignedProjection(input,base){

@@ -1,6 +1,8 @@
 # Admin review and crossover rollout
 
-This is review code for the protected test project. The hosted image excludes these files. No endpoint, release permission or new staff assignment is enabled by this commit.
+The protected test image includes the assigned Admin review. Accounts and Systems release remain disconnected. These checks confer no staff assignment or release authority.
+
+Admin, Accounts and Systems use the same signed field mapping. For direct orders the private reader must match the original submission, rep, upload session and contract digest before including a checked deposit. Preserve zero. An unknown deposit remains absent. A changed or missing amount relative to saved evidence must block verification. The contract deposit does not establish a payment. Require the Sales verification table and the authenticated original-upload view before enabling this reader. Do not grant the web role table access.
 
 1. Check the existing time-limited Systems designation table against `database/review/cross-bridge-authority.sql`. Do not recreate it or extend an existing window.
 2. The independent `database/review/admin-order-events.sql` migration adds a private view for the original signed upload and supporting file digests, plus append-only order assignments, revocations and review events. Require an empty initial state, no browser or preview grants, and rollback on any mismatch. Preserve audit history once used.

@@ -63,7 +63,7 @@ export function bindAdminSelection({enabled=false,rpc,verify,unseal,exchange,db,
        if(initial){initial=false;return who;}
        return confirm();
      };
-     const store=privateAdminStore({db:{transaction:fn=>fn(scopedTx)},verifySession,prepareAction,admin,updateAdmin});
+     const store=privateAdminStore({contractDepositCents:pinned.row.contractDepositCents,db:{transaction:fn=>fn(scopedTx)},verifySession,prepareAction,admin,updateAdmin});
      const decision=action?.operation==='exception'?action:null;
      const input=await store(native,{root,eventId},decision?null:action);
      if(decision){

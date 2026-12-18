@@ -7,7 +7,7 @@ import {command,fingerprint} from './preview-admin-order-store.mjs';
 const ensure=ok=>{if(!ok)throw Error('Admin action unavailable or stale');};
 const uuid=x=>typeof x==='string'&&/^[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(x);
 const sha=x=>typeof x==='string'&&/^[a-f0-9]{64}$/.test(x);
-export function privateAdminStore({db,verifySession,prepareAction,admin,updateAdmin}){
+export function privateAdminStore({contractDepositCents,db,verifySession,prepareAction,admin,updateAdmin}){
   return async function run(session,{root,eventId},body=null){
     ensure(sha(session)&&uuid(root)&&uuid(eventId));
     let action=structuredClone(body);
@@ -27,7 +27,7 @@ export function privateAdminStore({db,verifySession,prepareAction,admin,updateAd
         const x=rows[0].result,o=x?.order;
         ensure(o?.root_id===root&&o.event_id===eventId&&o.order_version===1&&uuid(o.source_id)&&
           uuid(x.scopeId)&&sha(x.sourceKey)&&Array.isArray(x.history)&&x.history.length===x.revision);
-        const input=projectSignedRow(o);
+        const input=projectSignedRow(o,contractDepositCents);
         const digest=fingerprint(input,o,admin);
         if(prior){
           const e=x.history.at(-1);

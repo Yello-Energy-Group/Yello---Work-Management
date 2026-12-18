@@ -9,7 +9,7 @@ const money=value=>{
 };
 const numbers=new Map([['Panel','No Of Panels'],['Battery','No Of Battery'],['Inverter','No Of Inverter'],
   ['Cabinet','No Of Cabinet'],['Racking Kits','No Of Racking Kits']]);
-export function projectSignedRow(row){
+export function projectSignedRow(row,contractDepositCents){
   const {event_id:eventId,source_id:sourceId,source_version:sourceVersion,order_version:orderVersion,snapshot:s}=row;
   requireSource(Array.isArray(s.products)&&Array.isArray(s.extras)&&Array.isArray(s.outstanding));
   const signed={version:orderVersion,systemType:text(s.systemType),products:s.products.map(p=>{
@@ -21,6 +21,12 @@ export function projectSignedRow(row){
   }),extras:s.extras.map(name=>{requireSource(typeof name==='string'&&name.trim());return {name};}),
     price:{'Total Price':money(s.priceCents),'STC Value':money(s.stcCents),
       'OFP Balance':money(s.ofpCents),'OFP Pay Mode':text(s.paymentMethod)}};
+  // Only the verified intake detail can supply this term. Never use it as a receipt.
+  if(contractDepositCents!=null){
+    requireSource(s.kind==='Approved Submission'&&s.outstanding.length===0&&
+      Number.isSafeInteger(s.priceCents)&&contractDepositCents<=s.priceCents);
+    signed.price.Deposit=money(contractDepositCents);
+  }
   const submission={version:sourceVersion,client:{Location:text(s.location),'Site Type':text(s.site)},
     project:{'System Type':signed.systemType,'Connection Type':text(s.connectionType)},
     grid:{NMI:text(s.nmi),'Grid Provider':text(s.gridProvider)}};

@@ -819,7 +819,9 @@ function order(route,r,protectedReadOnly,view) {
   const salesDate=route.section==='sales-management'?recordedSalesDate(s.saleDate):s.saleDate;
   const fields={client:[['Sale ID',r.saleId],['Client ID',r.clientId],...(protectedReadOnly&&route.area==='admin'?[]:[['Assigned Rep',r.assignedRep||'Unassigned']]),['Signing rep',s.signingRep],['Sales Date',formatCrmDate(salesDate)]],
     project:[['System Type',s.systemType],['Site',s.site],['Location',s.location],['Connection Type',s.connectionType]],
-    grid:[['Grid Provider',s.gridProvider],['NMI',s.nmi?.trim()||'Not given']],price:[['Signed total',money(s.priceCents)],['OFP',money(s.ofpCents)],['STC',money(s.stcCents)],['Payment method',s.paymentMethod]],
+    grid:[['Grid Provider',s.gridProvider],['NMI',s.nmi?.trim()||'Not given']],price:[['Signed total',money(s.priceCents)],['OFP',money(s.ofpCents)],['STC',money(s.stcCents)],['Payment method',s.paymentMethod],
+      ...(protectedReadOnly&&route.area==='admin'&&route.section==='job-crossover-check'&&s.kind==='Approved Submission'
+        ?[['Contract deposit (not a receipt)',money(r.contractDepositCents)]]:[])],
     outcome:[['Signed submission',s.kind],['Source version',r.sourceVersion],['Order version',r.orderVersion],['Outstanding items',s.outstanding?.join(', ')||'None recorded'],...outcomeStatus]};
   if(page==='products'){
     block.append(s.products==null?node('p','Signed products unavailable.'):

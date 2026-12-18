@@ -101,6 +101,16 @@ export async function projectNativeRead(route,role,result,finance=false){
     return id&&view!=='jobpack'&&role==='management'?{record:fullOrder(output.record)}:output;
   }
   const records=checkedSalesRows(result);
+  if(area==='admin'&&route.intake===true&&id){
+    if(role!=='management'||!Number.isInteger(version.p_sv)||version.p_sv<1||version.p_ov!==1)
+      throw new AccessError(403,'Work Management access denied.');
+    const row=exactOrderRecord(records,id,version),record=fullOrder(row);
+    if(record.signed.kind==='Approved Submission'&&record.signed.outstanding?.length===0){
+      const deposit=amount(row.contractDepositCents);
+      record.contractDepositCents=record.signed.priceCents!=null&&deposit<=record.signed.priceCents?deposit:null;
+    }
+    return {record};
+  }
   const project=view==='payment-facts'?signedPaymentFacts:fullOrder;
   return id?{record:project(exactOrderRecord(records,id,version))}:{records:records.map(project)};
 }

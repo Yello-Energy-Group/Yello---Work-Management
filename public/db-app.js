@@ -108,10 +108,29 @@ function recordedSalesDate(value) {
   if(typeof value!=='string'||!salesYear({fields:{'Sales Date':value.slice(0,10)}}))return null;
   return salesDay({fields:{'Sales Date':value}})?value:null;
 }
+// Only protected signed snapshots use unit wattage. Preserve the signed
+// record for drill-downs and the older system-total fields for legacy rows.
+function policyProduct({group,quantity,capacity}) {
+  if(group==='Solar panel'){
+    const watts=typeof capacity==='string'&&capacity.trim().match(/^(\d+)\s*W$/i);
+    const valid=Number.isSafeInteger(quantity)&&quantity>0;
+    const total=watts&&valid?Number(watts[1])*quantity:null;
+    const size=Number.isSafeInteger(total)?total/1000+' kW':
+      quantity===1&&typeof capacity==='string'&&/^\d+(?:\.\d{1,3})?\s*kW$/i.test(capacity.trim())?capacity:null;
+    return {group:'Panels',fields:{'System Size':size}};
+  }
+  if(group==='Battery storage'){
+    // A multi-unit label alone cannot distinguish per-unit from total storage.
+    const size=quantity===1&&typeof capacity==='string'&&/^\d+(?:\.\d{1,3})?\s*kWh$/i.test(capacity.trim())&&
+      Number.isSafeInteger(Math.round(parseFloat(capacity)*1000))?capacity:null;
+    return {group:'Battery',fields:{'Battery Size':size}};
+  }
+  return {group,fields:{'System Size':capacity,'Battery Size':capacity}};
+}
 function policyRecord(record) {
   const s=record.signed;
   return {record,fields:{'Sales Date':recordedSalesDate(s.saleDate),'Sale Submission Path':s.kind,'System Type':s.systemType,'Site Type':s.site},
-    contracts:[{systemType:s.systemType,client:{'Site Type':s.site},products:s.products?.map(p=>({group:p.group,fields:{'System Size':p.capacity,'Battery Size':p.capacity}})),
+    contracts:[{systemType:s.systemType,client:{'Site Type':s.site},products:s.products?.map(policyProduct),nativeCapacity:true,
       extras:s.extras?.map(name=>({name,quantity:1})),price:{'OFP Pay Mode':s.paymentMethod,'Total Price':s.priceCents==null?null:s.priceCents/100,
       'OFP Balance':s.ofpCents==null?null:s.ofpCents/100,'STC Value':s.stcCents==null?null:s.stcCents/100}}]};
 }

@@ -29,7 +29,7 @@ function run(command,args,bytes,max){
   return new Promise((resolve,reject)=>{
     const pdf=command==='pdfinfo'||command==='pdftoppm';
     const argv=pdf?['-I','-B','-c',pdfScript,'/usr/bin/'+command,...args]:args;
-    const child=spawn('/usr/bin/prlimit',['--as=402653184','--cpu=4',pdf?'--fsize=4800000':'--fsize=0','--core=0',
+    const child=spawn('/usr/bin/prlimit',['--as=402653184','--cpu=4',pdf?'--fsize='+Math.min(bytes.length,12582912):'--fsize=0','--core=0',
       '--','/usr/bin/python3',...argv],{cwd:'/tmp',env:{LANG:'C',HOME:'/nonexistent'},
       stdio:['pipe','pipe','ignore'],timeout:5500,killSignal:'SIGKILL'});
     const chunks=[];
@@ -108,11 +108,36 @@ export async function documentPage(deps,selection,slot,page,render=renderDocumen
   finally{active--;}
 }
 
+const signedKeys=['nativeSessionId','actorId','providerSessionId','root','until','bytes','digest','content','submission','receipt','event','assignment'];
+const signedUuid=/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/;
+function signedBytes(file,args){
+  if(!file||Object.keys(file).length!==signedKeys.length||!signedKeys.every(k=>Object.hasOwn(file,k))||
+     !signedKeys.slice(0,4).every((k,i)=>file[k]===args[i])||
+     ![file.submission,file.receipt,file.event].every(v=>typeof v==='string'&&signedUuid.test(v))||
+     ![file.digest,file.assignment].every(v=>typeof v==='string'&&/^[0-9a-f]{64}$/.test(v))||
+     !Number.isSafeInteger(file.until)||file.until<=Date.now()||file.until>Date.now()+86400000||
+     !Number.isSafeInteger(file.bytes)||file.bytes<100||file.bytes>12582912||
+     typeof file.content!=='string'||file.content.length!==Math.ceil(file.bytes/3)*4)throw unavailable();
+  const data=Buffer.from(file.content,'base64');
+  if(data.length!==file.bytes||data.toString('base64')!==file.content||
+     data.subarray(0,5).toString()!=='%PDF-'||createHash('sha256').update(data).digest('hex')!==file.digest)
+    throw unavailable();
+  return data;
+}
+
 export async function proposalPage({rpc,exchange},args,token,page,render=renderDocument){
   if(active>=2||!Number.isSafeInteger(page)||page<1||page>500)throw unavailable();
   active++;
   try{
     const file=await rpc('proposal',args);
+    if(file&&Object.hasOwn(file,'content')){
+      const data=signedBytes(file,args);
+      const {pages,image}=await render(data,page);
+      const current=await rpc('proposal',args);
+      if(!current||Object.keys(current).length!==signedKeys.length||
+         signedKeys.some(k=>current[k]!==file[k])||file.until<=Date.now())throw unavailable();
+      return {until:file.until,output:{slot:1,page,pages,image}};
+    }
     if(!Number.isSafeInteger(file.until)||file.until<=Date.now()||file.until>Date.now()+86400000||
        !Number.isSafeInteger(file.bytes)||file.bytes<5||file.bytes>4800000||
        !/^[0-9]{4}\.pdf$/.test(file.object)||![file.digest,file.proof].every(v=>typeof v==='string'&&/^[0-9a-f]{64}$/.test(v)))throw unavailable();

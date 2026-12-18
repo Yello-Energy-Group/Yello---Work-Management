@@ -66,21 +66,23 @@ select session_user='wm_preview_app' and current_user='wm_preview_app'
             (reader_role<>'authenticated' or a.grantee<>'service_role'::regrole))))
   ,false)) as ready from expected join pg_proc p on p.oid=to_regprocedure(signature)`;
 
-const replyLimit=name=>name==='document'?6800000:maxJsonReplyBytes;
+const replyLimit=name=>name==='proposal'?16781312:name==='document'?6800000:maxJsonReplyBytes;
 function statement(role,name){
   if(name==='readiness')return readiness;
   const args=signatures[name].map((type,index)=>'($'+(index+1)+'::pg_catalog.text)::pg_catalog.'+type);
   const call='wm_access.wm_access_'+name+'('+args.join(',')+')';
   const identity="session_user = '"+role+"' and current_user = '"+role+"'";
   const doc=name==='document'||name==='proposal'||name==='reconciled'||name==='intake';
-  const fingerprints=name==='intake'?[
+  const fingerprints=name==='proposal'?[
+    '68c3b5d4106f29d71f76e0d347d480e8bb4056e3d03936610aca758815cfdc97',
+    '6c30fe0b49f23fb345b41904017e52831b7881e5a1a70d671a2f557dca493106'
+  ]:name==='intake'?[
     '32bb274bdb128acb2ae12490494fd68e2b0dd729b9e0430d057a2f6e2cbe6f42',
     '9d5eccc1acd76fbfc1fbc21ec9866dd08b65bcac08c7ec5feea8cdc67aad6d4f'
   ]:name==='reconciled'?[
     '1ed46d88efd10878dd51cd8dfdfd47469e7a92ca46cf6bd230cbe4a05d809119',
     '5eba240e092042da06f625b1570af7024a3fb764d1726f1bbaf6535a35ffba22'
-  ]:[name==='proposal'?'68c3b5d4106f29d71f76e0d347d480e8bb4056e3d03936610aca758815cfdc97':
-    doc?'3b1f18eacfee32c9f77490bc5c177fac31048136e18ceed9e1cc14e0058bf12b':'2b7465bd462ca674dfa1bd03231fada7fb440b0bea290ff8b3fd80bc55b1a45b'];
+  ]:[doc?'3b1f18eacfee32c9f77490bc5c177fac31048136e18ceed9e1cc14e0058bf12b':'2b7465bd462ca674dfa1bd03231fada7fb440b0bea290ff8b3fd80bc55b1a45b'];
   const gate=name==='archive'||doc?identity+` and current_setting('transaction_read_only')='on'
     and exists(select from pg_proc p where p.oid=to_regprocedure('wm_access.wm_access_${name}(${signatures[name].join(',')})')
     and p.proowner='postgres'::regrole and p.prosecdef and p.provolatile='s'

@@ -70,7 +70,8 @@ export function signedSaleMeasures(record) {
     ['battery','Battery','Battery Size','kwh','Battery']
   ]){
     const products=order.products?.filter(p=>p.group===group)??[];
-    if(!products.length&&(order.systemType||record.fields['System Type']||'').includes(system))sumMeasure(values,key,null);
+    const type=order.systemType||record.fields['System Type']||'';
+    if(!products.length&&(type.includes(system)||(order.nativeCapacity&&!salesSystemTypes.includes(type))))sumMeasure(values,key,null);
     for(const product of products)sumMeasure(values,key,capacity(product.fields?.[field],unit));
   }
   for(const [key,field] of [['value','Total Price'],['ofp','OFP Balance'],['stc','STC Value']]){

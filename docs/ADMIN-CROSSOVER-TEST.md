@@ -2,6 +2,8 @@
 
 The protected test image includes the assigned Admin review. Accounts and Systems release remain disconnected. These checks confer no staff assignment or release authority.
 
+On the one-minute crossover refresh, discard the previous page and proof. For the same signed-in account, session generation, route and review revision, restore the selected check and request the same document page again through the protected reader. A denied read must leave no document visible. Never store a document in browser storage. Distinguish absent form fields from information available only in an attachment. A missing required fact stays open.
+
 Admin, Accounts and Systems use the same signed field mapping. For direct orders the private reader must match the original submission, rep, upload session and contract digest before including a checked deposit. Preserve zero. An unknown deposit remains absent. A changed or missing amount relative to saved evidence must block verification. The contract deposit does not establish a payment. Require the Sales verification table and the authenticated original-upload view before enabling this reader. Do not grant the web role table access.
 
 1. Check the existing time-limited Systems designation table against `database/review/cross-bridge-authority.sql`. Do not recreate it or extend an existing window.

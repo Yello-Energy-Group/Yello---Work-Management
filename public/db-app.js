@@ -731,6 +731,12 @@ async function assignedProjectReview(host,route,record,view){
   }
   function draw(){
     const check=state.checks[selected],confirmed=state.checks.filter(c=>c.confirmed).length;
+    // Keep only navigation coordinates for this page's next access check.
+    // Never carry the image, proof, form data or a permission across a refresh.
+    if(route.reviewPosition)route.reviewPosition.current={
+      revision:state.revision,check:check.id,file:shown?.file,page:shown?.page,
+      label:shown&&state.files[shown.file].label
+    };
     group.replaceChildren(node('h3','Project review'),node('p','Approval and scheduling remain locked.'));
     if(!state.startedAt)group.append(button('Start project review',()=>save({operation:'review'})));
     group.append(node('h4','Order checklist'),node('p',confirmed+' of '+state.checks.length+' confirmed · Order V1'));
@@ -744,7 +750,13 @@ async function assignedProjectReview(host,route,record,view){
         check.id==='price'&&typeof v==='number'&&k!=='Quantity'?new Intl.NumberFormat('en-AU',{style:'currency',currency:'AUD'}).format(v):v]);
       return rows.length?details(rows):node('p','No details supplied.');
     };
-    group.append(node('h4',check.label),facts(check.values));
+    group.append(node('h4',check.label));
+    if(check.id==='instructions'&&!check.values.some(([,value])=>value!=null&&value!=='')){
+      group.append(node('p','No instructions were saved as separate fields. Check the signed contract and attachments for site instructions and visit notes.'));
+    }else group.append(facts(check.values));
+    if(check.id==='client'&&check.values.some(([,value])=>value==null||value==='')){
+      group.append(node('p','Some client or site fields are missing. Check the signed contract before confirming.'));
+    }
     for(const section of check.sections)group.append(node('h5',section.label),facts(section.values));
     if(check.confirmed){
       const source=state.files[check.file];
@@ -805,7 +817,13 @@ async function assignedProjectReview(host,route,record,view){
   }
   try{
     state=current(await read());
-    if(valid(view)){draw();host.append(group);}
+    if(!valid(view))return;
+    const prior=route.reviewPosition?.current;
+    const index=prior?.revision===state.revision?state.checks.findIndex(c=>c.id===prior.check):-1;
+    if(index>=0)selected=index;
+    draw();host.append(group);
+    if(index>=0&&Number.isInteger(prior.file)&&state.files[prior.file]?.label===prior.label&&
+       Number.isInteger(prior.page)&&prior.page>0&&prior.page<=500)await open(prior.file,prior.page);
   }catch{/* Keep the existing read-only order if no assignment can be verified. */}
 }
 
@@ -941,7 +959,7 @@ async function activity(route,data,view,actor,draft,protectedReadOnly) {
   }
   return block;
 }
-async function mount(draft){
+async function mount(draft,previousReview){
   clear();if(suspended()||showAuthRecovery()||window.wmChanging())return;generation=window.wmGeneration();const view=epoch;controller=new AbortController();deadline=Infinity;
   try {
     const session=await checkSession(view);
@@ -949,6 +967,14 @@ async function mount(draft){
     const defaultHash=protectedReadOnly&&session.role==='rep'?'#job-management':'';
     const archives=protectedNative&&protectedReadOnly&&session.role==='management'?session.archives:undefined;
     const route=parseHash(location.hash||defaultHash,session.role,finance,archives);
+    const reviewPosition=protectedNative&&protectedReadOnly&&session.role==='management'&&
+      route.section==='job-crossover-check'&&route.area==='admin'&&route.id&&session.actor
+      ?{actor:session.actor,generation,hash:location.hash}:null;
+    if(reviewPosition){
+      if(previousReview&&previousReview.actor===session.actor&&previousReview.generation===generation&&
+         previousReview.hash===location.hash)reviewPosition.current=previousReview.current;
+      route.reviewPosition=reviewPosition;
+    }
     if(drilldown && (generation!==drilldown.generation || route.section!=='sales-management'))drilldown=undefined;
     if(route.redirect){location.replace(route.redirect);return;}
 
@@ -1007,7 +1033,9 @@ async function mount(draft){
     renderSidebar(nav,{active,tab:route.page,destination});
     title.textContent=(route.signedPayments?'Signed payment orders':route.jobpack?jobpackLabels[route.page]:labels[route.section])||'Work Management';
     panel.replaceChildren(button('Refresh',mount),...shortcuts,content);
-    if(route.section==='job-crossover-check')timedRefresh=setTimeout(mount,60000);
+    if(route.section==='job-crossover-check')timedRefresh=setTimeout(()=>{
+      if(valid(view))void mount(undefined,reviewPosition);
+    },60000);
   }catch(e){if(view===epoch)blocked(e.message||'Workspace unavailable.');}
 }
 document.querySelector('.skip-link').addEventListener('click',event=>{event.preventDefault();document.querySelector('#main').focus();});

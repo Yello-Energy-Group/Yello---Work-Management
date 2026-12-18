@@ -702,7 +702,10 @@ async function assignedProjectReview(host,route,record,view){
       const revision=state.revision;
       const next=current(await read('',{revision,...action}));
       if(!valid(view))return;
-      if(next.revision!==revision+1)throw Error();
+      if(action.operation==='exception'){
+        const item=next.exceptions[action.index];
+        if(next.revision!==revision||item.sequence!==action.sequence+1||item.verified!==action.verify)throw Error();
+      }else if(next.revision!==revision+1)throw Error();
       state=next;shown=null;draw();
     }catch{unavailable();}
     finally{busy=false;}
@@ -746,7 +749,33 @@ async function assignedProjectReview(host,route,record,view){
     if(check.confirmed){
       const source=state.files[check.file];
       group.append(node('p','Confirmed · '+formatCrmDate(check.at)+' · '+source.label+(check.page?' · Page '+check.page:'')),
+        state.exceptions.some(d=>d.verified&&d.check===check.id)?node('p','Reopen the linked Sales exception before undoing this check.'):
         button('Undo confirmation',()=>save({operation:'confirmOrderCheck',item:check.id,confirmed:false})));
+    }
+    if(state.exceptions.length){
+      const pending=state.exceptions.filter(d=>!d.verified).length;
+      group.append(node('h4','Sales exceptions · '+pending+' of '+state.exceptions.length+' open'));
+      const list=node('ol');
+      state.exceptions.forEach((d,index)=>{
+        const row=node('li'),source=state.checks.find(c=>c.id===d.check);
+        row.append(node('strong',d.item));
+        const reference=source?.confirmed&&d.available?
+          source.label+' · '+state.files[source.file].label+(source.page?' · Page '+source.page:''):'';
+        row.append(node('p',d.verified?'Verified · '+reference:
+          reference?'Open · '+reference:source?'Open · Requires matching evidence in '+source.label:
+          'Open · Requires additional evidence or review in the owning workflow.'));
+        if(d.verified||reference){
+          const controls=node('div');
+          const action=d.verified?'Reopen item':'Verify against saved evidence';
+          controls.append(button(action,()=>controls.replaceChildren(
+            node('span',d.verified?'Reopen this exception?':'Does this evidence resolve the item without changing signed terms?'),
+            button('Yes',()=>save({operation:'exception',index,sequence:d.sequence,verify:!d.verified})),
+            button('Cancel',draw))));
+          row.append(controls);
+        }
+        list.append(row);
+      });
+      group.append(list);
     }
     group.append(node('h4','Attached documents'));
     for(const file of state.files){

@@ -64,7 +64,26 @@ export function bindAdminSelection({enabled=false,rpc,verify,unseal,exchange,db,
        return confirm();
      };
      const store=privateAdminStore({db:{transaction:fn=>fn(scopedTx)},verifySession,prepareAction,admin,updateAdmin});
-     const input=await store(native,{root,eventId},action);
+     const decision=action?.operation==='exception'?action:null;
+     const input=await store(native,{root,eventId},decision?null:action);
+     if(decision){
+       ensure(Object.keys(decision).sort().join(',')==='index,operation,revision,sequence,verify'&&
+         decision.revision===input.revision&&Number.isSafeInteger(decision.index)&&decision.index>=0&&
+         decision.index<input.snapshot.outstanding.length&&Number.isSafeInteger(decision.sequence)&&
+         decision.sequence>=0&&typeof decision.verify==='boolean');
+     }
+     const result=await tx.exceptions([native,who.actor,who.providerSessionId,root,eventId,input.revision,
+       decision?.index??null,decision?.sequence??null,decision?(decision.verify?'verify':'withdraw'):'list']);
+     ensure(result.items.length===input.snapshot.outstanding.length&&result.items.every((d,i)=>
+       d.item===input.snapshot.outstanding[i]&&Number.isSafeInteger(d.sequence)&&d.sequence>=0&&
+       typeof d.verified==='boolean'&&typeof d.available==='boolean'&&
+       (d.check===null||admin.adminOrderChecks(input.record).some(c=>c.id===d.check))));
+     if(decision){
+       const d=result.items[decision.index];
+       ensure(d.sequence===decision.sequence+1&&d.verified===decision.verify);
+       await confirm();
+     }
+     input.exceptions=result.items.map(({item,sequence,verified,available,check})=>({item,sequence,verified,available,check}));
      ensure(valid(until));
      return {input,until,actor:who.actor,provider:who.providerSessionId,assignment:selection.scopeId};
    });

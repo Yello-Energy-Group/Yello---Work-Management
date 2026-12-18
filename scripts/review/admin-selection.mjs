@@ -1,0 +1,73 @@
+// Server-only candidate. Never serialize the returned workflow input or pass
+// through a browser-chosen event, source, provider or assignment.
+import {isDeepStrictEqual as same} from 'node:util';
+import {privateAdminStore} from './preview-admin-private-store.mjs';
+const uuid=v=>typeof v==='string'&&/^[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(v);
+const valid=v=>Number.isSafeInteger(v)&&v>Date.now();
+const ensure=ok=>{if(!ok)throw Error('Admin selection unavailable');};
+const query='select wm_access.wm_admin_order($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14) as result';
+export function bindAdminSelection({enabled=false,rpc,verify,unseal,exchange,db,admin,updateAdmin,prepareAction}){
+ if(enabled!==true)return null;
+ return async function run(native,route,body=null){
+  try{
+   const {id:root,version:{p_sv:sv,p_ov:ov}}=route;
+   ensure(route.area==='admin'&&route.intake===true&&uuid(root)&&Number.isSafeInteger(sv)&&sv>0&&sv<=2147483647&&ov===1);
+   ensure(typeof native==='string'&&/^[a-f0-9]{64}$/.test(native));
+   const action=structuredClone(body);
+   let pinned,until=Infinity;
+   const observe=t=>{ensure(valid(t));until=Math.min(until,t);ensure(valid(until));};
+   async function confirm(){
+     const answer=await rpc('read',[native,'native-active-read',null]);
+     const b=answer?.binding;
+     ensure(answer?.status==='ok'&&b?.id===native&&b.role==='management'&&uuid(b.userId)&&uuid(b.providerId)&&
+        typeof b.grantVersion==='string'&&/^[1-9][0-9]{0,18}$/.test(b.grantVersion));
+     observe(b.expiresAt);observe(b.providerExpiresAt);if(b.authExpiresAt!==null)observe(b.authExpiresAt);
+     const token=unseal(b.token,native),claims=verify(token);
+     ensure(claims.sub===b.userId&&claims.session_id===b.providerId&&claims.exp*1000===b.providerExpiresAt);
+     const identity=await exchange('/rest/v1/rpc/wm_identity',{method:'POST',
+       headers:{Authorization:'Bearer '+token,'Content-Type':'application/json'},body:'{}'},true);
+     ensure(identity?.ok&&identity.body?.actor===b.userId&&identity.body.role==='management'&&typeof identity.body.finance==='boolean');
+     observe(identity.body.expiresAt);
+     const source=await rpc('intake',[native,b.userId,b.providerId,root,sv,ov]);
+     ensure(source?.nativeSessionId===native&&source.actorId===b.userId&&source.providerSessionId===b.providerId&&
+       source.root===root&&Array.isArray(source.records)&&source.records.length===1);
+     observe(source.until);
+     const [row]=source.records;
+     ensure(row.id===root&&row.sourceVersion===sv&&row.orderVersion===ov&&row.releaseCurrent===false&&
+       row.jobStatus==='New Order'&&typeof row.saleId==='string'&&row.saleId.trim()&&
+       !/^(HIST-TEST-|QA-MONDAY-)/i.test(row.saleId)&&typeof row.clientId==='string'&&row.clientId.trim()&&
+       Array.isArray(row.signed?.outstanding)&&row.signed.kind===(row.signed.outstanding.length?'Management Approval Submission':'Approved Submission'));
+     const current={binding:b,row,finance:identity.body.finance};
+     if(pinned)ensure(same(pinned,current));else pinned=structuredClone(current);
+     return {nativeSessionId:native,actor:b.userId,providerSessionId:b.providerId,role:'management',until};
+   }
+   const who=await confirm();
+   return await db.transaction(async tx=>{
+     const {rows}=await tx.query(query,[native,who.actor,who.providerSessionId,root,null,'resolve',sv,null,null,null,null,null,null,false]);
+     const selection=rows[0]?.result,o=selection?.order;
+     ensure(rows.length===1&&uuid(selection?.scopeId)&&uuid(o?.event_id)&&uuid(o.source_id)&&o.root_id===root&&
+       o.source_version===sv&&o.order_version===ov&&o.sale_id===pinned.row.saleId&&o.client_id===pinned.row.clientId);
+     const eventId=o.event_id;
+     // One root lock spans resolution, scope verification and all Admin actions.
+     const scopedTx={query:async(sql,args)=>{
+       ensure(sql===query&&same(args.slice(0,5),[native,who.actor,who.providerSessionId,root,eventId]));
+       const response=await tx.query(sql,args);
+       const item=response.rows[0]?.result;
+       ensure(response.rows.length===1&&item?.scopeId===selection.scopeId&&
+         Object.entries(o).every(([k,v])=>item.order[k]===v)&&same(item.order.snapshot,pinned.row.signed));
+       return response;
+     }};
+     let initial=true;
+     const verifySession=async(_,session,key)=>{
+       ensure(session===native&&key.root===root&&key.eventId===eventId&&valid(until));
+       if(initial){initial=false;return who;}
+       return confirm();
+     };
+     const store=privateAdminStore({db:{transaction:fn=>fn(scopedTx)},verifySession,prepareAction,admin,updateAdmin});
+     const input=await store(native,{root,eventId},action);
+     ensure(valid(until));
+     return {input,until,actor:who.actor,provider:who.providerSessionId,assignment:selection.scopeId};
+   });
+  }catch{throw Error('Admin selection unavailable');}
+ };
+}

@@ -47,3 +47,13 @@ scripts/**
 !scripts/protected-native-ui.mjs
 !scripts/request-error.mjs
 !scripts/serve-hosted.mjs
+!public/admin-order-checklist.js
+!public/sale-submission-policy.js
+!scripts/admin-exchange.mjs
+!scripts/review/preview-admin-document.mjs
+!scripts/review/preview-admin-order-store.mjs
+!scripts/review/preview-admin-private-store.mjs
+!scripts/review/admin-review-action.mjs
+!scripts/review/admin-review.mjs
+!scripts/review/admin-selection.mjs
+!scripts/review/preview-bridge-intake.mjs

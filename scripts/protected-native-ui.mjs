@@ -167,6 +167,9 @@ export function createProtectedNativeUi(capability,{financeEntry=false}={}){
         if(!assignedInvoices)throw new AccessError(503,'Assigned invoices are temporarily unavailable.');
         return json(response,await capability.readNative(id,paymentRoute(path)));
       }
+      if(path?.startsWith('/api/admin-review/')&&path===request.url&&capability.adminReview){
+        return json(response,await capability.adminReview(request,id));
+      }
       const intake=get&&/^\/api\/admin(?:\/([a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12})\?sourceVersion=([1-9]\d{0,9})&orderVersion=1)?$/.exec(request.url);
       // The hosted router leaves query-bearing paths null. Only the exact versioned URL above qualifies.
       if(intake&&(intake[1]?path===null:path==='/api/admin')){

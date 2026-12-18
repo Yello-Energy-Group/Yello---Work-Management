@@ -1,5 +1,5 @@
 import {boundedTransport} from './hosted-access-runtime.mjs';
-import {createDatabaseRpc,databaseConfig} from './hosted-access-db.mjs';
+import {createAdminTransport,createDatabaseRpc,databaseConfig} from './hosted-access-db.mjs';
 import {createCombinedProvider} from './hosted-combined-provider.mjs';
 
 // The launcher validates the test project before passing only scoped settings.
@@ -13,7 +13,9 @@ export async function loadHostedProvider(config,settings){
   await rpc('readiness',[]);
   const archiveTrial=config.projectRef==='bbkgwqoigmznxirztkii'&&
     config.origin==='https://yello-work-management-git-patrick-han-ba116d-yello-energy-group.vercel.app';
-  const provider=createCombinedProvider({auth,rpc,key:config.sessionKey,assignedInvoices:true,archiveTrial});
+  const adminTransport=archiveTrial&&settings.WORK_CRM_ADMIN_REVIEW==='enabled'
+    ?createAdminTransport(databaseConfig(settings,config.projectRef,false),{enabled:true}):null;
+  const provider=createCombinedProvider({auth,rpc,key:config.sessionKey,assignedInvoices:true,archiveTrial,adminTransport});
   if(!Object.hasOwn(provider,'nativeAccess')||provider.nativeAccess?.version!=='wm-native-active-v1'||
     provider.nativeAccess.archiveReads!==archiveTrial)throw Error('Incomplete protected Work Management provider.');
   return provider;

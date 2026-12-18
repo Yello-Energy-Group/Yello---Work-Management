@@ -675,6 +675,111 @@ function salesScreen(route,records,view) {
   }
   draw();return section;
 }
+// Only the exact active Admin assignment can open this order's saved checks.
+async function assignedProjectReview(host,route,record,view){
+  if(!valid(view)||route.section!=='job-crossover-check'||route.area!=='admin'||
+      route.id!==record.id||record.orderVersion!==1||!Number.isSafeInteger(record.sourceVersion)||
+      route.version!=='?sourceVersion='+record.sourceVersion+'&orderVersion=1')return;
+  const path='/api/admin-review/'+route.id+'/'+record.sourceVersion+'/1';
+  const group=node('section'),headers={'X-WM-Admin-Review':'1'};
+  let state,selected=0,shown=null,busy=false;
+  const read=(suffix='',body)=>request(view,path+suffix,body?
+    {method:'POST',headers:{...headers,'Content-Type':'application/json'},body:JSON.stringify(body)}:{headers});
+  function current(data){
+    if(!Number.isSafeInteger(data.revision)||data.revision<0||data.canApprove!==false||data.approved!==false||
+      data.checks.length!==6||data.files[0]?.label!=='Signed Contract')throw Error();
+    return data;
+  }
+  function unavailable(){
+    state=shown=null;
+    if(valid(view))group.replaceChildren(node('p','Review unavailable. Refresh to check the saved order.'));
+  }
+  async function save(action){
+    if(!valid(view)||!state||busy)return;
+    busy=true;
+    group.replaceChildren(node('p','Saving review…'));
+    try{
+      const revision=state.revision;
+      const next=current(await read('',{revision,...action}));
+      if(!valid(view))return;
+      if(next.revision!==revision+1)throw Error();
+      state=next;shown=null;draw();
+    }catch{unavailable();}
+    finally{busy=false;}
+  }
+  async function open(file,page){
+    if(!valid(view)||!state||busy)return;
+    busy=true;shown=null;
+    group.replaceChildren(node('p','Opening document…'));
+    try{
+      const data=await read('/file/'+file+'/'+page);
+      if(!valid(view))return;
+      if(data.page!==page||!Number.isInteger(data.pages)||data.pages<page||data.pages>500||
+         !data.image?.startsWith('/9j/')||!data.proof)throw Error();
+      const image=node('img');
+      image.alt=state.files[file].label+', page '+page;
+      image.src='data:image/jpeg;base64,'+data.image;
+      await image.decode();
+      if(!valid(view))return;
+      shown={file,page,pages:data.pages,image,proof:data.proof};
+      draw();
+    }catch{unavailable();}
+    finally{busy=false;}
+  }
+  function draw(){
+    const check=state.checks[selected],confirmed=state.checks.filter(c=>c.confirmed).length;
+    group.replaceChildren(node('h3','Project review'),node('p','Approval and scheduling remain locked.'));
+    if(!state.startedAt)group.append(button('Start project review',()=>save({operation:'review'})));
+    group.append(node('h4','Order checklist'),node('p',confirmed+' of '+state.checks.length+' confirmed · Order V1'));
+    state.checks.forEach((c,i)=>{
+      const choice=button(c.label+' · '+(c.confirmed?'Confirmed':'To check'),()=>{selected=i;draw();});
+      choice.setAttribute('aria-pressed',String(i===selected));
+      group.append(choice);
+    });
+    const facts=entries=>{
+      const rows=entries.filter(([,v])=>v!=null&&v!=='').map(([k,v])=>[k,Array.isArray(v)?v.join(' · '):
+        check.id==='price'&&typeof v==='number'&&k!=='Quantity'?new Intl.NumberFormat('en-AU',{style:'currency',currency:'AUD'}).format(v):v]);
+      return rows.length?details(rows):node('p','No details supplied.');
+    };
+    group.append(node('h4',check.label),facts(check.values));
+    for(const section of check.sections)group.append(node('h5',section.label),facts(section.values));
+    if(check.confirmed){
+      const source=state.files[check.file];
+      group.append(node('p','Confirmed · '+formatCrmDate(check.at)+' · '+source.label+(check.page?' · Page '+check.page:'')),
+        button('Undo confirmation',()=>save({operation:'confirmOrderCheck',item:check.id,confirmed:false})));
+    }
+    group.append(node('h4','Attached documents'));
+    for(const file of state.files){
+      const choice=button(file.label+(file.name?' · '+file.name:''),()=>open(file.index,1));
+      choice.setAttribute('aria-pressed',String(shown?.file===file.index));
+      group.append(choice);
+    }
+    if(!shown)return;
+    const {file,page,pages,image,proof}=shown;
+    group.append(node('p',state.files[file].label+' · Page '+page+' of '+pages));
+    if(pages>1){
+      const jump=node('input');
+      jump.type='number';jump.min='1';jump.max=String(pages);jump.value=String(page);
+      jump.setAttribute('aria-label','Document page');
+      group.append(jump,button('Go to page',()=>{
+        const n=jump.valueAsNumber;
+        if(Number.isInteger(n)&&n>=1&&n<=pages&&n!==page)void open(file,n);
+      }));
+    }
+    if(page>1)group.append(button('Previous page',()=>open(file,page-1)));
+    if(page<pages)group.append(button('Next page',()=>open(file,page+1)));
+    group.append(button('Close',()=>{shown=null;draw();}),image);
+    if(state.startedAt&&!check.confirmed){
+      if(check.id==='contract'&&file!==0)group.append(node('p','Open the current signed contract to confirm this check.'));
+      else group.append(button('Confirm check',()=>save({operation:'confirmOrderCheck',item:check.id,confirmed:true,file,page,proof})));
+    }
+  }
+  try{
+    state=current(await read());
+    if(valid(view)){draw();host.append(group);}
+  }catch{/* Keep the existing read-only order if no assignment can be verified. */}
+}
+
 function order(route,r,protectedReadOnly,view) {
   const block=node('section'),s=r.signed,page=route.page||'client',tabs=node('nav',null,'mg-status-filters');
   for(const [slug,label] of Object.entries(orderPages))tabs.append(link(label,routeHash(route.section,r,slug)));
@@ -696,11 +801,21 @@ function order(route,r,protectedReadOnly,view) {
     r.id===route.id&&r.sourceVersion===1&&r.orderVersion===1&&s.kind==='Management Approval Submission'){
     block.append(node('h3','Signed proposal'),archiveDocuments(route,view,1,true));
   }
+  else if(page==='documents'&&protectedNative&&protectedReadOnly&&route.area==='admin'){
+    const panel=node('section');
+    block.append(panel);
+    panel.append(node('p','Checking document access…'));
+    void assignedProjectReview(panel,route,r,view).then(()=>{
+      if(valid(view)&&panel.childElementCount===1)panel.replaceChildren(node('p','Documents unavailable for this assignment.'));
+      else if(valid(view))panel.firstElementChild.remove();
+    });
+  }
   else if(fields[page])block.append(details(fields[page]));else block.append(node('p','Documents or selected order page unavailable.'));
   if(route.area==='clients')block.append(link('View client history',routeHash('activity-logs',r)));
   if(route.area==='rep-clients')block.append(node('h3','Shared notes'),timeline(r.events,route.section));
   if(route.section==='job-source')block.append(link('Back to job',routeHash('job-management',r)));
   if(route.area==='admin')block.append(details([['Submission',s.kind],['Outstanding items',s.outstanding?.join(', ')||'None recorded'],['Release',r.releaseCurrent?'Verified':'Unavailable']]));
+  if(protectedNative&&protectedReadOnly&&page==='client')void assignedProjectReview(block,route,r,view);
   return block;
 }
 function job(r,role,view,protectedReadOnly) {

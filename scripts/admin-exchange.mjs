@@ -1,0 +1,62 @@
+// Fixed server-only calls. No generic transaction, table or arbitrary query interface.
+const orderText='select wm_access.wm_admin_order($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14) as result';
+const spec={
+ adminOrder:['wm_admin_order','text,uuid,uuid,uuid,uuid,text,int4,uuid,text,text,text,text,int4,bool',
+  'plpgsql','off',4194304,'fc4ed75837cb7501d2749babac98d097c81885bf757f5741a3762691713d719b'],
+ adminDocument:['wm_access_admin_document','text,uuid,uuid,uuid,uuid,uuid,int4,int4,text,bool',
+  'sql','on',16781312,'5ca40b7e2e2594edc3526b91cf9a46e272ca7f0ddcea67efad2f057afd0d716c']
+};
+function check(ok){if(!ok)throw Error('Private Admin service unavailable');}
+function statement([name,types,language,readonly,limit,hash]){
+ const args=types.split(',').map((t,i)=>'($'+(i+1)+'::pg_catalog.text)::pg_catalog.'+t);
+ return `with result as materialized (
+   select wm_access.${name}(${args.join(',')})::pg_catalog.text as payload
+   where session_user='wm_preview_app' and current_user='wm_preview_app'
+     and current_setting('transaction_read_only')='${readonly}'
+     and exists(select from pg_proc p where p.oid=to_regprocedure('wm_access.${name}(${types})')
+       and p.proowner='postgres'::regrole and p.prosecdef and p.provolatile='v'
+       and p.prolang=(select oid from pg_language where lanname='${language}')
+       and p.prorettype='jsonb'::regtype and not p.proretset
+       and p.proconfig=array['search_path=pg_catalog, pg_temp']
+       and encode(sha256(convert_to(p.prosrc,'UTF8')),'hex')='${hash}'
+       and has_function_privilege('wm_preview_app',p.oid,'EXECUTE')
+       and p.proacl is not null and not exists(select from aclexplode(p.proacl) a where a.grantee<>p.proowner
+          and (a.grantee<>'wm_preview_app'::regrole or a.is_grantable or a.grantor<>p.proowner))))
+   select payload from result where octet_length(convert_to(payload,'UTF8'))<=${limit}`;
+}
+const queries=new Map(Object.entries(spec).map(([k,v])=>[k,statement(v)]));
+export async function adminExchange(tx,name,values,requireTime){
+ check(queries.has(name));
+ const doc=name==='adminDocument';
+ let closed=false;
+ const call=async args=>{
+   requireTime();
+   check(!closed&&Array.isArray(args)&&args.length===(doc?10:14));
+   const params=args.map(x=>{
+     check(x===null||typeof x==='string'||typeof x==='boolean'||Number.isSafeInteger(x));
+     return tx.typed(x===null?null:String(x),25);
+   });
+   const rows=await tx.unsafe(queries.get(name),params,{simple:false});
+   requireTime();
+   check(rows?.length===1&&Object.keys(rows[0]).length===1&&typeof rows[0].payload==='string'&&
+     Buffer.byteLength(rows[0].payload,'utf8')<=spec[name][4]);
+   const result=JSON.parse(rows[0].payload);
+   check(result&&typeof result==='object'&&!Array.isArray(result));
+   if(doc){
+     check(['native','actor','provider','root','event','submission','sourceVersion','orderVersion','document']
+       .every((key,i)=>result[key]===args[i])&&
+       (args[9]===true?typeof result.content==='string':args[9]===false&&result.content===null));
+   }else if(args[5]==='resolve'){
+     check(args[4]===null&&result.order?.root_id===args[3]&&result.order.source_version===args[6]&&
+       result.order.order_version===1&&typeof result.order.event_id==='string');
+   }else check(result.order?.root_id===args[3]&&result.order?.event_id===args[4]);
+   return result;
+ };
+ try{
+   if(doc)return await call(values);
+   return await values[0](Object.freeze({query:async(sql,args)=>{
+     check(sql===orderText);
+     return {rows:[{result:await call(args)}]};
+   }}));
+ }finally{closed=true;}
+}

@@ -3,6 +3,7 @@ import {checkServerIdentity} from 'node:tls';
 import {unavailable} from './hosted-access-provider.mjs';
 import {validAccessResult} from './hosted-access-result.mjs';
 import {validFinanceBinding} from './finance-binding.mjs';
+import {adminExchange} from './admin-exchange.mjs';
 
 export const maxJsonReplyBytes=4*1024*1024;
 const textOid=25,cleanupMs=25;
@@ -181,7 +182,23 @@ function denyOfflineSocket(){
   throw Error('Offline Work Management cannot open database sockets.');
 }
 
-export function createDatabaseRpc(config,{createClient,timeoutMs=8000,offline=false}={}){
+export function createDatabaseRpc(config,options={}){
+  return transport(config,options,false);
+}
+
+// Keep this transport private to the server's Admin store and document renderer.
+// It is never exposed through createDatabaseRpc or the worker.
+export function createAdminTransport(config,{enabled=false,...options}={}){
+  if(enabled!==true)return null;
+  if(config.role!=='wm_preview_app')throw unavailable();
+  const exchange=transport(config,options,true);
+  return Object.freeze({
+    db:Object.freeze({transaction:fn=>exchange('adminOrder',[fn])}),
+    read:args=>exchange('adminDocument',args)
+  });
+}
+
+function transport(config,{createClient,timeoutMs=8000,offline=false},adminOnly){
   const {host,port,user,role,password,ca}=config;
   if(!Object.hasOwn(operations,role)||((offline||createClient!==undefined)&&typeof createClient!=='function')||
     !Number.isInteger(timeoutMs)||timeoutMs<1||timeoutMs>8000){
@@ -191,7 +208,9 @@ export function createDatabaseRpc(config,{createClient,timeoutMs=8000,offline=fa
   const limit=role==='wm_preview_worker'?8:4;
   let active=0;
   return async (name,values)=>{
-    if(!statements.has(name)||active>=limit||!Array.isArray(values)||values.length!==signatures[name].length){
+    if(active>=limit||!Array.isArray(values)||(adminOnly
+      ? (name==='adminOrder'?values.length!==1||typeof values[0]!=='function':name!=='adminDocument'||values.length!==10)
+      : !statements.has(name)||values.length!==signatures[name].length)){
       throw unavailable();
     }
     const expires=performance.now()+timeoutMs;
@@ -224,11 +243,17 @@ export function createDatabaseRpc(config,{createClient,timeoutMs=8000,offline=fa
       requireTime();
       const result=await client.begin(async tx=>{
         requireTime();
-        if(name==='intake'||name==='reconciled'||name==='proposal'||name==='document'||name==='archive'||name==='readiness'||(name==='read'&&['native-active-read','finance-binding'].includes(values[1])))
+        if(name==='adminOrder')await tx.unsafe('set transaction isolation level read committed, read write');
+        if(name==='adminDocument'||name==='intake'||name==='reconciled'||name==='proposal'||name==='document'||name==='archive'||name==='readiness'||(name==='read'&&['native-active-read','finance-binding'].includes(values[1])))
           await tx.unsafe('set transaction read only');
         const remaining=Math.ceil(requireTime());
         await tx.unsafe(setupTransaction,[tx.typed(String(remaining),textOid)]);
         requireTime();
+        if(adminOnly){
+          const value=await adminExchange(tx,name,values,requireTime);
+          requireTime();
+          return value;
+        }
         const args=values.map(value=>tx.typed(value===null?null:String(value),textOid));
         requireTime();
         const rows=await tx.unsafe(statements.get(name),args,{simple:false});

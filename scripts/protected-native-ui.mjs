@@ -168,7 +168,8 @@ export function createProtectedNativeUi(capability,{financeEntry=false}={}){
         return json(response,await capability.readNative(id,paymentRoute(path)));
       }
       const intake=get&&/^\/api\/admin(?:\/([a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12})\?sourceVersion=([1-9]\d{0,9})&orderVersion=1)?$/.exec(request.url);
-      if(intake&&path===request.url.split('?')[0]){
+      // The hosted router leaves query-bearing paths null. Only the exact versioned URL above qualifies.
+      if(intake&&(intake[1]?path===null:path==='/api/admin')){
         if(request.headers['sec-fetch-site']!=='same-origin'||Number(intake[2])>2147483647)
           throw new AccessError(403,'New orders unavailable.');
         return json(response,await capability.readNative(id,{area:'admin',intake:true,id:intake[1]??null,

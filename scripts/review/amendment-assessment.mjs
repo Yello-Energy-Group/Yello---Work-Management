@@ -3,8 +3,23 @@ import {createHash,randomUUID} from 'node:crypto';
 import {activeReview,reviewItems,reviewSignature} from '../../public/order-review-policy.js';
 import {updateOrderReview} from '../order-review-model.mjs';
 import {openCorrection,updateCorrection} from '../review-corrections.mjs';
+import {supplied} from '../../public/sale-submission-policy.js';
 
 const check=ok=>{if(!ok)throw Error('Assessment unavailable or stale');};
+// Only rubric items evidenced by one original signed page. Keep separate
+// document comparisons and controlled amendment targets out of this list.
+const signedItems=['Email 1','Contact 1','Site Type','System Type','Phase Type','Roof Type','Height','Building Type']
+  .map(key=>'field-'+key);
+export function signedPageItems(source){
+  return reviewItems(source).filter(item=>{
+    if(!signedItems.includes(item.id)||item.sources.length!==1||item.sources[0]!=='Signed Contract'||
+      item.comparisons?.length||item.invalid)return false;
+    const v=item.id==='field-Building Type'&&Array.isArray(item.value)&&item.value.length===1?item.value[0]:item.value;
+    return typeof v==='string'&&supplied(v)&&[...v].length<=300&&
+      !/^(?:unknown|n\/a|not applicable|unavailable|-|—)$/i.test(v.trim())&&
+      (item.id!=='field-Site Type'||['Residential','Commercial'].includes(v));
+  });
+}
 const actions=new Map([
   ['review-start',[]],
   ['review-draft',['itemId','note']],
@@ -20,10 +35,10 @@ function validate(c,revision){
     Object.keys(c).every(k=>['action','revision',...keys].includes(k))&&
     keys.every(k=>k==='comparisons'||!Object.hasOwn(c,k)||(k==='confirmed'?c[k]===true:
       k==='responseSequence'?Number.isSafeInteger(c[k]):typeof c[k]==='string')));
-  if(c.action==='review-draft')check(c.itemId==='field-Site Type'&&c.note==='Match removed; current review required.');
-  if(c.action==='correction-create')check(c.itemId==='field-Site Type'&&c.confirmed===true&&c.assignedTo==='Rep'&&
+  if(c.action==='review-draft')check(signedItems.includes(c.itemId)&&c.note==='Match removed; current review required.');
+  if(c.action==='correction-create')check(signedItems.includes(c.itemId)&&c.confirmed===true&&c.assignedTo==='Rep'&&
     c.request&&c.request===c.request.trim()&&c.request.length<=1500);
-  if(c.action==='correction-resolve')check(c.itemId==='field-Site Type'&&c.confirmed===true&&c.correctionId&&
+  if(c.action==='correction-resolve')check(signedItems.includes(c.itemId)&&c.confirmed===true&&c.correctionId&&
     c.responseSequence>0&&c.resolution&&c.resolution===c.resolution.trim()&&c.resolution.length<=1500);
   if(c.comparisons!==undefined)check(Array.isArray(c.comparisons)&&c.comparisons.length<=10&&
     c.comparisons.every(v=>v&&Object.entries(v).every(([k,x])=>['documentId','location'].includes(k)&&typeof x==='string')));
@@ -37,7 +52,7 @@ function apply(record,actor,command,prior){
   if(command.action==='correction-resolve'){
     // Only replay the assigned manager's committed decision. A resolution
     // neither edits the signed field nor records a new assessment answer.
-    const correction=record.reviewCorrections?.at(-1);
+    const correction=record.reviewCorrections?.find(c=>c.id===command.correctionId);
     check(prior&&previous&&!previous.finalizedAt&&correction&&openCorrection(correction)&&
       correction.id===command.correctionId&&correction.itemId===command.itemId&&
       correction.roundId===previous.id&&correction.by===actor&&correction.assignedTo==='Rep'&&

@@ -122,10 +122,11 @@ export function createAdminReview(deps,transport,key){
       const rendered=await adminDocumentPage({read:transport.read,renderDocument},
         {native,actor,provider,root,event:input.eventId,submission:input.sourceId,assignment,
          sourceVersion:sv,orderVersion:1,document:d.id,digest:d.sha256},page);
-      const assessmentProof=file===0&&input.assessment?.revision>0&&input.assessment.site===null&&d.id===input.sourceId
-        ?sealAssessment(['signed-page',input.assessment.binding,d.sha256,page]):null;
+      const assessmentProofs=file===0&&input.assessment?.revision>0&&d.id===input.sourceId
+        ?input.assessment.items.filter(item=>item.state===null).map(({itemId,binding})=>
+          ({itemId,proof:sealAssessment(['signed-page',binding,d.sha256,page])})):[];
       return {output:{page,pages:rendered.pages,image:rendered.image,proof:proof(input,file,page),
-          ...(assessmentProof?{assessmentProof}:{})},
+          ...(assessmentProofs.length?{assessmentProofs}: {})},
         until:Math.min(until,rendered.until),finance:false};
     }catch{throw new AccessError(403,'Admin review unavailable.');}
   };

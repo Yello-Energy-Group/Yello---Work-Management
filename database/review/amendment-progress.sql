@@ -10,7 +10,7 @@ declare
  who record;src record;step record;doc record;packet record;
  scope_key uuid;batch uuid;cutoff timestamptz;start_id uuid;baseline text;
  head integer:=0;finalized boolean:=false;stage text:='assessment';
- site_checked boolean:=false;pending uuid;
+ matched text[]:='{}';pending jsonb:='{}';
  answers text[]:='{}';targets text[]:='{}';edits uuid[]:='{}';snapshot jsonb;
  cmd jsonb;item text;proof jsonb;acceptance jsonb;proposed_value text;proposals text[]:='{}';
  -- Match String.trim() in the signed review model, including pasted whitespace.
@@ -107,32 +107,34 @@ begin
      if finalized or (item=any(rubric)) is not true
        or coalesce(cmd->>'state','') not in ('Checked','Not Applicable','Needs Fix')
      then raise insufficient_privilege;end if;
-     if item='field-Site Type' then
-       if pending is not null then raise insufficient_privilege;end if;
-       site_checked:=cmd->>'state'='Checked';
+     if item=any(wm_endpoint.amendment_items()) then
+       if pending ? item then raise insufficient_privilege;end if;
+       matched:=array_remove(matched,item);
+       if cmd->>'state'='Checked' then matched:=array_append(matched,item);end if;
      end if;
      if not item=any(answers) then answers:=array_append(answers,item);end if;
    when 'review-draft' then
-     if finalized or not site_checked or cmd<>jsonb_build_object('action','review-draft','revision',head,
-       'itemId','field-Site Type','note','Match removed; current review required.')
+     if finalized or (item=any(matched)) is not true or cmd<>jsonb_build_object('action','review-draft','revision',head,
+       'itemId',item,'note','Match removed; current review required.')
      then raise insufficient_privilege;end if;
-     answers:=array_remove(answers,item);site_checked:=false;
+     answers:=array_remove(answers,item);matched:=array_remove(matched,item);
    when 'correction-create' then
-     if finalized or pending is not null or not exists(select from wm_endpoint.amendment_correction c
-       where c.root_id=z and c.batch_id=batch and c.prior_event=e and c.scope_id=scope_key
+     if finalized or pending ? item or not exists(select from wm_endpoint.amendment_correction c
+       where c.root_id=z and c.batch_id=batch and c.prior_event=e and c.scope_id=scope_key and c.item_id=item
          and c.step_id=step.step_id and c.actor=x and c.recorded_at=step.recorded_at
-         and cmd=jsonb_build_object('action','correction-create','revision',head,'itemId','field-Site Type',
+         and cmd=jsonb_build_object('action','correction-create','revision',head,'itemId',item,
            'request',c.request,'confirmed',true,'assignedTo','Rep'))
      then raise insufficient_privilege;end if;
-     answers:=array_remove(answers,item);site_checked:=false;pending:=step.step_id;
+     answers:=array_remove(answers,item);matched:=array_remove(matched,item);
+     pending:=pending||jsonb_build_object(item,step.step_id);
    when 'correction-resolve' then
-     if finalized or pending is null or not exists(select from wm_endpoint.amendment_resolution r
-       where r.step_id=pending and r.resolution_step=step.step_id
-         and cmd=jsonb_build_object('action','correction-resolve','revision',head,'itemId','field-Site Type',
-           'correctionId',pending,'responseSequence',r.response_sequence,'resolution',cmd->>'resolution','confirmed',true))
+     if finalized or not exists(select from wm_endpoint.amendment_resolution r
+       where r.step_id=(pending->>item)::uuid and r.resolution_step=step.step_id
+         and cmd=jsonb_build_object('action','correction-resolve','revision',head,'itemId',item,
+           'correctionId',r.step_id,'responseSequence',r.response_sequence,'resolution',cmd->>'resolution','confirmed',true))
      then raise insufficient_privilege;end if;
      -- Resolution never restores the removed answer.
-     pending:=null;
+     pending:=pending-item;
    when 'review-finalise' then
      if finalized or cardinality(answers)<>45 then raise insufficient_privilege;end if;
      finalized:=true;
@@ -151,7 +153,8 @@ begin
    end case;
    head:=step.revision;
  end loop;
- if pending is distinct from (select c.step_id from wm_endpoint.amendment_open_correction c where c.root_id=z)
+ if pending is distinct from (select coalesce(jsonb_object_agg(c.item_id,c.step_id),'{}'::jsonb)
+       from wm_endpoint.amendment_open_correction c where c.root_id=z)
    or (finalized and wm_endpoint.amendment_blocked(z,batch))
  then raise insufficient_privilege;end if;
  select d.file_id,d.file_sha,d.revision,d.stored_at,encode(sha256(d.pdf),'hex') as actual

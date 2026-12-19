@@ -59,20 +59,21 @@ create function wm_access.wm_amendment_response(n text,x uuid,y uuid,z uuid,sv i
  expected_step uuid,expected_sequence integer,reply text)
 returns jsonb language plpgsql security definer set search_path=pg_catalog,pg_temp as $fn$
 declare
- opening boolean:=num_nonnulls(expected_step,expected_sequence,reply)=0;
+ opening boolean:=expected_sequence is null and reply is null;
  target record;head integer;packet jsonb;
  whitespace constant text:=U&'\0009\000A\000B\000C\000D\0020\00A0\1680\2000\2001\2002\2003\2004\2005\2006\2007\2008\2009\200A\2028\2029\202F\205F\3000\FEFF';
 begin
  if session_user<>'wm_preview_app' or current_setting('transaction_isolation')<>'read committed'
-   or (ov=1 and sv>0 and n ~ '^[a-f0-9]{64}$') is not true
+   or expected_step is null or (ov=1 and sv>0 and n ~ '^[a-f0-9]{64}$') is not true
    or (not opening and (num_nonnulls(expected_step,expected_sequence,reply)<>3 or expected_sequence<0
       or length(reply) not between 1 and 1500 or reply<>btrim(reply,whitespace)))
  then raise insufficient_privilege;end if;
  -- Serialise against revocation, reassignment and a later signed version.
  perform 1 from wm_endpoint.root r where r.id=z and exists(
-   select from wm_endpoint.amendment_open_correction c where c.root_id=r.id and c.rep=x) for update;
+   select from wm_endpoint.amendment_open_correction c
+   where c.root_id=r.id and c.rep=x and c.step_id=expected_step) for update;
  if not found then raise insufficient_privilege;end if;
- select c.step_id,c.batch_id,c.request,c.recorded_at,
+ select c.step_id,c.batch_id,c.item_id,c.request,c.recorded_at,
    least(t.expires_at,t.provider_expires_at,h.not_after,g.expires,b.ends_at,a.ends_at) as cutoff
  into strict target
  from wm_endpoint.amendment_open_correction c
@@ -91,7 +92,7 @@ begin
  join wm_access.reviewer r on r.user_id=t.user_id and r.active and r.role='rep' and r.version=t.grant_version
  join auth.users v on v.id=t.user_id and v.deleted_at is null and v.email_confirmed_at is not null
  join auth.sessions h on h.id=t.provider_id and h.user_id=x
- where c.root_id=z and c.rep=x and c.actor<>x and t.id=n and t.provider_id=y
+ where c.root_id=z and c.rep=x and c.step_id=expected_step and c.actor<>x and t.id=n and t.provider_id=y
    and i.order_version=ov and i.source_version=sv and i.approval_path='direct'
    and (v.banned_until is null or v.banned_until<=clock_timestamp())
    and b.starts_at<=clock_timestamp() and a.starts_at<=clock_timestamp()
@@ -118,10 +119,13 @@ begin
    then raise insufficient_privilege;end if;
  end if;
  packet:=wm_endpoint.amendment_replies(target.step_id);
- if jsonb_array_length(packet)<>head or octet_length(wm_endpoint.amendment_threads(target.batch_id)::text)>262144
+ -- Keep room for each other pending item's first reply.
+ if jsonb_array_length(packet)<>head or octet_length(wm_endpoint.amendment_threads(target.batch_id)::text)
+     +12000*(select count(*) from wm_endpoint.amendment_open_correction c where c.batch_id=target.batch_id
+       and not exists(select from wm_endpoint.amendment_response f where f.step_id=c.step_id))>262144
    or target.cutoff<=clock_timestamp()
  then raise insufficient_privilege;end if;
- return jsonb_build_object('step',target.step_id,'item','field-Site Type','request',target.request,
+ return jsonb_build_object('step',target.step_id,'item',target.item_id,'request',target.request,
    'at',target.recorded_at,'responses',packet,'until',floor(extract(epoch from target.cutoff)*1000)::bigint);
 exception when no_data_found or too_many_rows or data_exception or integrity_constraint_violation then
  raise insufficient_privilege;

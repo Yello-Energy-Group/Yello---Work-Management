@@ -10,7 +10,7 @@ do $guard$begin
  or not exists(select from pg_proc p
    where p.oid='wm_access.wm_amendment_progress(text,uuid,uuid,uuid,uuid,integer)'::regprocedure
    and p.proowner='postgres'::regrole and p.prosecdef and p.proconfig=array['search_path=pg_catalog, pg_temp']
-   and encode(sha256(convert_to(p.prosrc,'UTF8')),'hex')='5afd7b635b1187739ebaa07f7e9dc6c71c63f041c395bd0ee036e583bfd1ef8f')
+   and encode(sha256(convert_to(p.prosrc,'UTF8')),'hex')='4a0077e70cd225e09d9ec4834e7d868a27b7026735206ded8b65519b89afd139')
  then raise exception 'Unexpected amendment progress service';end if;
 end$guard$;
 do $install$begin execute replace($src$
@@ -21,6 +21,8 @@ declare
  opening boolean:=num_nonnulls(expected_batch,expected_revision,stamp,command)=0;
  progress jsonb;later jsonb;scope_key uuid;batch uuid;head integer;src record;
  files jsonb;steps jsonb;packet jsonb;file_count integer;cmd jsonb:=command;threads jsonb;
+ available text[]:='{}';item text:=cmd->>'itemId';field_id text;val jsonb;
+ pending_count integer;unanswered integer;
  whitespace constant text:=U&'\0009\000A\000B\000C\000D\0020\00A0\1680\2000\2001\2002\2003\2004\2005\2006\2007\2008\2009\200A\2028\2029\202F\205F\3000\FEFF';
 begin
  if session_user<>'wm_preview_app' or current_setting('transaction_isolation')<>'read committed'
@@ -47,10 +49,13 @@ begin
    and not exists(select from wm_endpoint.admin_order_revocation r where r.scope_id=g.id)
  for update of a,g;
 
- select w.source_id,w.snapshot->>'site' as site,s.accepted_on,d.contract_sha256,d.supporting
+ select w.source_id,w.snapshot,s.accepted_on,d.contract_sha256,d.supporting,v.admin_details
  into strict src from wm_endpoint.signed_order w
  join sales_intake.signed_submission s on s.id=w.source_id and s.revision=w.source_version
  join wm_endpoint.bridge_sales_documents d on d.event_id=w.event_id and d.submission=s.id
+ join sales_intake.rep_contract f on f.id=s.id and f.actor=s.rep
+ join sales_intake.rep_verification v on v.submission=f.id and v.actor=f.actor
+   and v.session_id=f.session_id and v.digest=d.contract_sha256
  where w.root_id=z and w.event_id=e and w.order_version=1;
  if src.accepted_on is null or not isfinite(src.accepted_on)
     or src.accepted_on>(clock_timestamp() at time zone 'Australia/Sydney')::date
@@ -70,6 +75,25 @@ begin
      and d.label in ('PV Design','Meter Pic','Site Legend','Strata Approval')
  ) f where f.sha=f.wanted and f.size>0;
  if jsonb_array_length(files) is distinct from file_count+1 then raise insufficient_privilege;end if;
+ -- Match the signed-row projection and supplied() without returning contact values.
+ foreach field_id in array wm_endpoint.amendment_items() loop
+   val:=case field_id when 'field-Site Type' then src.snapshot->'site'
+      when 'field-System Type' then src.snapshot->'systemType'
+      else src.admin_details->substr(field_id,7) end;
+   if jsonb_typeof(val)='string' and length(val#>>'{}') between 1 and 300
+      and lower(btrim(val#>>'{}',whitespace)) not in ('','not given','not supplied','optional · not supplied',
+        'not selected','not used','awaiting','select yes or no','no instructions recorded',
+        'unknown','n/a','not applicable','unavailable','-','—')
+      and (field_id<>'field-Site Type' or val#>>'{}' in ('Residential','Commercial'))
+      and (field_id<>'field-System Type' or val#>>'{}' in ('PV Only','Battery Only','Cabinet Only','EV Only',
+        'PV + Battery','PV + EV','Battery + EV','Cabinet + PV','Cabinet + EV','PV + Battery + EV','Cabinet + PV + EV'))
+   then available:=array_append(available,field_id);end if;
+ end loop;
+ if exists(select from wm_endpoint.amendment_step k where k.batch_id=batch
+     and k.command->>'itemId'=any(wm_endpoint.amendment_items())
+     and not (k.command->>'itemId'=any(available))
+     and (k.command->>'action'='correction-create' or k.command->>'state'='Checked'))
+ then raise insufficient_privilege;end if;
  if not opening then
    if batch<>expected_batch or head<>expected_revision or head>=256
      or progress->'finalized' is distinct from 'false'::jsonb or progress->>'stage' is distinct from 'assessment'
@@ -79,12 +103,15 @@ begin
    then raise insufficient_privilege;end if;
    if head=0 then
      if cmd<>jsonb_build_object('action','review-start','revision',0) then raise insufficient_privilege;end if;
+   elsif (item=any(available)) is not true and
+     (cmd->>'action' is distinct from 'review-answer' or cmd->>'state' is distinct from 'Needs Fix') then
+     raise insufficient_privilege;
    elsif cmd->>'action'='review-draft' then
-     if cmd<>jsonb_build_object('action','review-draft','revision',head,'itemId','field-Site Type',
+     if cmd<>jsonb_build_object('action','review-draft','revision',head,'itemId',item,
        'note','Match removed; current review required.') then raise insufficient_privilege;end if;
    elsif cmd->>'action'='correction-create' then
      if jsonb_typeof(cmd->'request') is distinct from 'string' or length(cmd->>'request') not between 1 and 1500
-       or cmd<>jsonb_build_object('action','correction-create','revision',head,'itemId','field-Site Type',
+       or cmd<>jsonb_build_object('action','correction-create','revision',head,'itemId',item,
           'request',btrim(cmd->>'request',whitespace),'confirmed',true,'assignedTo','Rep')
      then raise insufficient_privilege;end if;
    elsif cmd->>'action'='correction-resolve' then
@@ -104,7 +131,6 @@ begin
      then raise insufficient_privilege;end if;
    elsif cmd->>'state'='Checked' then
      if cmd-array['action','revision','itemId','state','documentId','location','referenceMethod']<>'{}'::jsonb
-       or cmd->>'itemId' is distinct from 'field-Site Type' or coalesce(src.site,'') not in ('Residential','Commercial')
        or cmd->>'documentId' is distinct from src.source_id::text
        or coalesce(cmd->>'location','') !~ '^Page ([1-9][0-9]?|[1-4][0-9]{2}|500)$'
        or cmd->>'referenceMethod' is distinct from 'source-reference'
@@ -123,13 +149,14 @@ begin
  threads:=wm_endpoint.amendment_threads(batch);
  packet:=jsonb_build_object('event',e,'scope',scope_key,'batch',batch,'adminRevision',rev,'until',progress->'until',
    'acceptedOn',to_char(src.accepted_on,'YYYY-MM-DD'),'files',files,'steps',steps,
-   'history',wm_endpoint.amendment_history(z,e));
- -- Reserve room for all response versions before accepting a new step.
+   'history',wm_endpoint.amendment_history(z,e),'available',available);
+ -- Reserve a reply, resolution and fresh check for each pending item.
+ select count(*),count(*) filter(where not exists(
+   select from wm_endpoint.amendment_response f where f.step_id=c.step_id))
+ into pending_count,unanswered from wm_endpoint.amendment_open_correction c where c.batch_id=batch;
  if jsonb_array_length(steps)<>head or octet_length(convert_to(packet::text,'UTF8'))>786000
-    or octet_length(threads::text)>262144
-    or (cmd->>'action'='correction-create' and (head>254 or octet_length(threads::text)>250000))
-    or (not opening and exists(select from wm_endpoint.amendment_open_correction c where c.batch_id=batch)
-       and (head>254 or octet_length(packet::text)>772000))
+    or octet_length(threads::text)+12000*unanswered>262144
+    or (not opening and (head+2*pending_count>256 or octet_length(packet::text)+14000*pending_count>786000))
  then raise insufficient_privilege;end if;
  packet:=packet||jsonb_build_object('threads',threads);
  -- The progress reader validates item IDs and journal transitions again after

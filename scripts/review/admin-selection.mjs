@@ -94,7 +94,9 @@ export function bindAdminSelection({enabled=false,rpc,verify,unseal,exchange,db,
      const store=privateAdminStore({contractDepositCents:pinned.row.contractDepositCents,db:{transaction:fn=>fn(scopedTx)},verifySession,prepareAction:prepare,admin,updateAdmin});
      const decision=action?.operation==='exception'?action:null;
      const issue=action?.operation==='correction'?action:null;
-     const input=await store(native,{root,eventId},decision||issue?null:action);
+     const approval=action?.operation==='approve'?action:null;
+     const input=await store(native,{root,eventId},decision||issue||approval?null:action);
+     ensure(!action||!input.record.adminWork?.approval);
      const items=admin.adminOrderChecks(input.record).map(c=>c.id);
      let resultHistory;
      if(issue){
@@ -127,8 +129,34 @@ export function bindAdminSelection({enabled=false,rpc,verify,unseal,exchange,db,
        const d=result.items[decision.index];
        ensure(d.sequence===decision.sequence+1&&d.verified===decision.verify);
      }
-     if(decision||issue)await confirm();
      input.exceptions=result.items.map(({item,sequence,verified,available,check})=>({item,sequence,verified,available,check}));
+     const c=input.corrections,previous=input.record.adminWork?.approval;
+     const ready=sv===1&&input.snapshot.kind==='Approved Submission'&&!input.exceptions.length&&
+       c.verified&&c.openCount===0&&input.record.adminWork?.review&&items.length===6&&
+       admin.adminOrderChecks(input.record).every(item=>admin.savedOrderCheck(input.record,item));
+     input.finalApproval={available:false,approved:false,at:null};
+     if(ready){
+       const readFinal=revision=>tx.final([...args,revision,null,false]);
+       let state=await readFinal(input.revision);
+       ensure(state.sequence===c.sequence&&state.approved===Boolean(previous)&&
+         (!previous||previous.at===new Date(state.at).toISOString()));
+       if(approval){
+         ensure(Object.keys(approval).sort().join(',')==='confirmed,operation,revision,sequence'&&
+           approval.confirmed==='yes'&&approval.revision===input.revision&&approval.sequence===c.sequence&&
+           state.available&&!state.approved&&valid(until));
+         const saved=await tx.final([...args,input.revision,c.sequence,true]);
+         // Replay the committed shape inside the same transaction. Any discrepancy rolls it back.
+         const reopened=await store(native,{root,eventId});
+         ensure(reopened.revision===input.revision+1&&reopened.record.adminWork?.approval?.actor===who.actor&&
+           same(c,correctionState(await list(reopened.revision),eventId,reopened.revision,items)));
+         state=await readFinal(reopened.revision);
+         ensure(same(saved,state)&&state.approved&&!state.available&&
+           reopened.record.adminWork.approval.at===new Date(state.at).toISOString());
+         Object.assign(input,reopened);
+       }
+       input.finalApproval={available:state.available,approved:state.approved,at:state.at};
+     }else ensure(!approval&&!previous);
+     if(decision||issue||approval)await confirm();
      ensure(valid(until));
      return {input,until,actor:who.actor,provider:who.providerSessionId,assignment:selection.scopeId};
    });

@@ -38,7 +38,15 @@ export function privateAdminStore({contractDepositCents,db,verifySession,prepare
         let r=input.record;
         for(const e of x.history){
           ensure(e.evidence_digest===digest&&e.revision===r.revision+1&&uuid(e.action_id)&&uuid(e.actor)&&
-            ['review','check','remove'].includes(e.operation));
+            ['review','check','remove','approve'].includes(e.operation));
+          // Only replay a terminal decision. The ordinary check writer cannot create one.
+          if(e.operation==='approve'){
+            ensure(e.revision===x.revision&&r.adminWork?.review&&!r.adminWork.approval&&
+              admin.adminOrderChecks(r).every(item=>admin.savedOrderCheck(r,item)));
+            r.adminWork.approval={actor:e.actor,at:new Date(e.happened_at).toISOString()};
+            r.revision=e.revision;
+            continue;
+          }
           r=updateAdmin(r,command(e.operation,r.revision,e.item,e.document_id,e.page),
             {actor:e.actor,role:'management'},new Date(e.happened_at).toISOString());
           r.events.at(-1).id=e.action_id;
@@ -48,6 +56,7 @@ export function privateAdminStore({contractDepositCents,db,verifySession,prepare
       }
       let x=await rpc('open');
       if(action!==null){
+        ensure(!x.input.record.adminWork?.approval);
         action=await prepareAction(x.input,action);
         ensure(action.board==='order'&&action.section==='Order review'&&action.revision===x.revision&&
           ['review','confirmOrderCheck'].includes(action.operation)&&
@@ -59,7 +68,6 @@ export function privateAdminStore({contractDepositCents,db,verifySession,prepare
         if(action.page!=null)ensure(proof&&proof.page===action.page);
         x=await rpc(op,x,item,proof?.documentId??null,proof?.page??null);
       }
-      ensure(!x.input.record.adminWork?.approval);
       ensure(same(who,await identity()));
       return x.input;
     });

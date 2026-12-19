@@ -1,4 +1,4 @@
-// Server only. No role selection, final approvals, notifications or releases.
+// Server only. Final Admin decisions require an independent designation. No notifications or releases.
 import {createHmac} from 'node:crypto';
 import {AccessError} from '../hosted-access-provider.mjs';
 import {renderDocument} from '../hosted-document.mjs';
@@ -20,10 +20,10 @@ async function readAction(req){
   }
   const action=JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(Buffer.concat(chunks)));
   requireReview(action&&typeof action==='object'&&!Array.isArray(action)&&Number.isSafeInteger(action.revision)&&
-    ['review','confirmOrderCheck','exception','correction'].includes(action.operation));
+    ['review','confirmOrderCheck','exception','correction','approve'].includes(action.operation));
   return action;
 }
-function project({record:r,exceptions,corrections}){
+function project({record:r,exceptions,corrections,finalApproval}){
   const w=r.adminWork;
   const files=r.documents.map(({label,name,type},index)=>({index,label,name,type}));
   const checks=admin.adminOrderChecks(r).map(item=>{
@@ -31,7 +31,8 @@ function project({record:r,exceptions,corrections}){
     return {id:item.id,label:item.label,values:item.values,sections:item.sections??[],confirmed:Boolean(saved),
       file:saved?r.documents.findIndex(d=>d.id===saved.documentId):null,page:saved?.page??null,at:saved?.at??null};
   });
-  return {revision:r.revision,startedAt:w?.review?.at??null,approved:false,canApprove:false,checks,files,exceptions,corrections};
+  return {revision:r.revision,startedAt:w?.review?.at??null,approved:finalApproval.approved,
+    canApprove:finalApproval.available,finalApproval,checks,files,exceptions,corrections};
 }
 export function createAdminReview(deps,transport,key){
   return async function review(req,native){

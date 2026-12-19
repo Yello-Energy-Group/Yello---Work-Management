@@ -4,11 +4,19 @@ The protected test image includes the assigned Admin review. Accounts and System
 
 Both offline approval stores require the same independent correction check. While holding the order lock, call the correction owner with the exact root, event, source, source version, order version and current Admin revision. Require an exact match, verified status and zero unresolved corrections before approval and after saving or reopening it. Every correction writer must take the same lock. The local review array and the Sales exception list cannot establish that the correction history is complete. Keep approval disabled until all sources and staff permissions are verified.
 
+### Final Admin decision for an isolated QA order
+
+The [test decision function](../database/review/admin-final-qa.sql) starts without execution rights or approvers. Install after correction history on the matched test database. Allow only the private preview server to execute it. Independently designate the approved existing Admin assignment for the exact initial, direct test order, evidence digest and original expiry. Keep designation details outside Git. No history backfill.
+
+Require a current original session, zero Sales exceptions, verified correction history, six current page confirmations by the assigned reviewer and explicit Yes. Recheck after saving under the order lock. Reopen after a lost response. The approval is terminal and separate from Accounts, Systems, messages, scheduling and release. Older, amended, historical and outstanding-item orders remain outside this trial.
+
+To stop decisions, record a revocation against that final designation. Keep the reader and audit history intact. Before a first decision the previous web build can be restored. Once a decision is stored, retain a compatible reader and fix forward.
+
 ### Assigned Management clarifications
 
 Install [the append-only store](../database/review/admin-correction-history.sql) on the matched test baseline before the web build. Only the private preview server needs execution on wm_access.wm_admin_corrections. No web role may read or write the tables. Establish an exact starting point only for a verified new order or independently reconciled history. Missing enrollment means unknown. Keep older orders and prior approvals intact.
 
-In the assigned review, undo a saved check before raising a Revision. Confirm the notes explicitly. An open clarification blocks that check and approval. Resolving it with a reason preserves both events and requires fresh evidence. Every confirmation checks the correction sequence and the page proof. This path cannot apply signed changes, resolve Sales exceptions, respond for the rep, send a notice or release work. The approved correction conversations, amendments and final approval still need separate integration.
+In the assigned review, undo a saved check before raising a Revision. Confirm the notes explicitly. An open clarification blocks that check and approval. Resolving it with a reason preserves both events and requires fresh evidence. Every confirmation checks the correction sequence and the page proof. This path cannot apply signed changes, resolve Sales exceptions, respond for the rep, send a notice or release work. Rep conversations, amendments and general staff approval still need separate integration.
 
 Roll back the web build before revoking execution of this function. Preserve history and the database check guard. A prior web build cannot display new clarifications and must not be used to approve orders.
 

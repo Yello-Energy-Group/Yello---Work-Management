@@ -1,6 +1,8 @@
 // Fixed server-only calls. No generic transaction, table or arbitrary query interface.
 const orderText='select wm_access.wm_admin_order($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14) as result';
 const spec={
+ final:['wm_admin_final','text,uuid,uuid,uuid,uuid,int4,int4,bool',
+  'plpgsql','off',2048,'4d44d5a3d6601237aae738e296788cacaaa4b402f06a43fb0ad93127942ee6d6'],
  corrections:['wm_admin_corrections','text,uuid,uuid,uuid,uuid,int4,int4,text,text,text,bool',
   'plpgsql','off',4194304,'5808bda0917d0925b45487b68d4f66d72558f817b610fb9548b0f047769d3ee2'],
  exceptions:['wm_admin_exceptions','text,uuid,uuid,uuid,uuid,int4,int4,int4,text',
@@ -35,7 +37,7 @@ export async function adminExchange(tx,name,values,requireTime){
  let closed=false;
  const call=async (args,method=name)=>{
    requireTime();
-   check(!closed&&Array.isArray(args)&&args.length===(method==='corrections'?11:method==='exceptions'?9:doc?10:14));
+   check(!closed&&Array.isArray(args)&&args.length===spec[method][1].split(',').length);
    const params=args.map(x=>{
      check(x===null||typeof x==='string'||typeof x==='boolean'||Number.isSafeInteger(x));
      return tx.typed(x===null?null:String(x),25);
@@ -46,7 +48,13 @@ export async function adminExchange(tx,name,values,requireTime){
      Buffer.byteLength(rows[0].payload,'utf8')<=spec[method][4]);
    const result=JSON.parse(rows[0].payload);
    check(result&&typeof result==='object'&&!Array.isArray(result));
-   if(method==='corrections'){
+   if(method==='final'){
+     check(result.event===args[4]&&result.revision===args[5]+Number(args[7])&&
+       typeof result.available==='boolean'&&typeof result.approved==='boolean'&&
+       Number.isSafeInteger(result.sequence)&&result.sequence>=0&&
+       (result.approved?!result.available&&typeof result.at==='string'&&Number.isFinite(Date.parse(result.at)):result.at===null)&&
+       (!args[7]||result.approved&&result.sequence===args[6]));
+   }else if(method==='corrections'){
      check(result.event===args[4]&&result.revision===args[5]&&Array.isArray(result.history));
    }else if(method==='exceptions'){
      check(result.event===args[4]&&result.revision===args[5]&&Array.isArray(result.items));
@@ -62,7 +70,7 @@ export async function adminExchange(tx,name,values,requireTime){
  };
  try{
    if(doc)return await call(values);
-   return await values[0](Object.freeze({corrections:args=>call(args,'corrections'),exceptions:args=>call(args,'exceptions'),query:async(sql,args)=>{
+   return await values[0](Object.freeze({final:args=>call(args,'final'),corrections:args=>call(args,'corrections'),exceptions:args=>call(args,'exceptions'),query:async(sql,args)=>{
      check(sql===orderText);
      return {rows:[{result:await call(args)}]};
    }}));

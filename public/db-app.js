@@ -686,8 +686,12 @@ async function assignedProjectReview(host,route,record,view){
   const read=(suffix='',body)=>request(view,path+suffix,body?
     {method:'POST',headers:{...headers,'Content-Type':'application/json'},body:JSON.stringify(body)}:{headers});
   function current(data){
-    if(!Number.isSafeInteger(data.revision)||data.revision<0||data.canApprove!==false||data.approved!==false||
+    const final=data.finalApproval;
+    if(!Number.isSafeInteger(data.revision)||data.revision<0||
+      data.canApprove!==(final?.available===true)||data.approved!==(final?.approved===true)||
       data.checks.length!==6||data.files[0]?.label!=='Signed Contract')throw Error();
+    if(final!=null&&(typeof final.available!=='boolean'||typeof final.approved!=='boolean'||
+      (final.approved?typeof final.at!=='string'||!Number.isFinite(Date.parse(final.at)):final.at!==null)))throw Error();
     const c=data.corrections;
     if(c?.verified===true){
       if(!Array.isArray(c.history)||c.history.length!==c.sequence)throw Error();
@@ -702,6 +706,11 @@ async function assignedProjectReview(host,route,record,view){
     }
     return data;
   }
+  function readyForApproval(){
+    return state.finalApproval?.available===true&&!state.approved&&state.startedAt&&
+      state.corrections?.verified===true&&state.corrections.openCount===0&&
+      state.exceptions.length===0&&state.checks.every(check=>check.confirmed===true);
+  }
   function pendingRevision(item){
     return state.corrections?.verified===true&&
       state.corrections.history.findLast(e=>e.item===item)?.operation==='raise';
@@ -712,7 +721,9 @@ async function assignedProjectReview(host,route,record,view){
     if(valid(view))group.replaceChildren(node('p','Review unavailable. Refresh to check the saved order.'));
   }
   async function save(action){
-    if(!valid(view)||!state||busy)return;
+    if(!valid(view)||!state||busy||state.approved)return;
+    if(action.operation==='approve'&&(!readyForApproval()||action.confirmed!=='yes'||
+      action.sequence!==state.corrections.sequence))return;
     busy=true;
     group.replaceChildren(node('p','Saving review…'));
     try{
@@ -727,6 +738,7 @@ async function assignedProjectReview(host,route,record,view){
         const item=next.exceptions[action.index];
         if(next.revision!==revision||item.sequence!==action.sequence+1||item.verified!==action.verify)throw Error();
       }else if(next.revision!==revision+1)throw Error();
+      if(action.operation==='approve'&&(!next.approved||next.corrections?.sequence!==action.sequence))throw Error();
       state=next;shown=null;draw();
     }catch{unavailable();}
     finally{busy=false;}
@@ -751,7 +763,7 @@ async function assignedProjectReview(host,route,record,view){
     finally{busy=false;}
   }
   function clarification(check,action,note=''){
-    if(!valid(view)||busy||!state.startedAt||state.corrections?.verified!==true||check.confirmed||
+    if(!valid(view)||busy||state.approved||!state.startedAt||state.corrections?.verified!==true||check.confirmed||
        pendingRevision(check.id)!==(action==='resolve'))return;
     const sequence=state.corrections.sequence;
     const dialog=node('dialog'),label=node('label','Required Notes'),input=node('textarea');
@@ -801,8 +813,21 @@ async function assignedProjectReview(host,route,record,view){
       revision:state.revision,check:check.id,file:shown?.file,page:shown?.page,
       label:shown&&state.files[shown.file].label
     };
-    group.replaceChildren(node('h3','Project review'),node('p','Approval and scheduling remain locked.'));
-    if(!state.startedAt)group.append(button('Start project review',()=>save({operation:'review'})));
+    group.replaceChildren(node('h3','Project review'));
+    if(state.approved){
+      group.append(node('p','Project approved · '+formatCrmDate(state.finalApproval.at)+'. Scheduling remains locked.'));
+    }else if(readyForApproval()){
+      const label=node('label'),yes=node('input'),sequence=state.corrections.sequence;
+      yes.type='checkbox';yes.name='confirmed';yes.value='yes';yes.required=true;
+      label.append(yes,document.createTextNode(' Yes, I confirm the current order is ready for approval.'));
+      const approve=button('Approve project',()=>{
+        if(yes.checked)return save({operation:'approve',sequence,confirmed:'yes'});
+      });
+      approve.disabled=true;
+      yes.onchange=()=>{approve.disabled=!yes.checked;};
+      group.append(node('p','Scheduling remains locked.'),label,approve);
+    }else group.append(node('p','Approval and scheduling remain locked.'));
+    if(!state.approved&&!state.startedAt)group.append(button('Start project review',()=>save({operation:'review'})));
     group.append(node('h4','Order checklist'),node('p',confirmed+' of '+state.checks.length+' confirmed · Order V1'));
     state.checks.forEach((c,i)=>{
       const choice=button(c.label+' · '+(pendingRevision(c.id)?'Revision':c.confirmed?'Confirmed':'To check'),()=>{selected=i;draw();});
@@ -823,7 +848,7 @@ async function assignedProjectReview(host,route,record,view){
     }
     for(const section of check.sections)group.append(node('h5',section.label),facts(section.values));
     const openIssue=pendingRevision(check.id);
-    if(state.startedAt&&state.corrections?.verified===true&&!check.confirmed){
+    if(!state.approved&&state.startedAt&&state.corrections?.verified===true&&!check.confirmed){
       const wrap=node('label'),revision=node('input');
       revision.type='checkbox';revision.checked=openIssue;revision.disabled=openIssue;
       revision.onchange=()=>{revision.checked=false;clarification(check,'raise');};
@@ -835,8 +860,8 @@ async function assignedProjectReview(host,route,record,view){
     }
     if(check.confirmed){
       const source=state.files[check.file];
-      group.append(node('p','Confirmed · '+formatCrmDate(check.at)+' · '+source.label+(check.page?' · Page '+check.page:'')),
-        state.exceptions.some(d=>d.verified&&d.check===check.id)?node('p','Reopen the linked Sales exception before undoing this check.'):
+      group.append(node('p','Confirmed · '+formatCrmDate(check.at)+' · '+source.label+(check.page?' · Page '+check.page:'')));
+      if(!state.approved)group.append(state.exceptions.some(d=>d.verified&&d.check===check.id)?node('p','Reopen the linked Sales exception before undoing this check.'):
         button('Undo confirmation',()=>save({operation:'confirmOrderCheck',item:check.id,confirmed:false})));
     }
     if(state.exceptions.length){
@@ -851,7 +876,7 @@ async function assignedProjectReview(host,route,record,view){
         row.append(node('p',d.verified?'Verified · '+reference:
           reference?'Open · '+reference:source?'Open · Requires matching evidence in '+source.label:
           'Open · Requires additional evidence or review in the owning workflow.'));
-        if(d.verified||reference){
+        if(!state.approved&&(d.verified||reference)){
           const controls=node('div');
           const action=d.verified?'Reopen item':'Verify against saved evidence';
           controls.append(button(action,()=>controls.replaceChildren(
@@ -885,7 +910,7 @@ async function assignedProjectReview(host,route,record,view){
     if(page>1)group.append(button('Previous page',()=>open(file,page-1)));
     if(page<pages)group.append(button('Next page',()=>open(file,page+1)));
     group.append(button('Close',()=>{shown=null;draw();}),image);
-    if(state.startedAt&&!check.confirmed&&!openIssue){
+    if(!state.approved&&state.startedAt&&!check.confirmed&&!openIssue){
       if(check.id==='contract'&&file!==0)group.append(node('p','Open the current signed contract to confirm this check.'));
       else group.append(button('Confirm check',()=>save({operation:'confirmOrderCheck',item:check.id,confirmed:true,file,page,proof,
         correctionSequence:state.corrections?.verified===true?state.corrections.sequence:undefined})));

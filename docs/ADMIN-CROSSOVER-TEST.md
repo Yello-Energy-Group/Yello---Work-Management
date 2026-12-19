@@ -34,6 +34,10 @@ The protected test image includes the assigned Admin review and isolated QA amou
 
 ### Pre-release evidence
 
+The [private staff reader](../scripts/review/bridge-staff.mjs) replays the current Admin decision and correction history and requires a completed Grid chain and the current electrician lock. Sales retains the original Site Legend. Complex Grid work uses Grid Site Legend from the exact application event. The [writer](../scripts/review/bridge-evidence.mjs) checks the private assignment registry, event IDs and file digests before accepting the projection. Install the staff final, Grid and STC schema before using this writer. Missing registries deny verification.
+
+These modules stay outside the web image. The reader returns Admin's revision and the exact Grid and STC events. The owning transaction must still supply a revision for all workflows, Accounts, inventory, independent Systems checks and Final Rep Voice. The reader grants no access and cannot release a job.
+
 The private [resolution reader](../scripts/review/bridge-resolutions.mjs) is outside the web image. Under the same order lock, the [release writer](../scripts/review/bridge-evidence.mjs) checks the enrolled origin, recomputed signed source, current Admin revision and correction history. Each outstanding Sales item must have a current verification tied to its exact position, assigned actor, evidence, document, approval and version. A withdrawn decision, unknown item, competing version or unverified history blocks release. A QA final designation permanently excludes the order.
 
 Before enabling release, bind the current operational record and confirm each source event with its owning workflow. These readers cannot supply missing Grid, electrician, inventory, Accounts or Systems decisions. Do not substitute a QA amount check or a signed deposit for settlement.

@@ -4,6 +4,7 @@ import {createHash} from 'node:crypto';
 import {isDeepStrictEqual} from 'node:util';
 import {signedAdminInput,verifySignedProjection} from './bridge-intake.mjs';
 import {savedApprovalId} from './admin-order-store.mjs';
+import {gridProofs,staffHandoffSources} from './bridge-staff.mjs';
 import {readResolutions,verifyResolution,verifyCorrections} from './bridge-resolutions.mjs';
 
 const digest=value=>createHash('sha256').update(JSON.stringify(value)).digest('hex');
@@ -157,22 +158,34 @@ export function bridgeWriter({admin,policy,loadCurrent,verifyEvent}){
       const w=r.adminWork,c=r.crossover,s=w.stc;
       if(!c||!s?.lockedElectrician||s.lockedElectrician!==s.electricianName||!text(s.reference)||
         !w.evidence?.some(f=>f.label==='STC supporting evidence'&&f.id===s.proof))return;
+      // Choose the evidence chain from the locked order. A projection cannot
+      // opt out of staff verification by omitting its Grid action IDs.
+      const {staff}=await one('select exists(select from wm_endpoint.staff_final_scope where event_id=$1) as staff',[order.event_id]);
+      if(staff){
+        const current=await staffHandoffSources(tx,order);
+        const saved=current.input.record.adminWork;
+        check(current.approval===actionId&&isDeepStrictEqual(saved.stc,s)&&isDeepStrictEqual(saved.grid,w.grid)&&
+          saved.gridNumber===w.gridNumber&&isDeepStrictEqual(saved.gridNotice,w.gridNotice));
+        for(const d of current.input.documents)check(file(d.id).sha256===d.sha256);
+      }else check(!w.grid?.applicationId&&!w.grid?.approvalId);
       add('electrician',s.lockedBy,s.lockedAt,{proof:file(s.proof),stamp:digest(policy.sourceStamp(r,'stc'))});
       if(!c.accounts||c.accounts.stamp!==policy.sourceStamp(r,'pricing'))return;
       add('accounts',c.accounts.by,c.accounts.at,{stamp:digest(c.accounts.stamp)});
       if(!w.grid?.gridApplied||!w.grid.gridApproved||!text(w.gridNumber)||
          !['Standard','Complex'].includes(w.grid.approvalType))return;
-      const grid=[];
-      for(const label of ['Grid Application Screenshot','Grid Approval Letter']){
-        const ref=w.evidence.findLast(f=>f.label===label);
-        if(!ref)return;
-        grid.push(file(ref.id));
-      }
-      if(w.grid.approvalType==='Complex'){
-        for(const label of ['Voltage Rise Calculation (VRC)','Site Legend','Single Line Diagram (SLD)']){
-          const docs=r.documents.filter(d=>d.label===label);
-          if(docs.length!==1)return;
-          grid.push(file(docs[0].id));
+      const grid=staff?gridProofs(r,file):[];
+      if(!staff){
+        for(const label of ['Grid Application Screenshot','Grid Approval Letter']){
+          const ref=w.evidence.findLast(f=>f.label===label);
+          if(!ref)return;
+          grid.push(file(ref.id));
+        }
+        if(w.grid.approvalType==='Complex'){
+          for(const label of ['Voltage Rise Calculation (VRC)','Site Legend','Single Line Diagram (SLD)']){
+            const docs=r.documents.filter(d=>d.label===label&&!original.documents.some(f=>f.id===d.id));
+            if(docs.length!==1)return;
+            grid.push(file(docs[0].id));
+          }
         }
       }
       if(!policy.ready(r)||policy.bridgeFindings(r).some(f=>f.status!=='Verified')||

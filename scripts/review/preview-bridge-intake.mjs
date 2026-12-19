@@ -71,7 +71,7 @@ export function projectSignedRow(row,contractDepositCents){
   const documents=[{id:sourceId,eventId,sha256:row.contract_sha256}];
   requireSource(row.files.length===Object.keys(row.supporting).length);
   for(const {label,name,sha256} of row.files){
-    requireSource(['PV Design','Meter Pic','Site Legend','Strata Approval'].includes(label)&&
+    requireSource(['PV Design','Meter Pic','Site Legend','Strata Approval','Electricity Bill','Identification','Battery Location'].includes(label)&&
       row.supporting[label]===sha256&&typeof name==='string'&&/\.(pdf|jpe?g|png)$/i.test(name));
     const id=sourceId+':'+label;
     files.push({id,label,name,orderVersion,type:/\.pdf$/i.test(name)?'application/pdf':/\.png$/i.test(name)?'image/png':'image/jpeg'});

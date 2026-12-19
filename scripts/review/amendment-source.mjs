@@ -73,7 +73,7 @@ export function amendmentSource(input,{acceptedOn,files,history}){
     need(d.orderVersion===1&&meta?.eventId===eventId&&file&&Number.isSafeInteger(file.bytes)&&file.bytes>0&&
       typeof file.sha256==='string'&&/^[a-f0-9]{64}$/.test(file.sha256)&&file.sha256===meta.sha256&&
       (d.label==='Signed Contract'?d.id===sourceId&&d.type==='application/pdf':
-        ['PV Design','Meter Pic','Site Legend','Strata Approval'].includes(d.label)&&d.id===sourceId+':'+d.label));
+        ['PV Design','Meter Pic','Site Legend','Strata Approval','Electricity Bill','Identification','Battery Location'].includes(d.label)&&d.id===sourceId+':'+d.label));
     d.bytes=file.bytes;
     d.sha256=file.sha256;
   }

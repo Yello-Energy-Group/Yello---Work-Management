@@ -4,7 +4,7 @@ import {stcResult} from './review/staff-stc.mjs';
 const orderText='select wm_access.wm_admin_order($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14) as result';
 const spec={
  amendmentStep:['wm_amendment_step','text,uuid,uuid,uuid,uuid,int4,uuid,int4,text,jsonb',
-  'plpgsql','off',1048576,'d438ea872750321963c48e9951abd51a7c25819b7baa020aa6ecec1080ac778e'],
+  'plpgsql','off',1048576,'05f8a07eea81332e9653bd9d632eb05a66c72161eb7f702e095c20600f90cbe6'],
  amendmentProgress:['wm_amendment_progress','text,uuid,uuid,uuid,uuid,int4',
   'plpgsql','off',1024,'4a0077e70cd225e09d9ec4834e7d868a27b7026735206ded8b65519b89afd139'],
  staffAccounts:['wm_staff_accounts','text,uuid,uuid,uuid,uuid,int4,text,text,uuid,uuid,text',
@@ -37,7 +37,8 @@ function trusted([name,types,language,readonly,limit,hash]){
        and p.prolang=(select oid from pg_language where lanname='${language}')
        and p.prorettype='jsonb'::regtype and not p.proretset
        and p.proconfig=array['search_path=pg_catalog, pg_temp']
-     and encode(sha256(convert_to(p.prosrc,'UTF8')),'hex') in ('${hash}'${name==='wm_admin_order'?",'e90e52414cd7f98b37d7a0c66039bdb626e34631414dc14793dbaa131d2b4f93'":''})
+     and encode(sha256(convert_to(p.prosrc,'UTF8')),'hex') in ('${hash}'${name==='wm_admin_order'?",'e90e52414cd7f98b37d7a0c66039bdb626e34631414dc14793dbaa131d2b4f93'":
+       name==='wm_access_admin_document'?",'a855f1cf2b82014ec4fe80297524bd5470e4cff31024015256736fddf1f9cca2'":''})
        and has_function_privilege('wm_preview_app',p.oid,'EXECUTE')
        and p.proacl is not null and not exists(select from aclexplode(p.proacl) a where a.grantee<>p.proowner
           and (a.grantee<>'wm_preview_app'::regrole or a.is_grantable or a.grantor<>p.proowner)))`;
@@ -97,7 +98,7 @@ export async function adminExchange(tx,name,values,requireTime){
      if(result===null){check(args.slice(6).every(v=>v===null));return null;}
      check(result&&Object.keys(result).sort().join(',')==='acceptedOn,adminRevision,available,batch,event,files,history,scope,steps,threads,until'&&
        result.event===args[4]&&result.adminRevision===args[5]&&Number.isSafeInteger(result.until)&&result.until>Date.now()&&
-       Array.isArray(result.steps)&&result.steps.length<=256&&Array.isArray(result.files)&&result.files.length<=5&&
+       Array.isArray(result.steps)&&result.steps.length<=256&&Array.isArray(result.files)&&result.files.length<=8&&
        (args[6]===null||result.batch===args[6]&&result.steps.length===args[7]+1));
      return result;
    }

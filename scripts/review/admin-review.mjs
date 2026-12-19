@@ -10,7 +10,7 @@ import {inspectUpload} from './staff-grid.mjs';
 import {inspectStc} from './staff-stc.mjs';
 
 function requireReview(ok){if(!ok)throw new AccessError(403,'Admin review unavailable.');}
-const routePattern=/^\/api\/admin-review\/([a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12})\/([1-9]\d{0,9})\/1(?:\/file\/([0-4])\/([1-9]\d{0,2}))?$/;
+const routePattern=/^\/api\/admin-review\/([a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12})\/([1-9]\d{0,9})\/1(?:\/file\/([0-7])\/([1-9]\d{0,2}))?$/;
 async function readAction(req){
   requireReview(req.headers['content-type']?.split(';')[0]==='application/json'&&!req.headers['content-encoding']);
   const chunks=[];
@@ -68,7 +68,8 @@ export function createAdminReview(deps,transport,key){
         requireReview(Number.isInteger(file)&&file>=0&&file<input.documents.length&&
           Number.isSafeInteger(page)&&page>=1&&page<=500&&a.proof===proof(input,file,page));
         const document=input.record.documents[file];
-        requireReview(input.documents[file].id===document.id);
+        requireReview(input.documents[file].id===document.id&&
+          !['Electricity Bill','Identification','Battery Location'].includes(document.label));
         return {...base,item,confirmed,documentId:document.id,page:document.type==='application/pdf'?page:null};
       }
       const gridProof=(input,kind,source)=>createHmac('sha256',key).update(JSON.stringify([

@@ -76,7 +76,7 @@ begin
     or jsonb_typeof(src.supporting) is distinct from 'object'
  then raise insufficient_privilege;end if;
  select count(*) into file_count from jsonb_object_keys(src.supporting);
- if file_count>4 or (select count(*) from sales_intake.support_review f where f.submission=src.source_id)<>file_count
+ if file_count>7 or (select count(*) from sales_intake.support_review f where f.submission=src.source_id)<>file_count
  then raise insufficient_privilege;end if;
  -- Compare the actual private bytes against the exact signed and labelled hashes.
  select jsonb_agg(jsonb_build_object('id',f.id,'sha256',f.sha,'bytes',f.size) order by f.id)
@@ -86,7 +86,7 @@ begin
    union all
    select d.submission::text||':'||d.label,octet_length(d.content),encode(sha256(d.content),'hex'),src.supporting->>d.label
    from sales_intake.support_review d where d.submission=src.source_id
-     and d.label in ('PV Design','Meter Pic','Site Legend','Strata Approval')
+     and d.label in ('PV Design','Meter Pic','Site Legend','Strata Approval','Electricity Bill','Identification','Battery Location')
  ) f where f.sha=f.wanted and f.size>0;
  if jsonb_array_length(files) is distinct from file_count+1 then raise insufficient_privilege;end if;
  -- Only the complete signed no-extras terms qualify for these five checks.

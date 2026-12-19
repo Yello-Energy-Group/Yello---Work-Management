@@ -1628,7 +1628,9 @@ async function assignedProjectReview(host,route,record,view){
     if(page<pages)group.append(button('Next page',()=>open(file,page+1)));
     group.append(button('Close',()=>{shown=null;draw();}),image);
     if(!state.approved&&state.startedAt&&!check.confirmed&&!openIssue){
-      if(check.id==='contract'&&file!==0)group.append(node('p','Open the current signed contract to confirm this check.'));
+      if(['Electricity Bill','Identification','Battery Location'].includes(state.files[file].label))
+        group.append(node('p','For comparison only. Open the signed contract to confirm this check.'));
+      else if(check.id==='contract'&&file!==0)group.append(node('p','Open the current signed contract to confirm this check.'));
       else group.append(button('Confirm check',()=>save({operation:'confirmOrderCheck',item:check.id,confirmed:true,file,page,proof,
         correctionSequence:state.corrections?.verified===true?state.corrections.sequence:undefined})));
     }

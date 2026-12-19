@@ -46,7 +46,7 @@ begin
  src:=replace(src,$old$source_label,review_data->'items');$old$,$new$source_label,review_data->'items',details);$new$);
  if position('detail_keys constant' in src)=0 or position('details-detail_keys' in src)=0
     or position('verified_items,admin_details' in src)=0 then raise exception 'Upload mismatch';end if;
- execute src;
+ execute replace(src,chr(13),'');
  -- Return only after scope validation. Exclude the supplement entirely from legacy source hashes.
  src:=replace(pg_get_functiondef(r),'source_hash:=encode(', $body$select original||coalesce((
    select jsonb_build_object('admin_details',v.admin_details) from sales_intake.rep_verification v
@@ -55,7 +55,7 @@ begin
  ),'{}'::jsonb) into original;
  source_hash:=encode($body$);
  if position('v.admin_details' in src)=0 then raise exception 'Reader mismatch';end if;
- execute src;
+ execute replace(src,chr(13),'');
  if (select encode(sha256(convert_to(prosrc,'UTF8')),'hex') from pg_proc where oid=u) is distinct from '043768d3eb01de30871a3938c519d62a3334771f505cbb2581062b5f9c7e02da'
  or (select encode(sha256(convert_to(prosrc,'UTF8')),'hex') from pg_proc where oid=r) is distinct from 'e751e47f8c4de96dd686c48234b7af1dc59fcdd2cc92bdea534320c2256f8e0d'
  then raise exception 'Unexpected resulting functions';end if;

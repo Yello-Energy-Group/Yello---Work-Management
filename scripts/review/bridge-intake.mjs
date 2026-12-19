@@ -6,6 +6,9 @@ import {projectSignedRow} from './preview-bridge-intake.mjs';
 export {projectSignedRow};
 export async function signedAdminInput(tx,{root,eventId,sourceId,sourceVersion,orderVersion}){
   const {rows}=await tx.query(`select i.*,w.snapshot,d.contract_sha256,d.supporting,
+    (select v.admin_details from sales_intake.rep_verification v
+       join sales_intake.rep_contract f on f.id=v.submission and f.actor=v.actor and f.session_id=v.session_id
+       where v.submission=i.source_id and v.digest=d.contract_sha256) as admin_details,
     case when i.approval_path='direct' and w.snapshot->'outstanding'='[]'::jsonb then (
       select v.deposit_cents::text from sales_intake.rep_verification v
       join sales_intake.rep_contract f on f.id=v.submission and f.actor=v.actor and f.session_id=v.session_id

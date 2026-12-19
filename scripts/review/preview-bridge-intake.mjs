@@ -9,6 +9,24 @@ const money=value=>{
 };
 const numbers=new Map([['Panel','No Of Panels'],['Battery','No Of Battery'],['Inverter','No Of Inverter'],
   ['Cabinet','No Of Cabinet'],['Racking Kits','No Of Racking Kits']]);
+const clientKeys=['Preferred Name','Legal Name','Contact 1','Email 1','Suburb','Postcode'];
+const siteKeys=['Building Type','Phase Type','Roof Type','Height','Site Visit Notes','Remote Visit Notes'];
+const instructions='Site Instructions / Rep Advice';
+const keys=[...clientKeys,...siteKeys,instructions];
+function applyDetails(submission,details){
+  // Old uploads have no transcribed values. Preserve their exact evidence stamp.
+  if(details==null)return;
+  requireSource(typeof details==='object'&&!Array.isArray(details)&&Object.keys(details).length===keys.length);
+  for(const k of keys){
+    requireSource(Object.hasOwn(details,k));
+    const v=details[k];
+    requireSource(v===null||typeof v==='string'&&v.trim()!==''&&
+      [...v].length<=(k===instructions||k.endsWith(' Notes')?1500:300));
+    if(k===instructions)submission.siteInstructions=v;
+    else if(clientKeys.includes(k))submission.client[k]=v;
+    else submission.project[k]=v;
+  }
+}
 export function projectSignedRow(row,contractDepositCents){
   const {event_id:eventId,source_id:sourceId,source_version:sourceVersion,order_version:orderVersion,snapshot:s}=row;
   requireSource(Array.isArray(s.products)&&Array.isArray(s.extras)&&Array.isArray(s.outstanding));
@@ -30,6 +48,7 @@ export function projectSignedRow(row,contractDepositCents){
   const submission={version:sourceVersion,client:{Location:text(s.location),'Site Type':text(s.site)},
     project:{'System Type':signed.systemType,'Connection Type':text(s.connectionType)},
     grid:{NMI:text(s.nmi),'Grid Provider':text(s.gridProvider)}};
+  applyDetails(submission,row.admin_details);
   // The upload stores PDF bytes but no original contract filename.
   const files=[{id:sourceId,label:'Signed Contract',name:null,type:'application/pdf',orderVersion}];
   const documents=[{id:sourceId,eventId,sha256:row.contract_sha256}];

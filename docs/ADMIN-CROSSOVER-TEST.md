@@ -2,6 +2,14 @@
 
 The protected test image includes the assigned Admin review. Accounts and Systems release remain disconnected. These checks confer no staff assignment or release authority.
 
+### Client, site and instructions · 19 December
+
+Pair the protected Sales upload with [the test-only upgrade](../database/review/admin-transcription.sql). Compare the current function fingerprints before installing. The transaction verifies both resulting functions. The web server accepts the exact upgraded Admin reader only. During a changeover, hold new uploads and Admin saves until both previews match. No account, table or role grants are part of this upgrade.
+
+Only the assigned order review receives the 13 transcribed fields. Match the original upload, actor, session and digest through the accepted submission. Do not expose the transcription through general Management intake. The original snapshot and the evidence stamps of previous orders remain unchanged. Confirm the applicable details against the actual signed page and supporting documents. Unresolved differences still block handover.
+
+If either preview fails, pause the affected flow. Before any new submission or review, restore the prior function definitions from the verified baseline and revert both preview builds together. Retain the nullable column, all originals, receipts and review events. Once a new transcription is in use, keep its reader and evidence intact and fix forward. Never replay an order to populate missing fields.
+
 On the one-minute crossover refresh, discard the previous page and proof. For the same signed-in account, session generation, route and review revision, restore the selected check and request the same document page again through the protected reader. A denied read must leave no document visible. Never store a document in browser storage. Distinguish absent form fields from information available only in an attachment. A missing required fact stays open.
 
 Admin, Accounts and Systems use the same signed field mapping. For direct orders the private reader must match the original submission, rep, upload session and contract digest before including a checked deposit. Preserve zero. An unknown deposit remains absent. A changed or missing amount relative to saved evidence must block verification. The contract deposit does not establish a payment. Require the Sales verification table and the authenticated original-upload view before enabling this reader. Do not grant the web role table access.

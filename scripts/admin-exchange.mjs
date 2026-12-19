@@ -4,7 +4,7 @@ const spec={
  exceptions:['wm_admin_exceptions','text,uuid,uuid,uuid,uuid,int4,int4,int4,text',
   'plpgsql','off',4194304,'7a9675712592c8c031b013e144b525d560c15a9936a650b93336027b257dda45'],
  adminOrder:['wm_admin_order','text,uuid,uuid,uuid,uuid,text,int4,uuid,text,text,text,text,int4,bool',
-  'plpgsql','off',4194304,'fc4ed75837cb7501d2749babac98d097c81885bf757f5741a3762691713d719b'],
+  'plpgsql','off',4194304,'e751e47f8c4de96dd686c48234b7af1dc59fcdd2cc92bdea534320c2256f8e0d'],
  adminDocument:['wm_access_admin_document','text,uuid,uuid,uuid,uuid,uuid,int4,int4,text,bool',
   'sql','on',16781312,'5ca40b7e2e2594edc3526b91cf9a46e272ca7f0ddcea67efad2f057afd0d716c']
 };

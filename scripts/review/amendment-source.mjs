@@ -32,7 +32,27 @@ function products(contract,snapshot){
   need(has('Panels')||(!has('Inverter 1')&&!has('Inverter 2')&&!has('Racking')));
 }
 
-export function amendmentSource(input,{acceptedOn,files}){
+function submissionHistory(history,sourceId,sourceVersion){
+  const time=s=>typeof s==='string'&&Number.isFinite(Date.parse(s))&&/([+]00:00|Z)$/.test(s);
+  need(Array.isArray(history)&&history.length===sourceVersion);
+  const seen=new Set();
+  return history.map((row,index)=>{
+    const {sourceId:id,version,path,at,recordedAt,returnedAt,receivedAt}=row;
+    need(uuid(id)&&!seen.has(id)&&version===index+1&&time(at)&&time(recordedAt)&&
+      Date.parse(recordedAt)<=Date.parse(at)&&(!index||Date.parse(history[index-1].returnedAt)<=Date.parse(recordedAt)));
+    seen.add(id);
+    if(version===sourceVersion){
+      need(id===sourceId&&path==='Approved Submission'&&returnedAt===null&&time(receivedAt)&&Date.parse(at)<=Date.parse(receivedAt));
+    }else{
+      need(id!==sourceId&&path==='Management Approval Submission'&&receivedAt===null&&time(returnedAt)&&Date.parse(at)<=Date.parse(returnedAt));
+    }
+    // Keep the declaration, any return and the one receipt distinct. Neither
+    // a declaration nor a delivery timestamp supplies customer acceptance.
+    return {sourceId:id,version,path,recordedAt,at,returnedAt,receivedAt};
+  });
+}
+
+export function amendmentSource(input,{acceptedOn,files,history}){
   const {sourceId,eventId,sourceVersion,snapshot,documents}=input;
   const r=structuredClone(input.record);
   need(validSourceDate(acceptedOn)&&uuid(sourceId)&&uuid(eventId)&&Number.isSafeInteger(sourceVersion)&&sourceVersion>0&&
@@ -81,6 +101,6 @@ export function amendmentSource(input,{acceptedOn,files}){
   r.fields['Signed Contract Status']='Signed';
   r.fields['Signed Contract Date']=contract['Signed Contract Date']=acceptedOn;
   r.contractEvidence={version:1,documentId:sourceId};
-  r.submissionHistory=[]; // No signed-submission timeline in projectSignedRow.
+  r.submissionHistory=submissionHistory(history,sourceId,sourceVersion);
   return r;
 }

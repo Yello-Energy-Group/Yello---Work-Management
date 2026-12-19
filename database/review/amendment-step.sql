@@ -1,4 +1,4 @@
--- Private server packet. Install after bridge-amendment, amendment-response and amendment-progress.
+-- Private server packet. Install after bridge-amendment, amendment-history, amendment-response and amendment-progress.
 -- Only the server may supply the replay digest and verified original-page reference.
 -- No authority, grant, document upload, finalisation or signed change is created here.
 begin;
@@ -6,6 +6,7 @@ set local search_path=pg_catalog,pg_temp;
 set local lock_timeout='2s';
 do $guard$begin
  if current_user<>'postgres' or to_regprocedure('wm_endpoint.amendment_threads(uuid)') is null
+ or to_regprocedure('wm_endpoint.amendment_history(uuid,uuid)') is null
  or not exists(select from pg_proc p
    where p.oid='wm_access.wm_amendment_progress(text,uuid,uuid,uuid,uuid,integer)'::regprocedure
    and p.proowner='postgres'::regrole and p.prosecdef and p.proconfig=array['search_path=pg_catalog, pg_temp']
@@ -121,7 +122,8 @@ begin
  into steps from wm_endpoint.amendment_step k where k.batch_id=batch;
  threads:=wm_endpoint.amendment_threads(batch);
  packet:=jsonb_build_object('event',e,'scope',scope_key,'batch',batch,'adminRevision',rev,'until',progress->'until',
-   'acceptedOn',to_char(src.accepted_on,'YYYY-MM-DD'),'files',files,'steps',steps);
+   'acceptedOn',to_char(src.accepted_on,'YYYY-MM-DD'),'files',files,'steps',steps,
+   'history',wm_endpoint.amendment_history(z,e));
  -- Reserve room for all response versions before accepting a new step.
  if jsonb_array_length(steps)<>head or octet_length(convert_to(packet::text,'UTF8'))>786000
     or octet_length(threads::text)>262144

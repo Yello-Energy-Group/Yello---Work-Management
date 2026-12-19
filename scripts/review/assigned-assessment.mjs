@@ -94,7 +94,7 @@ export async function assignedAssessment({tx,args,scope,original,revision,correc
       documentId:original.sourceId,location:'Page '+action.page,referenceMethod:'source-reference'};
   }
   const after=await rpc(packet.batch,current.revision,current.stamp,JSON.stringify(command));
-  need(after?.batch===packet.batch&&after.acceptedOn===packet.acceptedOn&&same(after.files,packet.files)&&
+  need(after?.batch===packet.batch&&after.acceptedOn===packet.acceptedOn&&same(after.files,packet.files)&&same(after.history,packet.history)&&
     after.steps.length===packet.steps.length+1&&same(after.steps.slice(0,-1),packet.steps)&&
     same(after.steps.at(-1).command,command)&&same(after.threads,action.step==='reviseSite'?
       [...packet.threads,{id:after.steps.at(-1).step_id,responses:[]}]:packet.threads));

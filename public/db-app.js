@@ -688,10 +688,27 @@ async function assignedProjectReview(host,route,record,view){
   function current(data){
     if(!Number.isSafeInteger(data.revision)||data.revision<0||data.canApprove!==false||data.approved!==false||
       data.checks.length!==6||data.files[0]?.label!=='Signed Contract')throw Error();
+    const c=data.corrections;
+    if(c?.verified===true){
+      if(!Array.isArray(c.history)||c.history.length!==c.sequence)throw Error();
+      const pending=new Set();
+      for(const [i,event] of c.history.entries()){
+        if(event.sequence!==i+1||!data.checks.some(check=>check.id===event.item)||
+           event.operation!==(pending.has(event.item)?'resolve':'raise')||
+           typeof event.note!=='string'||!event.note.trim()||!Number.isFinite(Date.parse(event.at)))throw Error();
+        if(event.operation==='raise')pending.add(event.item);else pending.delete(event.item);
+      }
+      if(pending.size!==c.openCount)throw Error();
+    }
     return data;
+  }
+  function pendingRevision(item){
+    return state.corrections?.verified===true&&
+      state.corrections.history.findLast(e=>e.item===item)?.operation==='raise';
   }
   function unavailable(){
     state=shown=null;
+    if(route.reviewPosition)delete route.reviewPosition.draft;
     if(valid(view))group.replaceChildren(node('p','Review unavailable. Refresh to check the saved order.'));
   }
   async function save(action){
@@ -702,7 +719,11 @@ async function assignedProjectReview(host,route,record,view){
       const revision=state.revision;
       const next=current(await read('',{revision,...action}));
       if(!valid(view))return;
-      if(action.operation==='exception'){
+      if(action.operation==='correction'){
+        const c=next.corrections,last=c?.history?.at(-1);
+        if(next.revision!==revision||c?.verified!==true||c.sequence!==action.sequence+1||
+           last?.item!==action.item||last.operation!==action.action||last.note!==action.note)throw Error();
+      }else if(action.operation==='exception'){
         const item=next.exceptions[action.index];
         if(next.revision!==revision||item.sequence!==action.sequence+1||item.verified!==action.verify)throw Error();
       }else if(next.revision!==revision+1)throw Error();
@@ -729,10 +750,53 @@ async function assignedProjectReview(host,route,record,view){
     }catch{unavailable();}
     finally{busy=false;}
   }
+  function clarification(check,action,note=''){
+    if(!valid(view)||busy||!state.startedAt||state.corrections?.verified!==true||check.confirmed||
+       pendingRevision(check.id)!==(action==='resolve'))return;
+    const sequence=state.corrections.sequence;
+    const dialog=node('dialog'),label=node('label','Required Notes'),input=node('textarea');
+    const draft={revision:state.revision,item:check.id,sequence,action,note};
+    if(route.reviewPosition)route.reviewPosition.draft=draft;
+    const raising=action==='raise';
+    dialog.setAttribute('aria-label',(raising?'Revision':'Resolved')+' · '+check.label);
+    dialog.append(node('h4',check.label+' · Are you sure?'),node('p',raising?
+      'Record a clarification for Management. This check will stay open.':
+      'Explain the resolution. The order will stay unchanged and the check will need to be confirmed again.'));
+    input.required=true;input.maxLength=1500;input.rows=4;input.value=note;
+    input.oninput=()=>{draft.note=input.value;input.setCustomValidity('');};
+    label.append(input);
+    function close(){
+      if(route.reviewPosition)delete route.reviewPosition.draft;
+      dialog.close();dialog.remove();
+    }
+    dialog.oncancel=e=>{e.preventDefault();close();};
+    dialog.append(label,button('Yes',()=>{
+      const text=input.value.trim();
+      if(!text)input.setCustomValidity('Enter required notes.');
+      if(!input.reportValidity())return;
+      close();
+      void save({operation:'correction',action,sequence,item:check.id,note:text,confirmed:true});
+    }),button('No',close));
+    group.append(dialog);dialog.showModal();input.focus();
+  }
+  function history(){
+    const c=state.corrections;
+    if(c?.verified!==true||!c.history.length)return;
+    group.append(node('h4','Review Corrections · '+c.openCount+' open'));
+    const list=node('ol');
+    for(const event of c.history){
+      const row=node('li'),entry=node('details'),check=state.checks.find(v=>v.id===event.item);
+      const status=event.operation==='raise'?'Revision raised':'Resolved';
+      entry.append(node('summary',check.label+' · '+status+' · '+formatCrmDate(event.at)),
+        node('strong','Required Notes'),node('p',event.note));
+      row.append(entry);list.append(row);
+    }
+    group.append(list);
+  }
   function draw(){
     const check=state.checks[selected],confirmed=state.checks.filter(c=>c.confirmed).length;
     // Keep only navigation coordinates for this page's next access check.
-    // Never carry the image, proof, form data or a permission across a refresh.
+    // Never carry the image, proof or a permission across a refresh.
     if(route.reviewPosition)route.reviewPosition.current={
       revision:state.revision,check:check.id,file:shown?.file,page:shown?.page,
       label:shown&&state.files[shown.file].label
@@ -741,7 +805,7 @@ async function assignedProjectReview(host,route,record,view){
     if(!state.startedAt)group.append(button('Start project review',()=>save({operation:'review'})));
     group.append(node('h4','Order checklist'),node('p',confirmed+' of '+state.checks.length+' confirmed · Order V1'));
     state.checks.forEach((c,i)=>{
-      const choice=button(c.label+' · '+(c.confirmed?'Confirmed':'To check'),()=>{selected=i;draw();});
+      const choice=button(c.label+' · '+(pendingRevision(c.id)?'Revision':c.confirmed?'Confirmed':'To check'),()=>{selected=i;draw();});
       choice.setAttribute('aria-pressed',String(i===selected));
       group.append(choice);
     });
@@ -758,6 +822,17 @@ async function assignedProjectReview(host,route,record,view){
       group.append(node('p','Some client or site fields are missing. Check the signed contract before confirming.'));
     }
     for(const section of check.sections)group.append(node('h5',section.label),facts(section.values));
+    const openIssue=pendingRevision(check.id);
+    if(state.startedAt&&state.corrections?.verified===true&&!check.confirmed){
+      const wrap=node('label'),revision=node('input');
+      revision.type='checkbox';revision.checked=openIssue;revision.disabled=openIssue;
+      revision.onchange=()=>{revision.checked=false;clarification(check,'raise');};
+      wrap.append(revision,document.createTextNode(' Revision'));group.append(wrap);
+      if(openIssue)group.append(node('p',state.corrections.history.findLast(e=>e.item===check.id).note),
+        button('Resolved',()=>clarification(check,'resolve')));
+    }else if(state.corrections&&state.corrections.verified!==true){
+      group.append(node('p','Correction history is unverified. Revisions are unavailable.'));
+    }
     if(check.confirmed){
       const source=state.files[check.file];
       group.append(node('p','Confirmed · '+formatCrmDate(check.at)+' · '+source.label+(check.page?' · Page '+check.page:'')),
@@ -795,7 +870,7 @@ async function assignedProjectReview(host,route,record,view){
       choice.setAttribute('aria-pressed',String(shown?.file===file.index));
       group.append(choice);
     }
-    if(!shown)return;
+    if(!shown){history();return;}
     const {file,page,pages,image,proof}=shown;
     group.append(node('p',state.files[file].label+' · Page '+page+' of '+pages));
     if(pages>1){
@@ -810,10 +885,12 @@ async function assignedProjectReview(host,route,record,view){
     if(page>1)group.append(button('Previous page',()=>open(file,page-1)));
     if(page<pages)group.append(button('Next page',()=>open(file,page+1)));
     group.append(button('Close',()=>{shown=null;draw();}),image);
-    if(state.startedAt&&!check.confirmed){
+    if(state.startedAt&&!check.confirmed&&!openIssue){
       if(check.id==='contract'&&file!==0)group.append(node('p','Open the current signed contract to confirm this check.'));
-      else group.append(button('Confirm check',()=>save({operation:'confirmOrderCheck',item:check.id,confirmed:true,file,page,proof})));
+      else group.append(button('Confirm check',()=>save({operation:'confirmOrderCheck',item:check.id,confirmed:true,file,page,proof,
+        correctionSequence:state.corrections?.verified===true?state.corrections.sequence:undefined})));
     }
+    history();
   }
   try{
     state=current(await read());
@@ -822,9 +899,19 @@ async function assignedProjectReview(host,route,record,view){
     const index=prior?.revision===state.revision?state.checks.findIndex(c=>c.id===prior.check):-1;
     if(index>=0)selected=index;
     draw();host.append(group);
+    const draft=route.reviewPosition?.draft;
+    if(draft){
+      delete route.reviewPosition.draft;
+      if(index>=0&&draft.item===prior.check&&draft.revision===state.revision&&state.corrections?.verified===true&&
+         state.corrections.sequence===draft.sequence){
+        clarification(state.checks[index],draft.action,draft.note);
+        return;
+      }
+      group.prepend(node('p','Review changed. Recheck the current item. Your notes were not saved.'));
+    }
     if(index>=0&&Number.isInteger(prior.file)&&state.files[prior.file]?.label===prior.label&&
        Number.isInteger(prior.page)&&prior.page>0&&prior.page<=500)await open(prior.file,prior.page);
-  }catch{/* Keep the existing read-only order if no assignment can be verified. */}
+  }catch{if(route.reviewPosition)delete route.reviewPosition.draft;}
 }
 
 function order(route,r,protectedReadOnly,view) {
@@ -972,7 +1059,12 @@ async function mount(draft,previousReview){
       ?{actor:session.actor,generation,hash:location.hash}:null;
     if(reviewPosition){
       if(previousReview&&previousReview.actor===session.actor&&previousReview.generation===generation&&
-         previousReview.hash===location.hash)reviewPosition.current=previousReview.current;
+         previousReview.hash===location.hash){
+        reviewPosition.current=previousReview.current;
+        // Only the automatic refresh can carry an unsaved note in memory.
+        // Its exact revision and correction sequence are rechecked before display.
+        reviewPosition.draft=previousReview.draft;
+      }
       route.reviewPosition=reviewPosition;
     }
     if(drilldown && (generation!==drilldown.generation || route.section!=='sales-management'))drilldown=undefined;

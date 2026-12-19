@@ -48,7 +48,7 @@ export function privateAdminStore({contractDepositCents,db,verifySession,prepare
       }
       let x=await rpc('open');
       if(action!==null){
-        action=prepareAction(x.input,action);
+        action=await prepareAction(x.input,action);
         ensure(action.board==='order'&&action.section==='Order review'&&action.revision===x.revision&&
           ['review','confirmOrderCheck'].includes(action.operation)&&
           Object.keys(action).every(k=>['board','section','revision','operation','item','confirmed','page','documentId'].includes(k)));

@@ -6,6 +6,21 @@ const uuid=v=>typeof v==='string'&&/^[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}$/
 const valid=v=>Number.isSafeInteger(v)&&v>Date.now();
 const ensure=ok=>{if(!ok)throw Error('Admin selection unavailable');};
 const query='select wm_access.wm_admin_order($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14) as result';
+function correctionState(result,eventId,revision,items){
+ const {verified,sequence,history,openCount}=result;
+ ensure(result.event===eventId&&result.revision===revision&&typeof verified==='boolean'&&
+   Array.isArray(history)&&sequence===history.length);
+ const open=new Set();
+ const events=history.map(({sequence,item,operation,note,at},i)=>{
+   ensure(sequence===i+1&&items.includes(item)&&typeof note==='string'&&note.trim()&&
+     [...note].length<=1500&&typeof at==='string'&&Number.isFinite(Date.parse(at))&&
+     operation===(open.has(item)?'resolve':'raise'));
+   if(operation==='raise')open.add(item);else open.delete(item);
+   return {sequence,item,operation,note,at};
+ });
+ ensure(verified?openCount===open.size:openCount===null&&sequence===0);
+ return {verified,sequence,openCount,history:events};
+}
 export function bindAdminSelection({enabled=false,rpc,verify,unseal,exchange,db,admin,updateAdmin,prepareAction}){
  if(enabled!==true)return null;
  return async function run(native,route,body=null){
@@ -63,9 +78,39 @@ export function bindAdminSelection({enabled=false,rpc,verify,unseal,exchange,db,
        if(initial){initial=false;return who;}
        return confirm();
      };
-     const store=privateAdminStore({contractDepositCents:pinned.row.contractDepositCents,db:{transaction:fn=>fn(scopedTx)},verifySession,prepareAction,admin,updateAdmin});
+     const args=[native,who.actor,who.providerSessionId,root,eventId];
+     const list=revision=>tx.corrections([...args,revision,null,'list',null,null,false]);
+     // A complete raise/resolve cycle changes the page proof even when the order revision is unchanged.
+     const prepare=async (input,a)=>{
+       if(a.operation==='confirmOrderCheck'&&a.confirmed===true){
+         input.corrections=correctionState(await list(input.revision),eventId,input.revision,
+           admin.adminOrderChecks(input.record).map(c=>c.id));
+         const c=input.corrections;
+         ensure(a.correctionSequence===(c.verified?c.sequence:undefined)&&
+           c.history.findLast(e=>e.item===a.item)?.operation!=='raise');
+       }
+       return prepareAction(input,a);
+     };
+     const store=privateAdminStore({contractDepositCents:pinned.row.contractDepositCents,db:{transaction:fn=>fn(scopedTx)},verifySession,prepareAction:prepare,admin,updateAdmin});
      const decision=action?.operation==='exception'?action:null;
-     const input=await store(native,{root,eventId},decision?null:action);
+     const issue=action?.operation==='correction'?action:null;
+     const input=await store(native,{root,eventId},decision||issue?null:action);
+     const items=admin.adminOrderChecks(input.record).map(c=>c.id);
+     let resultHistory;
+     if(issue){
+       ensure(Object.keys(issue).sort().join(',')==='action,confirmed,item,note,operation,revision,sequence'&&
+         issue.confirmed===true&&issue.revision===input.revision&&input.record.adminWork?.review&&
+         items.includes(issue.item)&&['raise','resolve'].includes(issue.action)&&
+         Number.isSafeInteger(issue.sequence)&&issue.sequence>=0&&
+         typeof issue.note==='string'&&issue.note.trim()&&[...issue.note].length<=1500);
+       resultHistory=await tx.corrections([...args,input.revision,issue.sequence,issue.action,issue.item,issue.note.trim(),true]);
+     }else resultHistory=await list(input.revision);
+     input.corrections=correctionState(resultHistory,eventId,input.revision,items);
+     if(issue){
+       const c=input.corrections,last=c.history.at(-1);
+       ensure(c.verified&&c.sequence===issue.sequence+1&&last?.operation===issue.action&&
+         last.item===issue.item&&last.note===issue.note.trim());
+     }
      if(decision){
        ensure(Object.keys(decision).sort().join(',')==='index,operation,revision,sequence,verify'&&
          decision.revision===input.revision&&Number.isSafeInteger(decision.index)&&decision.index>=0&&
@@ -81,8 +126,8 @@ export function bindAdminSelection({enabled=false,rpc,verify,unseal,exchange,db,
      if(decision){
        const d=result.items[decision.index];
        ensure(d.sequence===decision.sequence+1&&d.verified===decision.verify);
-       await confirm();
      }
+     if(decision||issue)await confirm();
      input.exceptions=result.items.map(({item,sequence,verified,available,check})=>({item,sequence,verified,available,check}));
      ensure(valid(until));
      return {input,until,actor:who.actor,provider:who.providerSessionId,assignment:selection.scopeId};

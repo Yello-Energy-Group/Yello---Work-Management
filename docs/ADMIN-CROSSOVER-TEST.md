@@ -2,7 +2,15 @@
 
 The protected test image includes the assigned Admin review. Accounts and Systems release remain disconnected. These checks confer no staff assignment or release authority.
 
-Both offline approval stores require the same independent correction check. While holding the order lock, call the correction owner with the exact root, event, source, source version, order version and current Admin revision. Require an exact match, verified status and zero unresolved corrections before approval and after saving or reopening it. Every correction writer must take the same lock. The local review array and the Sales exception list cannot establish that the correction history is complete. No hosted correction owner is connected. Keep approval disabled until the saved history, assigned staff permissions and outstanding evidence are verified.
+Both offline approval stores require the same independent correction check. While holding the order lock, call the correction owner with the exact root, event, source, source version, order version and current Admin revision. Require an exact match, verified status and zero unresolved corrections before approval and after saving or reopening it. Every correction writer must take the same lock. The local review array and the Sales exception list cannot establish that the correction history is complete. Keep approval disabled until all sources and staff permissions are verified.
+
+### Assigned Management clarifications
+
+Install [the append-only store](../database/review/admin-correction-history.sql) on the matched test baseline before the web build. Only the private preview server needs execution on wm_access.wm_admin_corrections. No web role may read or write the tables. Establish an exact starting point only for a verified new order or independently reconciled history. Missing enrollment means unknown. Keep older orders and prior approvals intact.
+
+In the assigned review, undo a saved check before raising a Revision. Confirm the notes explicitly. An open clarification blocks that check and approval. Resolving it with a reason preserves both events and requires fresh evidence. Every confirmation checks the correction sequence and the page proof. This path cannot apply signed changes, resolve Sales exceptions, respond for the rep, send a notice or release work. The approved correction conversations, amendments and final approval still need separate integration.
+
+Roll back the web build before revoking execution of this function. Preserve history and the database check guard. A prior web build cannot display new clarifications and must not be used to approve orders.
 
 ### Client, site and instructions · 19 December
 

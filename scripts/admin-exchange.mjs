@@ -1,6 +1,8 @@
 // Fixed server-only calls. No generic transaction, table or arbitrary query interface.
 const orderText='select wm_access.wm_admin_order($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14) as result';
 const spec={
+ corrections:['wm_admin_corrections','text,uuid,uuid,uuid,uuid,int4,int4,text,text,text,bool',
+  'plpgsql','off',4194304,'5808bda0917d0925b45487b68d4f66d72558f817b610fb9548b0f047769d3ee2'],
  exceptions:['wm_admin_exceptions','text,uuid,uuid,uuid,uuid,int4,int4,int4,text',
   'plpgsql','off',4194304,'7a9675712592c8c031b013e144b525d560c15a9936a650b93336027b257dda45'],
  adminOrder:['wm_admin_order','text,uuid,uuid,uuid,uuid,text,int4,uuid,text,text,text,text,int4,bool',
@@ -33,7 +35,7 @@ export async function adminExchange(tx,name,values,requireTime){
  let closed=false;
  const call=async (args,method=name)=>{
    requireTime();
-   check(!closed&&Array.isArray(args)&&args.length===(method==='exceptions'?9:doc?10:14));
+   check(!closed&&Array.isArray(args)&&args.length===(method==='corrections'?11:method==='exceptions'?9:doc?10:14));
    const params=args.map(x=>{
      check(x===null||typeof x==='string'||typeof x==='boolean'||Number.isSafeInteger(x));
      return tx.typed(x===null?null:String(x),25);
@@ -44,7 +46,9 @@ export async function adminExchange(tx,name,values,requireTime){
      Buffer.byteLength(rows[0].payload,'utf8')<=spec[method][4]);
    const result=JSON.parse(rows[0].payload);
    check(result&&typeof result==='object'&&!Array.isArray(result));
-   if(method==='exceptions'){
+   if(method==='corrections'){
+     check(result.event===args[4]&&result.revision===args[5]&&Array.isArray(result.history));
+   }else if(method==='exceptions'){
      check(result.event===args[4]&&result.revision===args[5]&&Array.isArray(result.items));
    }else if(doc){
      check(['native','actor','provider','root','event','submission','sourceVersion','orderVersion','document']
@@ -58,7 +62,7 @@ export async function adminExchange(tx,name,values,requireTime){
  };
  try{
    if(doc)return await call(values);
-   return await values[0](Object.freeze({exceptions:args=>call(args,'exceptions'),query:async(sql,args)=>{
+   return await values[0](Object.freeze({corrections:args=>call(args,'corrections'),exceptions:args=>call(args,'exceptions'),query:async(sql,args)=>{
      check(sql===orderText);
      return {rows:[{result:await call(args)}]};
    }}));

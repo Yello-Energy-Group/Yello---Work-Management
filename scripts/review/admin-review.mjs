@@ -15,15 +15,15 @@ async function readAction(req){
   let length=0;
   for await(const c of req){
     length+=c.length;
-    requireReview(length<=2048);
+    requireReview(length<=10240);
     chunks.push(c);
   }
   const action=JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(Buffer.concat(chunks)));
   requireReview(action&&typeof action==='object'&&!Array.isArray(action)&&Number.isSafeInteger(action.revision)&&
-    ['review','confirmOrderCheck','exception'].includes(action.operation));
+    ['review','confirmOrderCheck','exception','correction'].includes(action.operation));
   return action;
 }
-function project({record:r,exceptions}){
+function project({record:r,exceptions,corrections}){
   const w=r.adminWork;
   const files=r.documents.map(({label,name,type},index)=>({index,label,name,type}));
   const checks=admin.adminOrderChecks(r).map(item=>{
@@ -31,7 +31,7 @@ function project({record:r,exceptions}){
     return {id:item.id,label:item.label,values:item.values,sections:item.sections??[],confirmed:Boolean(saved),
       file:saved?r.documents.findIndex(d=>d.id===saved.documentId):null,page:saved?.page??null,at:saved?.at??null};
   });
-  return {revision:r.revision,startedAt:w?.review?.at??null,approved:false,canApprove:false,checks,files,exceptions};
+  return {revision:r.revision,startedAt:w?.review?.at??null,approved:false,canApprove:false,checks,files,exceptions,corrections};
 }
 export function createAdminReview(deps,transport,key){
   return async function review(req,native){
@@ -43,7 +43,7 @@ export function createAdminReview(deps,transport,key){
       const action=req.method==='POST'?await readAction(req):null;
       const proof=(input,file,page)=>createHmac('sha256',key).update(JSON.stringify([
         'wm-admin-page-v1',native,root,input.eventId,input.sourceId,sv,input.revision,
-        input.documents[file].id,input.documents[file].sha256,page
+        input.documents[file].id,input.documents[file].sha256,page,input.corrections?.verified?input.corrections.sequence:null
       ])).digest('base64url');
       function prepareAction(input,a){
         const {operation,revision,item,confirmed,file,page}=a;
@@ -52,7 +52,7 @@ export function createAdminReview(deps,transport,key){
         if(operation==='review'){only();return base;}
         requireReview(operation==='confirmOrderCheck'&&typeof confirmed==='boolean'&&typeof item==='string');
         if(!confirmed){only('item','confirmed');return {...base,item,confirmed};}
-        only('item','confirmed','file','page','proof');
+        only('item','confirmed','file','page','proof','correctionSequence');
         requireReview(Number.isInteger(file)&&file>=0&&file<input.documents.length&&
           Number.isSafeInteger(page)&&page>=1&&page<=500&&a.proof===proof(input,file,page));
         const document=input.record.documents[file];

@@ -2,7 +2,7 @@
 // Bound sessions, corrections, and the Admin model are private service dependencies.
 import {isDeepStrictEqual as same} from 'node:util';
 import {projectSignedRow} from './bridge-intake.mjs';
-import {command,fingerprint} from './admin-order-store.mjs';
+import {command,fingerprint,requireCorrectionClearance} from './admin-order-store.mjs';
 
 const ensure=ok=>{if(!ok)throw Error('Admin action unavailable or stale');};
 const uuid=x=>typeof x==='string'&&/^[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(x);
@@ -46,16 +46,7 @@ export function privateAdminStore({db,verifySession,verifyCorrections,admin,upda
         }
         return {...x,digest,input:{...input,revision:r.revision,record:r}};
       }
-      // The corrections owner must lock this exact event in the same transaction
-      // and explicitly corroborate that no open corrections block this approval.
-      async function cleared(x){
-        const o=x.order;
-        const verdict=await verifyCorrections(tx,{root,eventId,sourceId:o.source_id,sourceVersion:o.source_version,
-          orderVersion:o.order_version,revision:x.revision});
-        ensure(verdict?.root===root&&verdict.eventId===eventId&&verdict.sourceId===o.source_id&&
-          verdict.sourceVersion===o.source_version&&verdict.orderVersion===o.order_version&&
-          verdict.revision===x.revision&&verdict.openCount===0&&verdict.verified===true);
-      }
+      const cleared=x=>requireCorrectionClearance(tx,verifyCorrections,root,eventId,x.order,x.revision);
       let x=await rpc('open');
       if(action!==null){
         ensure(action.board==='order'&&action.section==='Order review'&&action.revision===x.revision&&

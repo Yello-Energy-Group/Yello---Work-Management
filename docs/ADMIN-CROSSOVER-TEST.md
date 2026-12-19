@@ -2,6 +2,8 @@
 
 The protected test image includes the assigned Admin review. Accounts and Systems release remain disconnected. These checks confer no staff assignment or release authority.
 
+Both offline approval stores require the same independent correction check. While holding the order lock, call the correction owner with the exact root, event, source, source version, order version and current Admin revision. Require an exact match, verified status and zero unresolved corrections before approval and after saving or reopening it. Every correction writer must take the same lock. The local review array and the Sales exception list cannot establish that the correction history is complete. No hosted correction owner is connected. Keep approval disabled until the saved history, assigned staff permissions and outstanding evidence are verified.
+
 ### Client, site and instructions · 19 December
 
 Pair the protected Sales upload with [the test-only upgrade](../database/review/admin-transcription.sql). Compare the current function fingerprints before installing. The transaction verifies both resulting functions. The web server accepts the exact upgraded Admin reader only. During a changeover, hold new uploads and Admin saves until both previews match. No account, table or role grants are part of this upgrade.

@@ -56,9 +56,22 @@ export async function savedApprovalId(tx,input,order,admin){
  return last.action_id;
 }
 
-export function adminStore({db,verifySession,updateAdmin,admin}){
+// Called with the root locked. The signed projection has no correction history.
+// Only the owning server workflow may establish clearance for this exact revision.
+export async function requireCorrectionClearance(tx,verifyCorrections,root,eventId,o,revision){
+ requireValid(typeof verifyCorrections==='function'&&uuid(root)&&uuid(eventId)&&uuid(o.source_id)&&
+   Number.isSafeInteger(o.source_version)&&o.source_version>0&&o.order_version===1&&
+   Number.isSafeInteger(revision)&&revision>0);
+ const key={root,eventId,sourceId:o.source_id,sourceVersion:o.source_version,orderVersion:o.order_version,revision};
+ const verdict=await verifyCorrections(tx,{...key});
+ requireValid(verdict?.verified===true&&verdict.openCount===0&&
+   Object.entries(key).every(([field,value])=>Object.hasOwn(verdict,field)&&verdict[field]===value));
+}
+
+export function adminStore({db,verifySession,verifyCorrections,updateAdmin,admin}){
  return async function run(session,scope,body=null){
    const {root,eventId}=scope;
+   body=structuredClone(body);
    requireValid(uuid(root)&&uuid(eventId));
    return db.transaction(async tx=>{
      const identity=async()=>{
@@ -109,6 +122,7 @@ export function adminStore({db,verifySession,updateAdmin,admin}){
          ['confirmOrderCheck','review','approve'].includes(body.operation)&&
          Object.keys(body).every(k=>['board','section','operation','revision','item','confirmed','documentId','page'].includes(k)));
        const op=body.operation==='confirmOrderCheck'?(body.confirmed?'check':'remove'):body.operation;
+       if(op==='approve')await requireCorrectionClearance(tx,verifyCorrections,root,eventId,o,r.revision);
        r=updateAdmin(r,body,who);
        const e=r.events.at(-1),item=['check','remove'].includes(op)?body.item:null;
        const proof=op==='check'?r.adminWork.orderChecks[item]:null;
@@ -117,6 +131,7 @@ export function adminStore({db,verifySession,updateAdmin,admin}){
          values($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)`,
          [eventId,r.revision,e.id,e.person,e.at,who.sessionDigest,evidence,op,item,proof?.documentId??null,proof?.page??null,who.scopeId]);
      }
+     if(r.adminWork?.approval)await requireCorrectionClearance(tx,verifyCorrections,root,eventId,o,r.revision);
      requireValid(same(who,await identity()));
      // Private projection for downstream workflow adapters only. Contains signed values.
      return {...input,revision:r.revision,record:r};

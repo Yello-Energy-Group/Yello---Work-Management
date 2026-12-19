@@ -25,7 +25,7 @@ export function gridProofs(record,file){
 
 export async function staffHandoffSources(tx,order){
   const {root_id:root,event_id:eventId,source_id:sourceId,source_version:sourceVersion,order_version:orderVersion}=order;
-  requireCurrent(orderVersion===1&&sourceVersion===1&&order.approval_path==='direct');
+  requireCurrent(orderVersion===1&&Number.isSafeInteger(sourceVersion)&&sourceVersion>0&&order.approval_path==='direct');
   await tx.query('select wm_endpoint.require_non_qa_order($1)',[root]);
   const base=await signedAdminInput(tx,{root,eventId,sourceId,sourceVersion,orderVersion});
   const input=structuredClone(base);
@@ -42,12 +42,14 @@ export async function staffHandoffSources(tx,order){
   const approval=await savedApprovalId(tx,input,order,admin);
   await requireCorrectionClearance(tx,verifyCorrections,root,eventId,order,r.revision);
   const assigned=await rows(`select a.action_id from wm_endpoint.staff_final_scope f
+    join wm_endpoint.first_direct_intake i on i.event_id=f.event_id
+      and i.root_id=$3 and i.source_id=$4 and i.source_version=$5
     join wm_endpoint.admin_order_event a on a.scope_id=f.scope_id and a.event_id=f.event_id
       and a.actor=f.actor and a.evidence_digest=f.evidence_digest
     where a.event_id=$1 and a.operation='approve' and a.action_id=$2
       and a.happened_at>=date_trunc('milliseconds',f.starts_at) and a.happened_at<f.ends_at
       and not exists(select from wm_endpoint.staff_final_revocation v where v.scope_id=f.scope_id)
-    for share of f`,[eventId,approval]);
+    for share of f`,[eventId,approval,root,sourceId,sourceVersion]);
   requireCurrent(assigned.length===1);
   const events=await rows(`select id,sequence_no,operation,actor,happened_at,work_type,australia,approval_number
     from wm_endpoint.staff_grid_event where event_id=$1 and approval=$2 order by sequence_no`,[eventId,approval]);

@@ -11,7 +11,7 @@ do $guard$begin
    and (p.oid,encode(sha256(convert_to(p.prosrc,'UTF8')),'hex')) in (
     ('wm_access.wm_admin_order(text,uuid,uuid,uuid,uuid,text,integer,uuid,text,text,text,text,integer,boolean)'::regprocedure,'e90e52414cd7f98b37d7a0c66039bdb626e34631414dc14793dbaa131d2b4f93'),
     ('wm_access.wm_admin_corrections(text,uuid,uuid,uuid,uuid,integer,integer,text,text,text,boolean)'::regprocedure,'5808bda0917d0925b45487b68d4f66d72558f817b610fb9548b0f047769d3ee2'),
-    ('wm_access.wm_staff_final(text,uuid,uuid,uuid,uuid,integer,integer,boolean)'::regprocedure,'5bf1a1a951d1ca848e8a0c8e2b3c80a8a2d02aaafbbb57de8e24de803cd3f6a3')))<>3
+    ('wm_access.wm_staff_final(text,uuid,uuid,uuid,uuid,integer,integer,boolean)'::regprocedure,'19f1f25d6ce7a031aa84ce37591f43a8d893389eba9cb997270186afb537afde')))<>3
  or not exists(select from pg_trigger where tgrelid='wm_endpoint.accounts_event'::regclass
    and tgname='immutable_accounts' and tgenabled='O' and tgfoid='wm_endpoint.preserve_bridge_source()'::regprocedure)
  or not exists(select from pg_trigger where tgrelid='wm_endpoint.accounts_event'::regclass

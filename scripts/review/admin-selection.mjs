@@ -139,14 +139,16 @@ export function bindAdminSelection({enabled=false,rpc,verify,unseal,exchange,db,
      }
      input.exceptions=result.items.map(({item,sequence,verified,available,check})=>({item,sequence,verified,available,check}));
      const c=input.corrections,previous=input.record.adminWork?.approval;
-     const ready=sv===1&&input.snapshot.kind==='Approved Submission'&&!input.exceptions.length&&
+     const ready=input.snapshot.kind==='Approved Submission'&&!input.exceptions.length&&
        c.verified&&c.openCount===0&&input.record.adminWork?.review&&items.length===6&&
        admin.adminOrderChecks(input.record).every(item=>admin.savedOrderCheck(input.record,item));
      input.finalApproval={available:false,approved:false,at:null};
-     if(ready){
+     // Later Sales revisions require the staff RPC's proven chain of returns.
+     // An unassigned correction must never fall through to a trial approval.
+     const assigned=ready?await tx.staffFinal?.([...args,input.revision,null,false]):null;
+     if(ready&&(sv===1||assigned!=null)){
        // The existing final function is restricted to isolated trials. Never
        // route a staff write there, or a pending QA confirmation to staff.
-       const assigned=await tx.staffFinal?.([...args,input.revision,null,false]);
        const isStaff=assigned!=null;
        const decide=isStaff?tx.staffFinal:tx.final;
        const readFinal=revision=>decide([...args,revision,null,false]);

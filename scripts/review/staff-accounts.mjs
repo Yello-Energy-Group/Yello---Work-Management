@@ -9,7 +9,9 @@ function need(ok){if(!ok)throw Error('Accounts confirmation unavailable or stale
 // amounts. Name-only extra lines cannot prove quantity or signed line value.
 export function signedPrices(input){
  const p=input.record.contracts.at(-1)?.price,s=input.snapshot;
- need(input.sourceVersion===1&&s.kind==='Approved Submission'&&s.outstanding.length===0&&
+ need(Number.isSafeInteger(input.sourceVersion)&&input.sourceVersion>0&&
+   input.record.saleSubmissions?.at(-1)?.version===input.sourceVersion&&
+   input.record.contracts.at(-1)?.version===1&&s.kind==='Approved Submission'&&s.outstanding.length===0&&
    ['Cash','Bank','Bank + Cash'].includes(s.paymentMethod)&&s.extras.length===0);
  const cents=key=>{
    const v=p[key],n=Math.round(v*100);

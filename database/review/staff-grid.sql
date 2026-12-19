@@ -113,14 +113,15 @@ begin
    and not exists(select from wm_endpoint.staff_final_revocation r where r.scope_id=g.scope_id)
  for update of g;
  s:=a#>'{order,snapshot}';
- if (a#>>'{order,source_version}'='1' and a#>>'{order,order_version}'='1'
+ if (a#>>'{order,order_version}'='1'
    and s->>'kind'='Approved Submission' and s->'outstanding'='[]'::jsonb
    and jsonb_typeof(s->'nmi')='string' and s->>'nmi' ~ '^[0-9]{10}$'
    and s->>'gridProvider' in ('Ausgrid','Endeavour','Endeavour Energy','Essential','Essential Energy')
    and c->'verified'='true'::jsonb and c->'openCount'='0'::jsonb and (a->>'revision')::integer=rev
-   and exists(select from wm_endpoint.approved_intake i join sales_intake.sale l
+   and exists(select from wm_endpoint.first_direct_intake i join sales_intake.sale l
       on l.root_id=i.root_id and l.sale_id=i.sale_id and l.client_id=i.client_id
      where i.event_id=e and i.root_id=z and i.approval_path='direct'
+       and i.source_version::text=a#>>'{order,source_version}' and i.source_id::text=a#>>'{order,source_id}'
        and l.sale_id ~ '[^[:space:]]' and l.lead_id ~ '[^[:space:]]'
        and not exists(select from unnest(array[l.sale_id::text,l.client_id::text,l.lead_id::text]) ident
          where btrim(ident) ~* '^(QA-|HIST-TEST-|(PL|YEG)-9000[0-9]{3}$)')
@@ -259,7 +260,7 @@ do $verify$begin
  if not exists(select from pg_proc p where p.oid='wm_access.wm_staff_grid(text,uuid,uuid,uuid,uuid,integer,text,text,uuid,jsonb)'::regprocedure
    and p.proowner='postgres'::regrole and p.prosecdef and p.proconfig=array['search_path=pg_catalog, pg_temp']
    and p.proacl is not null and not exists(select from aclexplode(p.proacl) a where a.grantee<>p.proowner)
-   and encode(sha256(convert_to(p.prosrc,'UTF8')),'hex')='86a88e6ab0a0018593630c4e6e7785276df9a968a7d24a77fe77090987740f18')
+   and encode(sha256(convert_to(p.prosrc,'UTF8')),'hex')='53d524785427a4e104d8d009ee85ef486521976b73d6b173f67690378ae7a997')
  or exists(select from pg_roles r cross join unnest(array['wm_endpoint.staff_grid_scope','wm_endpoint.staff_grid_revocation',
        'wm_endpoint.staff_grid_file','wm_endpoint.staff_grid_event']) t(name) where r.rolname in('anon','authenticated','service_role','wm_preview_app')
      and has_table_privilege(r.oid,t.name,'select,insert,update,delete,truncate'))

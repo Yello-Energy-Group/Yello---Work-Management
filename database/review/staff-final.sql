@@ -58,10 +58,10 @@ begin
  -- Reject trial roots even if their QA designation expired or was revoked.
  if exists(select from wm_endpoint.admin_final_scope f
      join wm_endpoint.signed_order w using(event_id) where w.root_id=z)
-   or not exists(select from wm_endpoint.approved_intake i
+   or not exists(select from wm_endpoint.first_direct_intake i
      join sales_intake.sale s on s.root_id=i.root_id and s.sale_id=i.sale_id and s.client_id=i.client_id
      where i.event_id=e and i.root_id=z and i.approval_path='direct'
-       and i.source_version=1 and i.order_version=1
+       and i.source_version::text=a#>>'{order,source_version}' and i.source_id::text=a#>>'{order,source_id}'
        and s.lead_id ~ '[^[:space:]]'
        and not exists(select from unnest(array[s.sale_id::text,s.client_id::text,s.lead_id::text]) ident
          where btrim(ident) ~* '^(QA-|HIST-TEST-|(YEG|PL)-9000[0-9]{3}$)')
@@ -71,7 +71,7 @@ begin
  then raise insufficient_privilege;end if;
  c:=wm_access.wm_admin_corrections(n,x,y,z,e,rev,null,'list',null,null,false);
  ready:=c->'verified'='true'::jsonb and c->'openCount'='0'::jsonb
-   and a#>>'{order,source_version}'='1' and a#>>'{order,order_version}'='1'
+   and a#>>'{order,order_version}'='1'
    and a#>>'{order,snapshot,kind}'='Approved Submission' and a#>'{order,snapshot,outstanding}'='[]'::jsonb
    and exists(select from wm_endpoint.admin_order_event where event_id=e and revision=1 and operation='review')
    and not exists(select from wm_endpoint.admin_order_event where event_id=e and
@@ -125,7 +125,7 @@ do $verify$begin
  if not exists(select from pg_proc p where p.oid='wm_access.wm_staff_final(text,uuid,uuid,uuid,uuid,integer,integer,boolean)'::regprocedure
    and p.proowner='postgres'::regrole and p.prosecdef and p.proconfig=array['search_path=pg_catalog, pg_temp']
    and p.proacl is not null and not exists(select from aclexplode(p.proacl) a where a.grantee<>p.proowner)
-   and encode(sha256(convert_to(p.prosrc,'UTF8')),'hex')='5bf1a1a951d1ca848e8a0c8e2b3c80a8a2d02aaafbbb57de8e24de803cd3f6a3')
+   and encode(sha256(convert_to(p.prosrc,'UTF8')),'hex')='19f1f25d6ce7a031aa84ce37591f43a8d893389eba9cb997270186afb537afde')
  or exists(select from pg_roles where rolname in('anon','authenticated','service_role','wm_preview_app')
    and (has_table_privilege(oid,'wm_endpoint.staff_final_scope','select,insert,update,delete,truncate')
      or has_table_privilege(oid,'wm_endpoint.staff_final_revocation','select,insert,update,delete,truncate')))

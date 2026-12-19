@@ -12,6 +12,30 @@ do $check$begin
  then raise exception 'Unexpected staff receipt baseline';end if;
 end$check$;
 lock table sales_intake.receipt in share row exclusive mode;
+-- A returned Sales revision never created a Work order. Count only contiguous
+-- predecessors declared by the same rep and independently returned before the
+-- next signed submission. The unique (sale_id, revision) key prevents repeats.
+create view wm_endpoint.first_direct_intake with (security_invoker=true,security_barrier=true) as
+select i.* from wm_endpoint.approved_intake i
+ join sales_intake.signed_submission current_sale on current_sale.id=i.source_id
+ where i.order_version=1 and i.approval_path='direct'
+   and not exists(select from sales_intake.signed_submission newer
+     where newer.sale_id=i.sale_id and newer.revision>i.source_version)
+   and i.source_version-1=(
+     select count(*) from sales_intake.signed_submission prior
+     join sales_intake.signed_submission following on following.sale_id=prior.sale_id
+       and following.revision-1=prior.revision
+     join sales_intake.declaration d on d.submission=prior.id and d.actor=prior.rep
+     join sales_intake.decision r on r.submission=prior.id and r.actor<>prior.rep and r.action='return'
+     join sales_intake.management_scope g on g.submission=r.submission and g.actor=r.actor
+       and r.decided_at<g.expires_at and (g.revoked_at is null or r.decided_at<g.revoked_at)
+     where prior.sale_id=i.sale_id and prior.revision<i.source_version and prior.rep=current_sale.rep
+       and prior.snapshot->>'kind'='Management Approval Submission'
+       and jsonb_array_length(prior.snapshot->'outstanding')>0
+       and prior.recorded_at<=d.declared_at and d.declared_at<=r.decided_at and r.decided_at<=following.recorded_at
+       and not exists(select from sales_intake.receipt q where q.submission=prior.id));
+revoke all on wm_endpoint.first_direct_intake from public,anon,authenticated,service_role,wm_preview_app;
+
 create function wm_endpoint.capture_staff_direct_origin() returns trigger
  language plpgsql security invoker set search_path=pg_catalog,pg_temp as $capture$
 begin
@@ -30,7 +54,7 @@ begin
  insert into wm_endpoint.admin_correction_origin(event_id,root_id,submission,contract_sha256,provenance)
  select i.event_id,i.root_id,i.source_id,b.contract_sha256,
         'Staff direct receipt '||i.receipt_id::text||' from qualification '||q.event_id::text
- from wm_endpoint.approved_intake i
+ from wm_endpoint.first_direct_intake i
  join sales_intake.sale s on s.sale_id=i.sale_id and s.root_id=i.root_id and s.client_id=i.client_id
  join sales_intake.signed_submission u on u.id=i.source_id and u.sale_id=i.sale_id and u.revision=i.source_version
  join sales_intake.staff_qualified_deal q on q.lead_id=s.lead_id and q.client_id=s.client_id and q.actor=u.rep
@@ -49,7 +73,6 @@ begin
  join sales_intake.rep_verification v on v.submission=f.id and v.actor=f.actor and v.session_id=f.session_id
    and v.digest=b.contract_sha256 and jsonb_typeof(v.admin_details)='object'
  where i.receipt_id=new.receipt_id and i.event_id=new.event_id and i.source_id=new.submission
-   and i.source_version=1 and i.order_version=1 and i.approval_path='direct'
    and u.snapshot->>'kind'='Approved Submission' and u.snapshot->'outstanding'='[]'::jsonb
    and q.lead_id ~ '^PL-([0-9]{6}|[1-9][0-9]{6,15})$' and q.lead_id<>'PL-000000'
    and (length(q.lead_id)<19 or substr(q.lead_id,4) collate "C" <= '9007199254740991')

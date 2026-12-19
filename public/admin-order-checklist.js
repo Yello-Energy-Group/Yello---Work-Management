@@ -22,12 +22,14 @@ export function adminOrderChecks(record){
   const sales=record.saleSubmissionCorrections?.findLast(entry=>entry.orderVersion===signed.version&&entry.version===original?.version)??original;
   const values=(area,fields)=>fields.map(label=>[label,sales?.[area]?.[label]]);
   const file=currentSignedFile(record);
+  const priceFields=[...submissionFields.price];
+  if(Object.hasOwn(signed.price??{},'OFP Price'))priceFields.splice(priceFields.indexOf('OFP Balance'),0,'OFP Price');
   return [
     {id:'contract',label:'Signed contract',values:[['Order version',signed.version],['Signed contract',file?.name]]},
     {id:'client',label:'Client and site',values:[...values('client',['Legal Name','Preferred Name','Contact 1','Email 1','Location','Suburb','Postcode','Site Type']),...values('project',['Building Type','Phase Type','Roof Type','Height'])]},
     {id:'grid',label:'Grid details',values:values('grid',submissionFields.grid)},
     {id:'equipment',label:'Sold system and equipment',values:[['System Type',signed.systemType]],sections:(signed.products??[]).map(product=>({label:product.group,values:Object.entries(product.fields)}))},
-    {id:'price',label:'Price and extras',values:submissionFields.price.map(label=>[label,signed.price?.[label]]),sections:(signed.extras??[]).map(extra=>({label:extra.name,values:[['Quantity',extra.quantity],['Amount',extra.amount]]}))},
+    {id:'price',label:'Price and extras',values:priceFields.map(label=>[label,signed.price?.[label]]),sections:(signed.extras??[]).map(extra=>({label:extra.name,values:[['Quantity',extra.quantity],['Amount',extra.amount]]}))},
     {id:'instructions',label:'Documents and instructions',values:[['Site Instructions / Rep Advice',sales?.siteInstructions],...values('project',['Site Visit Notes','Remote Visit Notes'])],
       sections:[{label:'Attached documents',values:(record.documents??[]).map(document=>[document.label,document.name])}]}
   ];

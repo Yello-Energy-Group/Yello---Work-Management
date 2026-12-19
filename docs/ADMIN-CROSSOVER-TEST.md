@@ -1,5 +1,13 @@
 # Admin review and crossover rollout
 
+## Signed price handoff in the test preview
+
+Deploy the Work reader first. It recognises the original Admin function and the version in `database/review/signed-price-details.sql`. Apply that transaction after the Admin transcription, correction and final QA migrations. Verify the two function fingerprints, private row security and unchanged privileges before deploying the matching Sales form. The transaction does not backfill previous orders or grant access.
+
+For assigned Admin review, show the original OFP price separately from the transcribed OFP balance. Keep historical evidence fingerprints unchanged. New submissions carry explicit amounts for discount, OFP balance, total extras, extras included or discounted, extra balance and final OFP balance. Payment notes are optional. Missing amounts or mismatched signed totals require Management review. A signed deposit is a contract term. No receipt or release follows.
+
+If the release fails, stop new uploads and retain the private evidence and compatible Work reader. Earlier Sales forms lack the balance fields and must go to Management. Never replace an existing signed submission. The private Accounts writer remains disconnected. It requires a current independent designation and excludes name-only extra lines until their quantities and signed amounts are available.
+
 The protected test image includes the assigned Admin review. Accounts and Systems release remain disconnected. These checks confer no staff assignment or release authority.
 
 Both offline approval stores require the same independent correction check. While holding the order lock, call the correction owner with the exact root, event, source, source version, order version and current Admin revision. Require an exact match, verified status and zero unresolved corrections before approval and after saving or reopening it. Every correction writer must take the same lock. The local review array and the Sales exception list cannot establish that the correction history is complete. Keep approval disabled until all sources and staff permissions are verified.

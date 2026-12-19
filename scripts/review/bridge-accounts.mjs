@@ -8,6 +8,26 @@ const digest=x=>createHash('sha256').update(JSON.stringify(x)).digest('hex');
 const uuid=x=>typeof x==='string'&&/^[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(x);
 function need(ok){if(!ok)throw Error('Accounts confirmation unavailable or stale');}
 
+// This first protected lane only accepts a direct sale with explicit no-extras
+// amounts. Name-only extra lines cannot prove quantity or signed line value.
+export function signedPrices(input){
+ const p=input.record.contracts.at(-1)?.price,s=input.snapshot;
+ need(input.sourceVersion===1&&s.kind==='Approved Submission'&&s.outstanding.length===0&&
+   ['Cash','Bank','Bank + Cash'].includes(s.paymentMethod)&&s.extras.length===0);
+ const cents=key=>{
+   const v=p[key],n=Math.round(v*100);
+   need(typeof v==='number'&&Number.isSafeInteger(n)&&n>=0&&n<=99999999999999&&n/100===v);
+   return n;
+ };
+ const total=cents('Total Price'),stc=cents('STC Value'),ofp=cents('OFP Price'),
+   discount=cents('Discount Applied'),deposit=cents('Deposit'),balance=cents('OFP Balance'),
+   extras=cents('Total Extras'),included=cents('Extras Included / Discount'),
+   extra=cents('Extra Balance'),final=cents('Final OFP Balance');
+ need(total===s.priceCents&&stc===s.stcCents&&ofp===s.ofpCents&&p['OFP Pay Mode']===s.paymentMethod&&
+   balance===total-stc-discount-deposit&&extras===0&&included===0&&extra===0&&final===balance+extra);
+ return {total,stc,ofp,discount,deposit,balance,extras,included,extra,final,method:s.paymentMethod};
+}
+
 export function accountsStore({admin,policy,authorize}){
  async function current(tx,root,input){
    const {record:r,eventId,revision}=input;
@@ -53,6 +73,7 @@ export function accountsStore({admin,policy,authorize}){
    }
    const who=await identity();
    const {approval,stamp,last}=await current(tx,root,input);
+   if(operation==='confirm')signedPrices(input);
    need((last?.id??null)===prior&&revision>Number(last?.revision??0));
    need(operation==='withdraw'?last?.operation==='confirm':last?.operation!=='confirm'&&!policy.submitted(r));
    const {rows}=await tx.query(`insert into wm_endpoint.accounts_event
@@ -65,6 +86,7 @@ export function accountsStore({admin,policy,authorize}){
  }
  async function verify(tx,root,input,ev){
    const {approval,stamp,last}=await current(tx,root,input);
+   signedPrices(input);
    return ev.kind==='accounts'&&last?.operation==='confirm'&&last.approval===approval&&Number(last.revision)<=input.revision&&
      last.actor===ev.actor&&new Date(last.at_time).toISOString()===ev.at&&
      ev.proof.stamp===last.pricing_digest&&last.pricing_digest===digest(stamp);

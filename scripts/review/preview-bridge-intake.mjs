@@ -13,6 +13,22 @@ const clientKeys=['Preferred Name','Legal Name','Contact 1','Email 1','Suburb','
 const siteKeys=['Building Type','Phase Type','Roof Type','Height','Site Visit Notes','Remote Visit Notes'];
 const instructions='Site Instructions / Rep Advice';
 const keys=[...clientKeys,...siteKeys,instructions];
+const balances=['Discount Applied','OFP Balance','Total Extras','Extras Included / Discount','Extra Balance','Final OFP Balance'];
+function applyPrice(price,terms){
+  // Earlier uploads used the OFP price in the balance slot. Preserve those
+  // evidence fingerprints, but never accept them as a balance for Accounts.
+  if(terms==null)return;
+  requireSource(typeof terms==='object'&&!Array.isArray(terms)&&Object.keys(terms).length===balances.length+1);
+  price['OFP Price']=price['OFP Balance'];
+  for(const label of balances){
+    requireSource(Object.hasOwn(terms,label));
+    price[label]=money(terms[label]);
+  }
+  const notes=terms['Payment Notes'];
+  requireSource(Object.hasOwn(terms,'Payment Notes')&&(notes===null||
+    typeof notes==='string'&&notes.trim()&&[...notes].length<=1500));
+  price['Payment Notes']=notes;
+}
 function applyDetails(submission,details){
   // Old uploads have no transcribed values. Preserve their exact evidence stamp.
   if(details==null)return;
@@ -39,6 +55,7 @@ export function projectSignedRow(row,contractDepositCents){
   }),extras:s.extras.map(name=>{requireSource(typeof name==='string'&&name.trim());return {name};}),
     price:{'Total Price':money(s.priceCents),'STC Value':money(s.stcCents),
       'OFP Balance':money(s.ofpCents),'OFP Pay Mode':text(s.paymentMethod)}};
+  applyPrice(signed.price,row.price_details);
   // Only the verified intake detail can supply this term. Never use it as a receipt.
   if(contractDepositCents!=null){
     requireSource(s.kind==='Approved Submission'&&s.outstanding.length===0&&

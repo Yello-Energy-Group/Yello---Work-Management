@@ -28,7 +28,10 @@ function project({record:r,exceptions,corrections,finalApproval}){
   const files=r.documents.map(({label,name,type},index)=>({index,label,name,type}));
   const checks=admin.adminOrderChecks(r).map(item=>{
     const saved=admin.savedOrderCheck(r,item);
-    return {id:item.id,label:item.label,values:item.values,sections:item.sections??[],confirmed:Boolean(saved),
+    // Correct the old rep-upload display label without changing a stored evidence stamp.
+    const values=item.id==='price'&&!Object.hasOwn(r.contracts.at(-1).price,'OFP Price')
+      ?item.values.map(([k,v])=>[k==='OFP Balance'?'OFP Price':k,v]):item.values;
+    return {id:item.id,label:item.label,values,sections:item.sections??[],confirmed:Boolean(saved),
       file:saved?r.documents.findIndex(d=>d.id===saved.documentId):null,page:saved?.page??null,at:saved?.at??null};
   });
   return {revision:r.revision,startedAt:w?.review?.at??null,approved:finalApproval.approved,

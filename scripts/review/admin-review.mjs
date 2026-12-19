@@ -6,6 +6,7 @@ import * as admin from '../../public/admin-order-checklist.js';
 import {updateAdmin} from './admin-review-action.mjs';
 import {bindAdminSelection} from './admin-selection.mjs';
 import {adminDocumentPage} from './preview-admin-document.mjs';
+import {inspectUpload} from './staff-grid.mjs';
 
 function requireReview(ok){if(!ok)throw new AccessError(403,'Admin review unavailable.');}
 const routePattern=/^\/api\/admin-review\/([a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12})\/([1-9]\d{0,9})\/1(?:\/file\/([0-4])\/([1-9]\d{0,2}))?$/;
@@ -15,15 +16,17 @@ async function readAction(req){
   let length=0;
   for await(const c of req){
     length+=c.length;
-    requireReview(length<=10240);
+    requireReview(length<=4194304+10240);
     chunks.push(c);
   }
   const action=JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(Buffer.concat(chunks)));
   requireReview(action&&typeof action==='object'&&!Array.isArray(action)&&Number.isSafeInteger(action.revision)&&
-    ['review','confirmOrderCheck','exception','correction','approve','accountsConfirm','accountsWithdraw','gridFile','gridSimulation'].includes(action.operation));
+    (length<=10240||action.operation==='staffGrid'&&['application','approval'].includes(action.step))&&
+    ['review','confirmOrderCheck','exception','correction','approve','staffApprove','staffGrid','staffGridFile',
+      'accountsConfirm','accountsWithdraw','gridFile','gridSimulation'].includes(action.operation));
   return action;
 }
-function project({record:r,exceptions,corrections,finalApproval,accounts,grid}){
+function project({record:r,exceptions,corrections,finalApproval,accounts,grid,staffGrid}){
   const w=r.adminWork;
   const files=r.documents.map(({label,name,type},index)=>({index,label,name,type}));
   const checks=admin.adminOrderChecks(r).map(item=>{
@@ -36,7 +39,7 @@ function project({record:r,exceptions,corrections,finalApproval,accounts,grid}){
   });
   return {revision:r.revision,startedAt:w?.review?.at??null,approved:finalApproval.approved,
     canApprove:finalApproval.available,finalApproval,checks,files,exceptions,corrections,
-    ...(accounts?{accounts}:{}),...(grid?{grid}:{})};
+    ...(accounts?{accounts}:{}),...(grid?{grid}:{}),...(staffGrid?{staffGrid}:{})};
 }
 export function createAdminReview(deps,transport,key){
   return async function review(req,native){
@@ -70,22 +73,29 @@ export function createAdminReview(deps,transport,key){
       ])).digest('base64url');
       const run=bindAdminSelection({...deps,admin,updateAdmin,db:transport.db,prepareAction,gridProof,enabled:true});
       const selection={area:'admin',intake:true,id:root,version:{p_sv:sv,p_ov:1}};
+      if(action?.operation==='staffGrid')await inspectUpload(action,()=>run(native,selection));
       const {input,actor,provider,assignment,until}=await run(native,selection,action);
-      if(action?.operation==='gridFile'){
-        const {source,kind,content,digest}=input.gridFile;
+      if(action?.operation==='gridFile'||action?.operation==='staffGridFile'){
+        const staff=action.operation==='staffGridFile';
+        const {source,kind,content,digest}=staff?input.staffGridFile:input.gridFile;
         // Reuse the normal one-page renderer and its concurrency, byte and digest checks.
         const expected={native,actor,provider,root,event:input.eventId,submission:input.sourceId,assignment,
           sourceVersion:sv,orderVersion:1,document:kind,digest};
         const read=async args=>{
           if(!args.at(-1)){
             const fresh=await run(native,selection);
+            const current=staff?fresh.input.staffGrid:fresh.input.grid;
             requireReview(fresh.actor===actor&&fresh.provider===provider&&fresh.assignment===assignment&&
-              fresh.input.grid?.source===source&&fresh.input.eventId===input.eventId&&fresh.until>Date.now()&&
-              fresh.input.grid.files.some(d=>d.kind===kind&&d.digest===digest));
+              current?.source===source&&fresh.input.eventId===input.eventId&&fresh.until>Date.now()&&
+              current.files.some(d=>d.kind===kind&&d.digest===digest));
           }
           return {...expected,content:args.at(-1)?content:null,until};
         };
-        const rendered=await adminDocumentPage({read,renderDocument},expected,1);
+        const rendered=await adminDocumentPage({read,renderDocument},expected,staff?action.page:1);
+        if(staff){
+          const {page,pages,image}=rendered;
+          return {output:{page,pages,image},until,finance:false};
+        }
         requireReview(rendered.pages===1);
         return {output:{page:1,pages:1,image:rendered.image,proof:gridProof(input,kind,source)},until,finance:false};
       }

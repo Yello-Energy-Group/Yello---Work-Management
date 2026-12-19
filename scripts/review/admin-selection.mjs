@@ -2,6 +2,7 @@
 // through a browser-chosen event, source, provider or assignment.
 import {isDeepStrictEqual as same} from 'node:util';
 import {privateAdminStore} from './preview-admin-private-store.mjs';
+import {assignedGrid} from './staff-grid.mjs';
 const uuid=v=>typeof v==='string'&&/^[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(v);
 const valid=v=>Number.isSafeInteger(v)&&v>Date.now();
 const ensure=ok=>{if(!ok)throw Error('Admin selection unavailable');};
@@ -94,11 +95,12 @@ export function bindAdminSelection({enabled=false,rpc,verify,unseal,exchange,db,
      const store=privateAdminStore({contractDepositCents:pinned.row.contractDepositCents,db:{transaction:fn=>fn(scopedTx)},verifySession,prepareAction:prepare,admin,updateAdmin});
      const decision=action?.operation==='exception'?action:null;
      const issue=action?.operation==='correction'?action:null;
-     const approval=action?.operation==='approve'?action:null;
+     const approval=['approve','staffApprove'].includes(action?.operation)?action:null;
      const price=['accountsConfirm','accountsWithdraw'].includes(action?.operation)?action:null;
      const grid=['gridFile','gridSimulation'].includes(action?.operation)?action:null;
-     const input=await store(native,{root,eventId},decision||issue||approval||price||grid?null:action);
-     ensure(!action||Boolean(price||grid)===Boolean(input.record.adminWork?.approval));
+     const staff=['staffGrid','staffGridFile'].includes(action?.operation)?action:null;
+     const input=await store(native,{root,eventId},decision||issue||approval||price||grid||staff?null:action);
+     ensure(!action||Boolean(price||grid||staff)===Boolean(input.record.adminWork?.approval));
      const items=admin.adminOrderChecks(input.record).map(c=>c.id);
      let resultHistory;
      if(issue){
@@ -138,15 +140,20 @@ export function bindAdminSelection({enabled=false,rpc,verify,unseal,exchange,db,
        admin.adminOrderChecks(input.record).every(item=>admin.savedOrderCheck(input.record,item));
      input.finalApproval={available:false,approved:false,at:null};
      if(ready){
-       const readFinal=revision=>tx.final([...args,revision,null,false]);
-       let state=await readFinal(input.revision);
+       // The existing final function is restricted to isolated trials. Never
+       // route a staff write there, or a pending QA confirmation to staff.
+       const assigned=await tx.staffFinal?.([...args,input.revision,null,false]);
+       const isStaff=assigned!=null;
+       const decide=isStaff?tx.staffFinal:tx.final;
+       const readFinal=revision=>decide([...args,revision,null,false]);
+       let state=assigned??await readFinal(input.revision);
        ensure(state.sequence===c.sequence&&state.approved===Boolean(previous)&&
          (!previous||previous.at===new Date(state.at).toISOString()));
        if(approval){
          ensure(Object.keys(approval).sort().join(',')==='confirmed,operation,revision,sequence'&&
            approval.confirmed==='yes'&&approval.revision===input.revision&&approval.sequence===c.sequence&&
-           state.available&&!state.approved&&valid(until));
-         const saved=await tx.final([...args,input.revision,c.sequence,true]);
+           approval.operation===(isStaff?'staffApprove':'approve')&&state.available&&!state.approved&&valid(until));
+         const saved=await decide([...args,input.revision,c.sequence,true]);
          // Replay the committed shape inside the same transaction. Any discrepancy rolls it back.
          const reopened=await store(native,{root,eventId});
          ensure(reopened.revision===input.revision+1&&reopened.record.adminWork?.approval?.actor===who.actor&&
@@ -156,8 +163,17 @@ export function bindAdminSelection({enabled=false,rpc,verify,unseal,exchange,db,
            reopened.record.adminWork.approval.at===new Date(state.at).toISOString());
          Object.assign(input,reopened);
        }
-       input.finalApproval={available:state.available,approved:state.approved,at:state.at};
+       input.finalApproval={available:state.available,approved:state.approved,at:state.at,...(isStaff?{staff:true}:{})};
      }else ensure(!approval&&!previous);
+     if(input.finalApproval.staff){
+       ensure(!price&&!grid);
+       if(input.finalApproval.approved)await assignedGrid(tx,args,input,staff);
+       else ensure(!staff);
+       if(approval||staff)await confirm();
+       ensure(valid(until));
+       return {input,until,actor:who.actor,provider:who.providerSessionId,assignment:selection.scopeId};
+     }
+     ensure(!staff);
      if(price)ensure(input.finalApproval.approved&&price.revision===input.revision&&price.confirmed==='yes'&&
        Object.keys(price).sort().join(',')==='confirmed,id,operation,prior,revision,source'&&
        uuid(price.id)&&(price.prior===null||uuid(price.prior))&&

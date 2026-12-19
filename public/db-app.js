@@ -6,7 +6,7 @@ import {recordedJobProgress,recordedScheduling} from './db-job-progress.js';
 
 const panel=document.querySelector('#module-panel'),nav=document.querySelector('#workspace-navigation'),title=document.querySelector('#page-title');
 let epoch=0,controller,deadline=0,expiry,timedRefresh,generation,finance=false;
-let cancelSessionCheck;
+let cancelSessionCheck,staffPicker;
 const protectedNative=Boolean(document.querySelector('meta[name="wm-protected-native"]'));
 const menuToggle=document.querySelector('#menu-toggle');
 function openMenu(open) {
@@ -21,7 +21,8 @@ const link=(text,href)=>{const el=node('a',text,'sales-button');el.href=href;ret
 const button=(text,fn)=>{const el=node('button',text,'sales-button');el.type='button';el.onclick=fn;return el;};
 const money=cents=>Number.isSafeInteger(cents)?new Intl.NumberFormat('en-AU',{style:'currency',currency:'AUD'}).format(cents/100):'Unavailable';
 const show=v=>v===null||v===undefined||v===''?'Unavailable':String(v);
-function clear(message='Checking access…') {
+function clear(message='Checking access…',keepPicker=false) {
+  if(!keepPicker)staffPicker?.dispose();
   ++epoch;controller?.abort();controller=null;deadline=0;clearTimeout(expiry);clearTimeout(timedRefresh);
   cancelSessionCheck?.();cancelSessionCheck=undefined;
   nav.replaceChildren();title.textContent='Work Management';panel.replaceChildren(node('p',message));
@@ -734,20 +735,46 @@ async function assignedProjectReview(host,route,record,view){
        (g.number!==null&&typeof g.number!=='string'))return null;
     return g;
   }
+  const staffSteps=[['welcomeEmail','welcomeSms'],['application'],['approval'],['noticeEmail','noticeSms']];
+  const staffNames={welcomeEmail:'Welcome email',welcomeSms:'Welcome SMS',application:'Grid application',
+    approval:'Grid approval',noticeEmail:'Grid confirmation email',noticeSms:'Grid confirmation SMS'};
+  const fileNames={application:'Grid Application Screenshot',approval:'Grid Approval Letter',
+    vrc:'Voltage Rise Calculation (VRC)',legend:'Site Legend',sld:'Single Line Diagram (SLD)'};
+  const stepOptions=index=>staffSteps[[0,0,1,2,3,3][index]]??[];
+  const nextSteps=g=>stepOptions(g.stage).filter(step=>!g.history.some(h=>h.operation===step));
+  function staffFor(data){
+    const g=data.staffGrid;
+    if(!data.approved||data.finalApproval?.staff!==true||data.grid!=null||!g||
+       typeof g.source!=='string'||!/^[a-f0-9]{64}$/.test(g.source)||
+       typeof g.provider!=='string'||!g.provider.trim()||typeof g.nmi!=='string'||!g.nmi.trim()||
+       !Number.isInteger(g.stage)||g.stage<0||g.stage>6||!Array.isArray(g.history)||g.history.length!==g.stage||
+       g.history.some((h,i)=>!stepOptions(i).includes(h?.operation)||typeof h.id!=='string'||!h.id||
+         typeof h.at!=='string'||!Number.isFinite(Date.parse(h.at)))||
+       new Set(g.history.map(h=>h.operation)).size!==g.stage||new Set(g.history.map(h=>h.id)).size!==g.stage||
+       !Array.isArray(g.files)||g.files.some(f=>!Object.hasOwn(fileNames,f?.kind)||
+         typeof f.filename!=='string'||!f.filename||typeof f.digest!=='string'||!/^[a-f0-9]{64}$/.test(f.digest))||
+       new Set(g.files.map(f=>f.kind)).size!==g.files.length||
+       ![null,'Standard','Complex'].includes(g.workType)||(g.number!==null&&typeof g.number!=='string'))return null;
+    return g;
+  }
   function pendingRevision(item){
     return state.corrections?.verified===true&&
       state.corrections.history.findLast(e=>e.item===item)?.operation==='raise';
   }
   function unavailable(){
     state=shown=gridPage=null;
-    if(route.reviewPosition)delete route.reviewPosition.draft;
+    if(route.reviewPosition){delete route.reviewPosition.draft;delete route.reviewPosition.staffDraft;}
     if(valid(view))group.replaceChildren(node('p','Review unavailable. Refresh to check the saved order.'));
   }
   async function save(action){
     if(!valid(view)||!state||busy)return;
     const accounts=action.operation==='accountsConfirm'||action.operation==='accountsWithdraw';
     const simulation=action.operation==='gridSimulation';
-    if(simulation){
+    const staff=action.operation==='staffGrid';
+    if(staff){
+      const g=staffFor(state);
+      if(!g||g.source!==action.source||!nextSteps(g).includes(action.step)||action.confirmed!=='yes')return;
+    }else if(simulation){
       const g=gridFor(state);
       if(!g||g.stage>=4||action.confirmed!=='yes'||action.source!==g.source||action.step!==gridSteps[g.stage]||
         (g.stage<2?action.proof!==undefined:!gridPage||gridPage.kind!==action.step||gridPage.proof!==action.proof))return;
@@ -756,7 +783,8 @@ async function assignedProjectReview(host,route,record,view){
       if(!a||action.confirmed!=='yes'||a.source!==action.source||a.prior!==action.prior||
          a.confirmed!==(action.operation==='accountsWithdraw'))return;
     }else if(state.approved)return;
-    if(action.operation==='approve'&&(!readyForApproval()||action.confirmed!=='yes'||
+    const approval=action.operation==='approve'||action.operation==='staffApprove';
+    if(approval&&(!readyForApproval()||(action.operation==='staffApprove')!==(state.finalApproval.staff===true)||action.confirmed!=='yes'||
       action.sequence!==state.corrections.sequence))return;
     busy=true;
     group.replaceChildren(node('p','Saving review…'));
@@ -764,7 +792,12 @@ async function assignedProjectReview(host,route,record,view){
       const revision=state.revision;
       const next=current(await read('',{revision,...action}));
       if(!valid(view))return;
-      if(simulation){
+      if(staff){
+        const g=staffFor(next);
+        if(!g||next.revision!==revision||g.stage!==state.staffGrid.stage+1||g.history.at(-1)?.id!==action.id||
+           g.history.at(-1).operation!==action.step||state.staffGrid.history.some((h,i)=>g.history[i].id!==h.id))throw Error();
+        delete route.reviewPosition.staffDraft;
+      }else if(simulation){
         const g=gridFor(next);
         if(!g||next.revision!==revision||g.stage!==state.grid.stage+1||g.history.at(-1)?.id!==action.id||
            state.grid.history.some((h,i)=>g.history[i].id!==h.id))throw Error();
@@ -780,7 +813,8 @@ async function assignedProjectReview(host,route,record,view){
         const item=next.exceptions[action.index];
         if(next.revision!==revision||item.sequence!==action.sequence+1||item.verified!==action.verify)throw Error();
       }else if(next.revision!==revision+1)throw Error();
-      if(action.operation==='approve'&&(!next.approved||next.corrections?.sequence!==action.sequence))throw Error();
+      if(approval&&(!next.approved||next.corrections?.sequence!==action.sequence||
+         (action.operation==='staffApprove')!==(next.finalApproval.staff===true)))throw Error();
       state=next;shown=gridPage=null;draw();
     }catch{unavailable();}
     finally{busy=false;}
@@ -852,6 +886,146 @@ async function assignedProjectReview(host,route,record,view){
         confirmed:'yes',...(g.stage>=2?{proof:gridPage?.proof}:{})})),button('Cancel',draw))));
     group.append(controls);
   }
+  // A Windows file picker can blur the window. Keep the panel cleared while it is
+  // away. Even a successful selection goes through a fresh session and order read.
+  function pickStaffFile(kind,draft){
+    if(!valid(view)||busy||staffPicker||route.reviewPosition.staffDraft!==draft)return;
+    const input=node('input'),position=route.reviewPosition;
+    input.type='file';input.accept='.pdf,.jpg,.jpeg,.png';input.hidden=true;
+    document.body.append(input);
+    const dispose=()=>{
+      clearTimeout(timeout);input.remove();input.onchange=input.oncancel=null;
+      staffPicker=undefined;
+    };
+    function finish(){
+      if(staffPicker?.dispose!==dispose)return;
+      const file=input.files?.[0];
+      if(file){
+        draft.error=(!/^[a-z0-9][a-z0-9_(). -]{0,119}[.](pdf|png|jpe?g)$/i.test(file.name)||file.name.includes('..'))
+          ?'Use a PDF, JPG or PNG. Start the filename with a letter or digit. Use up to 120 characters before the extension, with no double dots.':
+          file.size<100||file.size>3145728?'Select a document between 100 bytes and 3 MiB.':'';
+        if(draft.error)delete draft.files[kind];else draft.files[kind]=file;
+      }
+      dispose();
+      void mount(undefined,position);
+    }
+    const timeout=setTimeout(()=>{dispose();blocked('Session expired. Sign in again.');},Math.max(0,deadline-Date.now()));
+    staffPicker={dispose};
+    input.onchange=input.oncancel=finish;
+    input.click();
+  }
+  function showStaffGrid(){
+    const g=staffFor(state),position=route.reviewPosition;
+    if(!position)return;
+    if(!g){delete position.staffDraft;return;}
+    const anchor=node('section'),viewer=node('div'),actions=node('div');
+    const statuses=['Waiting for welcome','Waiting for welcome','New Order','Grid Applied','Grid Approved','Grid Approved','Client contact recorded'];
+    const previous=position.staffDraft;
+    if(!previous||previous.source!==g.source||previous.stage!==g.stage||previous.revision!==state.revision){
+      position.staffDraft={revision:state.revision,source:g.source,stage:g.stage,files:{},workType:'',number:'',australia:false};
+      if(previous)anchor.append(node('p','The order changed. Check the current details and select the evidence again.'));
+    }
+    const draft=position.staffDraft;
+    const active=()=>valid(view)&&anchor.isConnected&&state?.staffGrid===g&&position.staffDraft===draft;
+    anchor.append(node('h4','Welcome and Grid · Staff review'),
+      node('p','Record messages already sent outside the CRM. This page sends nothing and does not verify delivery.'),
+      details([['Grid Status',statuses[g.stage]],['Work Type',g.workType],['Approval Number',g.number],
+        ['NMI',g.nmi],['Grid Provider',g.provider]]));
+    for(const h of g.history)anchor.append(node('p',staffNames[h.operation]+' · Recorded '+formatCrmDate(h.at)));
+    async function viewFile(file,page){
+      if(!active()||busy)return;
+      busy=true;viewer.replaceChildren(node('p','Opening document…'));
+      try{
+        const data=await read('',{operation:'staffGridFile',revision:state.revision,source:g.source,kind:file.kind,page});
+        if(!active())return;
+        if(data.page!==page||!Number.isInteger(data.pages)||data.pages<page||data.pages>500||
+           !data.image?.startsWith('/9j/'))throw Error();
+        const image=node('img');
+        image.alt=file.filename+', page '+page;image.src='data:image/jpeg;base64,'+data.image;
+        await image.decode();
+        if(!active())return;
+        viewer.replaceChildren(node('p',file.filename+' · Page '+page+' of '+data.pages));
+        if(page>1)viewer.append(button('Previous page',()=>viewFile(file,page-1)));
+        if(page<data.pages)viewer.append(button('Next page',()=>viewFile(file,page+1)));
+        viewer.append(button('Close Grid evidence',()=>viewer.replaceChildren()),image);
+      }catch{if(active())unavailable();}
+      finally{busy=false;}
+    }
+    for(const f of g.files)anchor.append(button(fileNames[f.kind]+' · '+f.filename,()=>viewFile(f,1)));
+    anchor.append(viewer,actions);group.append(anchor);
+    if(g.stage===6)return;
+    const form=node('fieldset'),preview=node('div'),message=node('p',draft.error);
+    message.setAttribute('role','alert');
+    const application=g.stage===2,approval=g.stage===3,endeavour=/endeavour/i.test(g.provider);
+    const fileKinds=()=>application?['application',...(draft.workType==='Complex'?['vrc','legend','sld']:[])]:approval?['approval']:[];
+    function attachments(){
+      const inputs=node('div');
+      for(const kind of fileKinds()){
+        const row=node('div');
+        row.append(button('Attach '+fileNames[kind],()=>pickStaffFile(kind,draft)),
+          node('span',draft.files[kind]?.name??' Required'));
+        inputs.append(row);
+      }
+      return inputs;
+    }
+    if(application){
+      const type=select('Work Type',['','Standard','Complex']),label=node('label','Work Type ');
+      type.value=draft.workType;label.append(type);form.append(label);
+      type.onchange=()=>{draft.workType=type.value;draw();};
+      if(endeavour){
+        const label=node('label'),box=node('input');box.type='checkbox';box.checked=draft.australia;
+        box.onchange=()=>{draft.australia=box.checked;};
+        label.append(box,document.createTextNode(' Lodged from Australia'));form.append(label);
+      }
+    }else if(approval){
+      const label=node('label','Approval Number '),number=node('input');number.maxLength=80;number.value=draft.number;
+      number.oninput=()=>{draft.number=number.value;};label.append(number);form.append(label);
+    }
+    if(application||approval)form.append(node('p','PDF, JPG or PNG · Up to 3 MiB in total.'),attachments());
+    function review(step){
+      if(!active()||busy)return;
+      if(application&&!draft.workType){message.textContent='Choose the work type.';return;}
+      if(application&&endeavour&&!draft.australia){message.textContent='Confirm lodgement from Australia for Endeavour.';return;}
+      const number=draft.number.trim();
+      if(approval&&!/^[a-z0-9][a-z0-9 ./_-]{0,79}$/i.test(number)){
+        message.textContent='Enter the approval number starting with a letter or digit. Use only letters, digits, spaces, dots, slashes, underscores or hyphens.';return;
+      }
+      const files=fileKinds().map(kind=>({kind,file:draft.files[kind]}));
+      if(files.some(f=>!f.file)){message.textContent='Attach each required document.';return;}
+      if(files.reduce((total,f)=>total+f.file.size,0)>3145728){message.textContent='Choose files totalling 3 MiB or less.';return;}
+      message.textContent='';form.disabled=true;
+      const payload=application?{workType:draft.workType,australia:draft.australia}:approval?{number}:{};
+      preview.replaceChildren(node('strong','Review status change'),
+        node('p',statuses[g.stage]+' → '+statuses[g.stage+1]),
+        node('p',application?'Record submitted application · '+payload.workType+(payload.australia?' · Lodged from Australia':''):
+          approval?'Confirm Grid approval · '+number:'Record '+staffNames[step]+' as already sent outside the CRM?'));
+      for(const f of files)preview.append(node('p',fileNames[f.kind]+' · '+f.file.name));
+      const yes=button('Yes',async()=>{
+        if(!active()||busy||!yes.isConnected)return;
+        busy=true;yes.disabled=cancel.disabled=true;
+        try{
+          if(files.length)payload.files=await Promise.all(files.map(async({kind,file})=>{
+            const bytes=new Uint8Array(await file.arrayBuffer());
+            const marker=/\.pdf$/i.test(file.name)?[37,80,68,70,45]:/\.png$/i.test(file.name)?
+              [137,80,78,71,13,10,26,10]:[255,216,255];
+            if(bytes.length!==file.size||marker.some((v,i)=>v!==bytes[i]))throw Error();
+            let binary='';
+            for(let i=0;i<bytes.length;i+=16384)binary+=String.fromCharCode(...bytes.subarray(i,i+16384));
+            return {kind,filename:file.name,content:btoa(binary)};
+          }));
+          if(files.length&&new Set(payload.files.map(f=>f.content)).size!==files.length)throw Error();
+        }catch{
+          message.textContent='Select a different readable PDF, JPG or PNG for each document. Check that each filename matches its file type.';
+          preview.replaceChildren();form.disabled=false;return;
+        }finally{busy=false;}
+        if(active())return save({operation:'staffGrid',step,source:g.source,id:crypto.randomUUID(),confirmed:'yes',payload});
+      });
+      const cancel=button('Cancel',()=>{preview.replaceChildren();form.disabled=false;});
+      preview.append(yes,cancel);
+    }
+    for(const step of nextSteps(g))form.append(button(application||approval?'Review status change':'Record '+staffNames[step]+' sent',()=>review(step)));
+    actions.append(form,message,preview);
+  }
   function clarification(check,action,note=''){
     if(!valid(view)||busy||state.approved||!state.startedAt||state.corrections?.verified!==true||check.confirmed||
        pendingRevision(check.id)!==(action==='resolve'))return;
@@ -908,17 +1082,19 @@ async function assignedProjectReview(host,route,record,view){
     if(state.approved){
       group.append(node('p','Project approved · '+formatCrmDate(state.finalApproval.at)+'. Scheduling remains locked.'));
       showGridSimulation();
+      showStaffGrid();
       if(accounts&&check.id!=='price')group.append(node('p','Open Price and extras to review the Accounts confirmation.'));
     }else if(readyForApproval()){
       const label=node('label'),yes=node('input'),sequence=state.corrections.sequence;
       yes.type='checkbox';yes.name='confirmed';yes.value='yes';yes.required=true;
       label.append(yes,document.createTextNode(' Yes, I confirm the current order is ready for approval.'));
-      const approve=button('Approve project',()=>{
-        if(yes.checked)return save({operation:'approve',sequence,confirmed:'yes'});
+      const staff=state.finalApproval.staff===true;
+      const approve=button(staff?'Approve project · Staff':'Approve project',()=>{
+        if(yes.checked)return save({operation:staff?'staffApprove':'approve',sequence,confirmed:'yes'});
       });
       approve.disabled=true;
       yes.onchange=()=>{approve.disabled=!yes.checked;};
-      group.append(node('p','Scheduling remains locked.'),label,approve);
+      group.append(node('p',state.finalApproval.staff===true?'Staff review · Scheduling remains locked.':'Scheduling remains locked.'),label,approve);
     }else group.append(node('p','Approval and scheduling remain locked.'));
     if(!state.approved&&!state.startedAt)group.append(button('Start project review',()=>save({operation:'review'})));
     group.append(node('h4','Order checklist'),node('p',confirmed+' of '+state.checks.length+' confirmed · Order V1'));
@@ -1190,9 +1366,10 @@ async function mount(draft,previousReview){
       if(previousReview&&previousReview.actor===session.actor&&previousReview.generation===generation&&
          previousReview.hash===location.hash){
         reviewPosition.current=previousReview.current;
-        // Only the automatic refresh can carry an unsaved note in memory.
+        // Only the automatic refresh or a file picker return can carry drafts in memory.
         // Its exact revision and correction sequence are rechecked before display.
         reviewPosition.draft=previousReview.draft;
+        reviewPosition.staffDraft=previousReview.staffDraft;
       }
       route.reviewPosition=reviewPosition;
     }
@@ -1255,7 +1432,7 @@ async function mount(draft,previousReview){
     title.textContent=(route.signedPayments?'Signed payment orders':route.jobpack?jobpackLabels[route.page]:labels[route.section])||'Work Management';
     panel.replaceChildren(button('Refresh',mount),...shortcuts,content);
     if(route.section==='job-crossover-check')timedRefresh=setTimeout(()=>{
-      if(valid(view))void mount(undefined,reviewPosition);
+      if(!staffPicker&&valid(view))void mount(undefined,reviewPosition);
     },60000);
   }catch(e){if(view===epoch)blocked(e.message||'Workspace unavailable.');}
 }
@@ -1265,8 +1442,8 @@ window.addEventListener('pagehide',()=>clear());
 // The module starts the initial read below. Only a restored document needs
 // another pageshow read; a normal pageshow would abort and restart sign-in checks.
 window.addEventListener('pageshow',event=>{if(event.persisted)mount();});
-window.addEventListener('focus',mount);
-window.addEventListener('blur',()=>clear());
+window.addEventListener('focus',()=>{if(!staffPicker)void mount();});
+window.addEventListener('blur',()=>clear(undefined,Boolean(staffPicker)));
 document.addEventListener('visibilitychange',()=>suspended()?clear():mount());
 window.addEventListener('wm-session-change',()=>{if(!showAuthRecovery())clear();});
 window.addEventListener('wm-session-complete',()=>{

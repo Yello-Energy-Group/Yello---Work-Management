@@ -1,6 +1,11 @@
 // Fixed server-only calls. No generic transaction, table or arbitrary query interface.
+import {staffResult} from './review/staff-grid.mjs';
 const orderText='select wm_access.wm_admin_order($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14) as result';
 const spec={
+ staffFinal:['wm_staff_final','text,uuid,uuid,uuid,uuid,int4,int4,bool',
+  'plpgsql','off',2048,'5bf1a1a951d1ca848e8a0c8e2b3c80a8a2d02aaafbbb57de8e24de803cd3f6a3'],
+ staffGrid:['wm_staff_grid','text,uuid,uuid,uuid,uuid,int4,text,text,uuid,jsonb',
+  'plpgsql','off',4300000,'86a88e6ab0a0018593630c4e6e7785276df9a968a7d24a77fe77090987740f18'],
  qaGrid:['wm_qa_grid','text,uuid,uuid,uuid,uuid,int4,text,text,uuid',
   'plpgsql','off',1572864,'e1e43bdbcc617ce43e1c23c645ae899c0033d3bf5ed99cebc7577745e20ea777'],
  qaAccounts:['wm_qa_accounts','text,uuid,uuid,uuid,uuid,int4,text,text,uuid,uuid',
@@ -46,12 +51,14 @@ export async function adminExchange(tx,name,values,requireTime){
      check(x===null||typeof x==='string'||typeof x==='boolean'||Number.isSafeInteger(x));
      return tx.typed(x===null?null:String(x),25);
    });
-   if(method==='qaAccounts'||method==='qaGrid'){
+   if(['qaAccounts','qaGrid','staffFinal','staffGrid'].includes(method)){
      // Keep Admin readable before installation and after removing test execution rights.
      const [proc,types]=spec[method];
      const [present]=await tx.unsafe(`select coalesce(has_function_privilege(current_user,
        to_regprocedure('wm_access.${proc}(${types})'),'EXECUTE'),false) as enabled`);
-     if(present?.enabled===false||present?.enabled==='f'){check(args[6]==='read');return null;}
+     if(present?.enabled===false||present?.enabled==='f'){
+       check(method==='staffFinal'?args[7]===false:args[6]==='read');return null;
+     }
      requireTime();
    }
    const rows=await tx.unsafe(queries.get(method),params,{simple:false});
@@ -59,6 +66,8 @@ export async function adminExchange(tx,name,values,requireTime){
    check(rows?.length===1&&Object.keys(rows[0]).length===1&&typeof rows[0].payload==='string'&&
      Buffer.byteLength(rows[0].payload,'utf8')<=spec[method][4]);
    const result=JSON.parse(rows[0].payload);
+   if(method==='staffGrid')return staffResult(result,args);
+   if(method==='staffFinal'&&result===null){check(args[7]===false);return null;}
    if(method==='qaGrid'){
      if(result===null){check(args[6]==='read');return null;}
      const digest=s=>typeof s==='string'&&/^[0-9a-f]{64}$/.test(s);
@@ -96,7 +105,7 @@ export async function adminExchange(tx,name,values,requireTime){
      return result;
    }
    check(result&&typeof result==='object'&&!Array.isArray(result));
-   if(method==='final'){
+   if(method==='final'||method==='staffFinal'){
      check(result.event===args[4]&&result.revision===args[5]+Number(args[7])&&
        typeof result.available==='boolean'&&typeof result.approved==='boolean'&&
        Number.isSafeInteger(result.sequence)&&result.sequence>=0&&
@@ -119,6 +128,7 @@ export async function adminExchange(tx,name,values,requireTime){
  try{
    if(doc)return await call(values);
    return await values[0](Object.freeze({qaAccounts:args=>call(args,'qaAccounts'),qaGrid:args=>call(args,'qaGrid'),
+    staffFinal:args=>call(args,'staffFinal'),staffGrid:args=>call(args,'staffGrid'),
     final:args=>call(args,'final'),corrections:args=>call(args,'corrections'),exceptions:args=>call(args,'exceptions'),query:async(sql,args)=>{
      check(sql===orderText);
      return {rows:[{result:await call(args)}]};

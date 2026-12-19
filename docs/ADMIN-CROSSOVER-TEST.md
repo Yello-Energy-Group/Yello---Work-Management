@@ -1,5 +1,16 @@
 # Admin review and crossover rollout
 
+## Assigned staff approval and Grid evidence
+
+The protected Admin checklist contains a separate staff path. It stays hidden without authority. The signed-price baseline, active original-user session, current Admin assignment, verified correction history, six current document checks and a named final approver for that evidence are required. Only an initial direct signed order with no exceptions qualifies here. Reserved test identities, Monday trials and orders with any QA final designation remain ineligible after expiry or revocation.
+
+1. Deploy the compatible reader first. For an authorised test installation, apply [staff final](../database/review/staff-final.sql) then [staff Grid](../database/review/staff-grid.sql) after the signed-price and correction guards. They install no assignments or execution grants. Confirm the exact function fingerprints in the server exchange, private table permissions and row security. Any later execution grant must cover only the matching functions for the private preview server.
+2. Before activation, establish the signed receipt and correction origin through authorised staff intake. The test lead trigger cannot establish this for staff. Bind the existing Admin assignment, order event, actor, evidence digest and bounded window in staff_final_scope. Once approved, staff_grid_scope requires the exact recorded approval action, order event and separately authorised current Admin actor. Never convert a QA designation.
+3. Record the welcome email and SMS separately after staff send them externally. Upload the application and, for Complex work, the VRC, Site Legend and SLD together. Endeavour requires Australian lodgement confirmation. Save the approval number and letter before recording the two client notifications. The audit time records entry. It does not prove provider delivery. No action sends a message or opens Projects.
+4. PDF, JPEG and PNG files must each be at least 100 bytes and total at most 3 MiB per save. Check that pages reopen under the current assignment. Roll back access by recording Grid and final revocations and withdrawing server execution rights as appropriate. Retain approvals, events and private files. Never replay external communications.
+
+Disposable PostgreSQL-compatible checks covered the protected handler, replay, revocation, file rollback and QA separation. The renderer subprocess was simulated. Real staff assignment, hosted file handling, and downstream Systems verification still need acceptance.
+
 ## Signed price handoff in the test preview
 
 Deploy the Work reader first. It recognises the original Admin function and the version in `database/review/signed-price-details.sql`. Apply that transaction after the Admin transcription, correction and final QA migrations. Verify the two function fingerprints, private row security and unchanged privileges before deploying the matching Sales form. The transaction does not backfill previous orders or grant access.

@@ -1189,7 +1189,11 @@ async function assignedProjectReview(host,route,record,view){
   function assessmentFor(data){
     const a=amendmentFor(data),s=data.assessment;
     if(a?.stage!=='assessment'||a.finalized||data.corrections?.verified!==true||data.exceptions.length||
-       !s||typeof s!=='object'||Array.isArray(s)||Object.keys(s).sort().join(',')!=='binding,revision,revisionNote,site'||
+       !s||typeof s!=='object'||Array.isArray(s)||Object.keys(s).sort().join(',')!=='binding,responses,revision,revisionNote,site'||
+       !Array.isArray(s.responses)||(s.responses.length&&s.site!=='Revision')||
+       !s.responses.every((v,i)=>v&&Object.keys(v).sort().join(',')==='at,response,sequence'&&
+         v.sequence===i+1&&typeof v.at==='string'&&Number.isFinite(Date.parse(v.at))&&
+         typeof v.response==='string'&&v.response&&v.response===v.response.trim()&&[...v.response].length<=1500)||
        !assessmentToken(s.binding)||s.revision!==a.revision||
        ![null,'Checked','Needs Fix','Revision'].includes(s.site)||s.revision<a.answered+Number(a.answered>0)||
        (s.site==='Revision'?(s.revision<2||typeof s.revisionNote!=='string'||!s.revisionNote.trim()||
@@ -1311,8 +1315,13 @@ async function assignedProjectReview(host,route,record,view){
     const s=assessmentFor(state);
     if(s?.site==='Revision'){
       const entry=node('details');
-      entry.append(node('summary','Site Type · Pending rep correction'),node('strong','Required Notes'),
-        node('p',s.revisionNote),node('p','No message sent.'));
+      entry.append(node('summary',s.responses.length?'Site Type · Rep responded · Open':'Site Type · Pending rep correction'),
+        node('strong','Required Notes'),node('p',s.revisionNote));
+      if(!s.responses.length)entry.append(node('p','No message sent.'));
+      for(const reply of s.responses){
+        entry.append(node('strong','Rep response '+reply.sequence+' · '+new Date(reply.at).toLocaleString('en-AU',
+          {timeZone:'Australia/Sydney',timeZoneName:'short'})),node('p',reply.response));
+      }
       group.append(node('h4','Amendment correction'),entry);
     }
     const c=state.corrections;

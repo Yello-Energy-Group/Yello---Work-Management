@@ -26,13 +26,16 @@ export async function assignedAssessment({tx,args,scope,original,revision,correc
     const {record,stamp}=replayAssessment(source,args[1],p.steps);
     const round=activeReview(record);
     need(!round?.finalizedAt&&!record.changes.length);
-    const binding=seal([...args,scope,original.sourceId,original.sourceVersion,revision,corrections.sequence,
-      p.batch,p.until,stamp,p.steps.length,p.steps.at(-1)?.step_id??null,'field-Site Type',source.fields['Site Type']]);
     const pending=(record.reviewCorrections??[]).filter(c=>c.status!=='Resolved');
     const answer=round?.answers['field-Site Type'];
     need(!pending.length||(pending.length===1&&pending[0].itemId==='field-Site Type'&&
       pending[0].roundId===round?.id&&pending[0].assignedTo==='Rep'&&!answer));
-    return {stamp,binding,revision:record.revision,answered:Object.keys(round?.answers??{}).length,
+    need(Array.isArray(p.responses)&&(!p.responses.length||pending.length===1)&&p.responses.every((v,i)=>
+      keys(v,'at,response,sequence')&&v.sequence===i+1&&typeof v.at==='string'&&Number.isFinite(Date.parse(v.at))&&
+      typeof v.response==='string'&&v.response&&v.response===v.response.trim()&&[...v.response].length<=1500));
+    const binding=seal([...args,scope,original.sourceId,original.sourceVersion,revision,corrections.sequence,
+      p.batch,p.until,stamp,p.steps.length,p.steps.at(-1)?.step_id??null,'field-Site Type',source.fields['Site Type'],p.responses]);
+    return {stamp,binding,revision:record.revision,answered:Object.keys(round?.answers??{}).length,responses:p.responses,
       site:pending.length?'Revision':answer?.state??null,revisionNote:pending[0]?.request??null};
   };
   // An unsupported source must never take down ordinary Admin work. Withhold
@@ -73,7 +76,7 @@ export async function assignedAssessment({tx,args,scope,original,revision,correc
   const after=await rpc(packet.batch,current.revision,current.stamp,JSON.stringify(command));
   need(after?.batch===packet.batch&&after.acceptedOn===packet.acceptedOn&&same(after.files,packet.files)&&
     after.steps.length===packet.steps.length+1&&same(after.steps.slice(0,-1),packet.steps)&&
-    same(after.steps.at(-1).command,command));
+    same(after.steps.at(-1).command,command)&&same(after.responses,packet.responses));
   const saved=parse(after);
   need(saved.stamp===current.stamp&&saved.revision===current.revision+1&&
     saved.site===site&&saved.revisionNote===revisionNote&&saved.answered===answered);

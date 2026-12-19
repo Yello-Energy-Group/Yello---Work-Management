@@ -1,11 +1,12 @@
--- Private server packet. Install after bridge-amendment and amendment-progress.
+-- Private server packet. Install after bridge-amendment, amendment-response and amendment-progress.
 -- Only the server may supply the replay digest and verified original-page reference.
 -- No authority, grant, document upload, finalisation or signed change is created here.
 begin;
 set local search_path=pg_catalog,pg_temp;
 set local lock_timeout='2s';
 do $guard$begin
- if current_user<>'postgres' or not exists(select from pg_proc p
+ if current_user<>'postgres' or to_regprocedure('wm_endpoint.amendment_replies(uuid)') is null
+ or not exists(select from pg_proc p
    where p.oid='wm_access.wm_amendment_progress(text,uuid,uuid,uuid,uuid,integer)'::regprocedure
    and p.proowner='postgres'::regrole and p.prosecdef and p.proconfig=array['search_path=pg_catalog, pg_temp']
    and encode(sha256(convert_to(p.prosrc,'UTF8')),'hex')='920940de7eb7815947ce4a756fe467e3e0764da189e8d52fd85e702aa9b09c71')
@@ -18,7 +19,7 @@ returns jsonb language plpgsql security definer set search_path=pg_catalog,pg_te
 declare
  opening boolean:=num_nonnulls(expected_batch,expected_revision,stamp,command)=0;
  progress jsonb;later jsonb;scope_key uuid;batch uuid;head integer;src record;
- files jsonb;steps jsonb;packet jsonb;file_count integer;cmd jsonb:=command;
+ files jsonb;steps jsonb;packet jsonb;file_count integer;cmd jsonb:=command;correction uuid;
  whitespace constant text:=U&'\0009\000A\000B\000C\000D\0020\00A0\1680\2000\2001\2002\2003\2004\2005\2006\2007\2008\2009\200A\2028\2029\202F\205F\3000\FEFF';
 begin
  if session_user<>'wm_preview_app' or current_setting('transaction_isolation')<>'read committed'
@@ -111,10 +112,14 @@ begin
  select coalesce(jsonb_agg(jsonb_build_object('revision',k.revision,'command',k.command,'step_id',k.step_id,
    'source_sha',k.source_sha,'recorded_at',k.recorded_at) order by k.revision),'[]'::jsonb)
  into steps from wm_endpoint.amendment_step k where k.batch_id=batch;
+ select c.step_id into correction from wm_endpoint.amendment_correction c
+ where c.root_id=z and c.prior_event=e and c.scope_id=scope_key and c.actor=x and c.batch_id=batch;
  packet:=jsonb_build_object('event',e,'scope',scope_key,'batch',batch,'adminRevision',rev,'until',progress->'until',
    'acceptedOn',to_char(src.accepted_on,'YYYY-MM-DD'),'files',files,'steps',steps);
- if jsonb_array_length(steps)<>head or octet_length(convert_to(packet::text,'UTF8'))>1048576
+ -- Reserve room for all response versions before accepting a new step.
+ if jsonb_array_length(steps)<>head or octet_length(convert_to(packet::text,'UTF8'))>786000
  then raise insufficient_privilege;end if;
+ packet:=packet||jsonb_build_object('responses',wm_endpoint.amendment_replies(correction));
  -- The progress reader validates item IDs and journal transitions again after
  -- insertion. Any mismatch rolls the step back with the enclosing transaction.
  later:=wm_access.wm_amendment_progress(n,x,y,z,e,rev);

@@ -8,7 +8,13 @@ For assigned Admin review, show the original OFP price separately from the trans
 
 If the release fails, stop new uploads and retain the private evidence and compatible Work reader. Earlier Sales forms lack the balance fields and must go to Management. Never replace an existing signed submission. The private Accounts writer remains disconnected. It requires a current independent designation and excludes name-only extra lines until their quantities and signed amounts are available.
 
-The protected test image includes the assigned Admin review. Accounts and Systems release remain disconnected. These checks confer no staff assignment or release authority.
+The protected test image includes the assigned Admin review and isolated QA amount check. Operational Accounts and Systems release remain disconnected. These checks confer no staff assignment or release authority.
+
+### Pre-release evidence
+
+The private [resolution reader](../scripts/review/bridge-resolutions.mjs) is outside the web image. Under the same order lock, the [release writer](../scripts/review/bridge-evidence.mjs) checks the enrolled origin, recomputed signed source, current Admin revision and correction history. Each outstanding Sales item must have a current verification tied to its exact position, assigned actor, evidence, document, approval and version. A withdrawn decision, unknown item, competing version or unverified history blocks release. A QA final designation permanently excludes the order.
+
+Before enabling release, bind the current operational record and confirm each source event with its owning workflow. These readers cannot supply missing Grid, electrician, inventory, Accounts or Systems decisions. Do not substitute a QA amount check or a signed deposit for settlement.
 
 Both offline approval stores require the same independent correction check. While holding the order lock, call the correction owner with the exact root, event, source, source version, order version and current Admin revision. Require an exact match, verified status and zero unresolved corrections before approval and after saving or reopening it. Every correction writer must take the same lock. The local review array and the Sales exception list cannot establish that the correction history is complete. Keep approval disabled until all sources and staff permissions are verified.
 

@@ -4,6 +4,7 @@ import {createHash} from 'node:crypto';
 import {isDeepStrictEqual} from 'node:util';
 import {signedAdminInput,verifySignedProjection} from './bridge-intake.mjs';
 import {savedApprovalId} from './admin-order-store.mjs';
+import {readResolutions,verifyResolution,verifyCorrections} from './bridge-resolutions.mjs';
 
 const digest=value=>createHash('sha256').update(JSON.stringify(value)).digest('hex');
 const check=value=>{if(!value)throw Error('Unverified crossover source');};
@@ -72,14 +73,14 @@ export async function reopenAdmin(tx,admin,root,input){
   return {version:r.contracts.at(-1).version,review:proof.review,orderChecks,approval:{actor,at:new Date(happened_at).toISOString()}};
 }
 
-export function bridgeWriter({admin,policy,loadCurrent,verifyEvent,readResolutions}){
+export function bridgeWriter({admin,policy,loadCurrent,verifyEvent}){
   check(typeof loadCurrent==='function'&&typeof verifyEvent==='function');
   check(isDeepStrictEqual(policy.bridgeColumns.map(([k])=>k),[...keys,'call']));
   return async function sync(tx,root){
     check(uuid.test(root));
     const query=async(sql,args=[])=>(await tx.query(sql,args)).rows;
     const one=async(...args)=>{const rows=await query(...args);check(rows.length===1);return rows[0];};
-    await one('select id from wm_endpoint.root where id=$1 for update',[root]);
+    await one('select wm_endpoint.require_non_qa_order($1)',[root]);
     const order=await one(`select i.*,w.snapshot,s.contract_sha256,s.supporting
       from wm_endpoint.approved_intake i join wm_endpoint.signed_order w using(event_id)
       join wm_endpoint.bridge_sales_documents s on s.event_id=w.event_id and s.submission=w.source_id
@@ -134,15 +135,25 @@ export function bridgeWriter({admin,policy,loadCurrent,verifyEvent,readResolutio
       }
       check(isDeepStrictEqual(Object.keys(checks),['contract','client','grid','equipment','price','instructions']));
       const actionId=await savedApprovalId(tx,{...original,revision,record:signedRecord},order,admin);
+      const {rows:[approvalEvent]}=await tx.query(
+        'select revision from wm_endpoint.admin_order_event where event_id=$1 and action_id=$2 and operation=$3',
+        [order.event_id,actionId,'approve']);
+      const clearance=await verifyCorrections(tx,{root,eventId:order.event_id,sourceId:order.source_id,
+        sourceVersion:order.source_version,orderVersion:order.order_version,revision:approvalEvent?.revision});
+      if(!clearance?.verified||clearance.openCount!==0)return;
       add('admin',approval.actor,approval.at,{actionId,review:{actor:review.actor,at:review.at},checks,supporting,signedDigest:order.contract_sha256,
         files:adminFiles(signedRecord,original.documents,order.event_id)});
       // A Sales decision admits an order but does not resolve its exceptions.
       const required=order.snapshot.outstanding;
-      const resolved=required.length?await readResolutions?.(tx,order.event_id,revision):[];
-      if(!Array.isArray(resolved)||resolved.length!==required.length||
-        new Set(resolved.map(v=>v.id)).size!==required.length||
-        !resolved.every((v,index)=>uuid.test(v.id)&&v.eventId===order.event_id&&v.index===index&&
-          v.item===required[index]&&v.status==='Verified'))return;
+      const resolved=required.length?await readResolutions(tx,order.event_id):[];
+      if(resolved.length!==required.length||new Set(resolved.map(v=>v.id)).size!==required.length)return;
+      for(const [index,v] of resolved.entries()){
+        if(v.index!==index||!uuid.test(v.id)||!await verifyResolution(tx,{
+          eventId:order.event_id,root,sourceId:order.source_id,sourceVersion:order.source_version,
+          orderVersion:order.order_version,contractDigest:order.contract_sha256,approval:actionId,
+          revision,index,item:required[index],id:v.id
+        }))return;
+      }
       const w=r.adminWork,c=r.crossover,s=w.stc;
       if(!c||!s?.lockedElectrician||s.lockedElectrician!==s.electricianName||!text(s.reference)||
         !w.evidence?.some(f=>f.label==='STC supporting evidence'&&f.id===s.proof))return;

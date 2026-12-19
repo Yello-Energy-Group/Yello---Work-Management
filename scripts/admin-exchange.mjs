@@ -1,6 +1,8 @@
 // Fixed server-only calls. No generic transaction, table or arbitrary query interface.
 const orderText='select wm_access.wm_admin_order($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14) as result';
 const spec={
+ qaGrid:['wm_qa_grid','text,uuid,uuid,uuid,uuid,int4,text,text,uuid',
+  'plpgsql','off',1572864,'e1e43bdbcc617ce43e1c23c645ae899c0033d3bf5ed99cebc7577745e20ea777'],
  qaAccounts:['wm_qa_accounts','text,uuid,uuid,uuid,uuid,int4,text,text,uuid,uuid',
   'plpgsql','off',1024,'b0252c8429a001b998218815aac725e3caef073c73f59bf15033d2e54311b164'],
  final:['wm_admin_final','text,uuid,uuid,uuid,uuid,int4,int4,bool',
@@ -44,10 +46,11 @@ export async function adminExchange(tx,name,values,requireTime){
      check(x===null||typeof x==='string'||typeof x==='boolean'||Number.isSafeInteger(x));
      return tx.typed(x===null?null:String(x),25);
    });
-   if(method==='qaAccounts'){
+   if(method==='qaAccounts'||method==='qaGrid'){
      // Keep Admin readable before installation and after removing test execution rights.
+     const [proc,types]=spec[method];
      const [present]=await tx.unsafe(`select coalesce(has_function_privilege(current_user,
-       to_regprocedure('wm_access.wm_qa_accounts(text,uuid,uuid,uuid,uuid,int4,text,text,uuid,uuid)'),'EXECUTE'),false) as enabled`);
+       to_regprocedure('wm_access.${proc}(${types})'),'EXECUTE'),false) as enabled`);
      if(present?.enabled===false||present?.enabled==='f'){check(args[6]==='read');return null;}
      requireTime();
    }
@@ -56,6 +59,32 @@ export async function adminExchange(tx,name,values,requireTime){
    check(rows?.length===1&&Object.keys(rows[0]).length===1&&typeof rows[0].payload==='string'&&
      Buffer.byteLength(rows[0].payload,'utf8')<=spec[method][4]);
    const result=JSON.parse(rows[0].payload);
+   if(method==='qaGrid'){
+     if(result===null){check(args[6]==='read');return null;}
+     const digest=s=>typeof s==='string'&&/^[0-9a-f]{64}$/.test(s);
+     const file=f=>['application','approval'].includes(f.kind)&&digest(f.digest)&&
+       typeof f.filename==='string'&&/^QA[-A-Za-z0-9_. ]+\.pdf$/.test(f.filename);
+     check(digest(result.source));
+     if(args[6].startsWith('file-')){
+       check(Object.keys(result).sort().join(',')==='content,digest,filename,kind,source'&&
+         file(result)&&args[6]==='file-'+result.kind&&result.source===args[7]&&typeof result.content==='string');
+     }else{
+       const steps=['email','sms','application','approval'];
+       check(Object.keys(result).sort().join(',')==='files,history,number,source,stage'&&
+         Number.isInteger(result.stage)&&result.stage>=0&&result.stage<=4&&
+         Array.isArray(result.history)&&result.history.length===result.stage&&
+         result.history.every((e,i)=>Object.keys(e).sort().join(',')==='at,id,operation'&&
+           e.operation===steps[i]&&typeof e.at==='string'&&Number.isFinite(Date.parse(e.at))&&
+           typeof e.id==='string'&&/^[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(e.id))&&
+         new Set(result.history.map(h=>h.id)).size===result.stage&&
+         Array.isArray(result.files)&&result.files.length===2&&result.files.every(f=>
+           Object.keys(f).sort().join(',')==='digest,filename,kind'&&file(f))&&
+         result.files[0].kind!==result.files[1].kind&&result.files[0].digest!==result.files[1].digest&&
+         (result.stage===4?typeof result.number==='string'&&result.number.startsWith('QA-'):result.number===null)&&
+         (args[6]==='read'||result.history.at(-1)?.id===args[8]&&result.history.at(-1).operation===args[6]));
+     }
+     return result;
+   }
    if(method==='qaAccounts'){
      if(result===null){check(args[6]==='read');return null;}
      check(Object.keys(result).sort().join(',')==='at,confirmed,prior,source'&&
@@ -89,7 +118,7 @@ export async function adminExchange(tx,name,values,requireTime){
  };
  try{
    if(doc)return await call(values);
-   return await values[0](Object.freeze({qaAccounts:args=>call(args,'qaAccounts'),
+   return await values[0](Object.freeze({qaAccounts:args=>call(args,'qaAccounts'),qaGrid:args=>call(args,'qaGrid'),
     final:args=>call(args,'final'),corrections:args=>call(args,'corrections'),exceptions:args=>call(args,'exceptions'),query:async(sql,args)=>{
      check(sql===orderText);
      return {rows:[{result:await call(args)}]};

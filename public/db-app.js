@@ -682,7 +682,7 @@ async function assignedProjectReview(host,route,record,view){
       route.version!=='?sourceVersion='+record.sourceVersion+'&orderVersion=1')return;
   const path='/api/admin-review/'+route.id+'/'+record.sourceVersion+'/1';
   const group=node('section'),headers={'X-WM-Admin-Review':'1'};
-  let state,selected=0,shown=null,busy=false;
+  let state,selected=0,shown=null,gridPage=null,busy=false;
   const read=(suffix='',body)=>request(view,path+suffix,body?
     {method:'POST',headers:{...headers,'Content-Type':'application/json'},body:JSON.stringify(body)}:{headers});
   function current(data){
@@ -720,19 +720,38 @@ async function assignedProjectReview(host,route,record,view){
        (a.confirmed&&(!a.prior||!a.at)))return null;
     return a;
   }
+  const gridSteps=['email','sms','application','approval'];
+  const gridLabels=['Welcome email','Welcome SMS','Standard Grid application','Standard Grid approval'];
+  function gridFor(data){
+    const g=data.grid;
+    if(!data.approved||!g||typeof g.source!=='string'||!/^[a-f0-9]{64}$/.test(g.source)||
+       !Number.isInteger(g.stage)||g.stage<0||g.stage>4||!Array.isArray(g.history)||g.history.length!==g.stage||
+       g.history.some((h,i)=>h?.operation!==gridSteps[i]||typeof h.id!=='string'||!h.id||
+         typeof h.at!=='string'||!Number.isFinite(Date.parse(h.at)))||
+       !Array.isArray(g.files)||g.files.some(f=>!['application','approval'].includes(f?.kind)||
+         typeof f.filename!=='string'||!f.filename||typeof f.digest!=='string'||!/^[a-f0-9]{64}$/.test(f.digest))||
+       new Set(g.files.map(f=>f.kind)).size!==g.files.length||
+       (g.number!==null&&typeof g.number!=='string'))return null;
+    return g;
+  }
   function pendingRevision(item){
     return state.corrections?.verified===true&&
       state.corrections.history.findLast(e=>e.item===item)?.operation==='raise';
   }
   function unavailable(){
-    state=shown=null;
+    state=shown=gridPage=null;
     if(route.reviewPosition)delete route.reviewPosition.draft;
     if(valid(view))group.replaceChildren(node('p','Review unavailable. Refresh to check the saved order.'));
   }
   async function save(action){
     if(!valid(view)||!state||busy)return;
     const accounts=action.operation==='accountsConfirm'||action.operation==='accountsWithdraw';
-    if(accounts){
+    const simulation=action.operation==='gridSimulation';
+    if(simulation){
+      const g=gridFor(state);
+      if(!g||g.stage>=4||action.confirmed!=='yes'||action.source!==g.source||action.step!==gridSteps[g.stage]||
+        (g.stage<2?action.proof!==undefined:!gridPage||gridPage.kind!==action.step||gridPage.proof!==action.proof))return;
+    }else if(accounts){
       const a=accountsFor(state);
       if(!a||action.confirmed!=='yes'||a.source!==action.source||a.prior!==action.prior||
          a.confirmed!==(action.operation==='accountsWithdraw'))return;
@@ -745,7 +764,11 @@ async function assignedProjectReview(host,route,record,view){
       const revision=state.revision;
       const next=current(await read('',{revision,...action}));
       if(!valid(view))return;
-      if(accounts){
+      if(simulation){
+        const g=gridFor(next);
+        if(!g||next.revision!==revision||g.stage!==state.grid.stage+1||g.history.at(-1)?.id!==action.id||
+           state.grid.history.some((h,i)=>g.history[i].id!==h.id))throw Error();
+      }else if(accounts){
         const a=accountsFor(next);
         if(!a||next.revision!==revision||a.source!==action.source||a.prior!==action.id||
            a.confirmed!==(action.operation==='accountsConfirm'))throw Error();
@@ -758,13 +781,13 @@ async function assignedProjectReview(host,route,record,view){
         if(next.revision!==revision||item.sequence!==action.sequence+1||item.verified!==action.verify)throw Error();
       }else if(next.revision!==revision+1)throw Error();
       if(action.operation==='approve'&&(!next.approved||next.corrections?.sequence!==action.sequence))throw Error();
-      state=next;shown=null;draw();
+      state=next;shown=gridPage=null;draw();
     }catch{unavailable();}
     finally{busy=false;}
   }
   async function open(file,page){
     if(!valid(view)||!state||busy)return;
-    busy=true;shown=null;
+    busy=true;shown=gridPage=null;
     group.replaceChildren(node('p','Opening document…'));
     try{
       const data=await read('/file/'+file+'/'+page);
@@ -780,6 +803,54 @@ async function assignedProjectReview(host,route,record,view){
       draw();
     }catch{unavailable();}
     finally{busy=false;}
+  }
+  async function openGridFile(kind){
+    if(!valid(view)||!state||busy)return;
+    const g=gridFor(state),file=g?.files.find(f=>f.kind===kind);
+    if(!file||gridSteps.indexOf(kind)>g.stage)return;
+    busy=true;shown=gridPage=null;
+    group.replaceChildren(node('p','Opening simulated Grid evidence…'));
+    try{
+      const data=await read('',{operation:'gridFile',revision:state.revision,source:g.source,kind});
+      if(!valid(view))return;
+      if(data.page!==1||data.pages!==1||!data.image?.startsWith('/9j/')||
+         typeof data.proof!=='string'||!data.proof)throw Error();
+      const image=node('img');
+      image.alt=file.filename+' · simulated evidence, page 1';
+      image.src='data:image/jpeg;base64,'+data.image;
+      await image.decode();
+      if(!valid(view)||state.grid!==g)return;
+      gridPage={kind,image,proof:data.proof};
+      draw();
+    }catch{unavailable();}
+    finally{busy=false;}
+  }
+  function showGridSimulation(){
+    const g=gridFor(state);
+    if(!g)return;
+    const step=gridSteps[g.stage],label=gridLabels[g.stage];
+    group.append(node('h4','Welcome and Grid · QA simulation only'),
+      node('p','No messages or applications are sent. This simulation does not release work or change meter status.'));
+    for(const [i,h] of g.history.entries()){
+      const row=node('p',gridLabels[i]+' · Simulated · '+formatCrmDate(h.at));
+      if(i===3&&g.number)row.append(document.createTextNode(' · Approval number '+g.number));
+      if(g.files.some(f=>f.kind===h.operation))row.append(button('View '+h.operation+' PDF',()=>openGridFile(h.operation)));
+      group.append(row);
+    }
+    if(gridPage)group.append(button('Close Grid evidence',()=>{gridPage=null;draw();}),gridPage.image);
+    if(!step)return;
+    if(g.stage>=2&&gridPage?.kind!==step){
+      const file=g.files.find(f=>f.kind===step);
+      group.append(file?button('View '+step+' PDF · '+file.filename,()=>openGridFile(step)):
+        node('p',label+' · Test evidence unavailable.'));
+      return;
+    }
+    const controls=node('div');
+    controls.append(button('Simulate '+label,()=>controls.replaceChildren(
+      node('p','Record this simulation for '+label+'?'),
+      button('Yes',()=>save({operation:'gridSimulation',step,source:g.source,id:crypto.randomUUID(),
+        confirmed:'yes',...(g.stage>=2?{proof:gridPage?.proof}:{})})),button('Cancel',draw))));
+    group.append(controls);
   }
   function clarification(check,action,note=''){
     if(!valid(view)||busy||state.approved||!state.startedAt||state.corrections?.verified!==true||check.confirmed||
@@ -831,11 +902,12 @@ async function assignedProjectReview(host,route,record,view){
     // Never carry the image, proof or a permission across a refresh.
     if(route.reviewPosition)route.reviewPosition.current={
       revision:state.revision,check:check.id,file:shown?.file,page:shown?.page,
-      label:shown&&state.files[shown.file].label
+      label:shown&&state.files[shown.file].label,gridKind:gridPage?.kind,gridStage:state.grid?.stage
     };
     group.replaceChildren(node('h3','Project review'));
     if(state.approved){
       group.append(node('p','Project approved · '+formatCrmDate(state.finalApproval.at)+'. Scheduling remains locked.'));
+      showGridSimulation();
       if(accounts&&check.id!=='price')group.append(node('p','Open Price and extras to review the Accounts confirmation.'));
     }else if(readyForApproval()){
       const label=node('label'),yes=node('input'),sequence=state.corrections.sequence;
@@ -965,7 +1037,8 @@ async function assignedProjectReview(host,route,record,view){
       }
       group.prepend(node('p','Review changed. Recheck the current item. Your notes were not saved.'));
     }
-    if(index>=0&&Number.isInteger(prior.file)&&state.files[prior.file]?.label===prior.label&&
+    if(index>=0&&prior.gridKind&&prior.gridStage===gridFor(state)?.stage)await openGridFile(prior.gridKind);
+    else if(index>=0&&Number.isInteger(prior.file)&&state.files[prior.file]?.label===prior.label&&
        Number.isInteger(prior.page)&&prior.page>0&&prior.page<=500)await open(prior.file,prior.page);
   }catch{if(route.reviewPosition)delete route.reviewPosition.draft;}
 }

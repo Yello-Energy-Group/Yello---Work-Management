@@ -20,10 +20,10 @@ async function readAction(req){
   }
   const action=JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(Buffer.concat(chunks)));
   requireReview(action&&typeof action==='object'&&!Array.isArray(action)&&Number.isSafeInteger(action.revision)&&
-    ['review','confirmOrderCheck','exception','correction','approve','accountsConfirm','accountsWithdraw'].includes(action.operation));
+    ['review','confirmOrderCheck','exception','correction','approve','accountsConfirm','accountsWithdraw','gridFile','gridSimulation'].includes(action.operation));
   return action;
 }
-function project({record:r,exceptions,corrections,finalApproval,accounts}){
+function project({record:r,exceptions,corrections,finalApproval,accounts,grid}){
   const w=r.adminWork;
   const files=r.documents.map(({label,name,type},index)=>({index,label,name,type}));
   const checks=admin.adminOrderChecks(r).map(item=>{
@@ -35,7 +35,8 @@ function project({record:r,exceptions,corrections,finalApproval,accounts}){
       file:saved?r.documents.findIndex(d=>d.id===saved.documentId):null,page:saved?.page??null,at:saved?.at??null};
   });
   return {revision:r.revision,startedAt:w?.review?.at??null,approved:finalApproval.approved,
-    canApprove:finalApproval.available,finalApproval,checks,files,exceptions,corrections,...(accounts?{accounts}:{})};
+    canApprove:finalApproval.available,finalApproval,checks,files,exceptions,corrections,
+    ...(accounts?{accounts}:{}),...(grid?{grid}:{})};
 }
 export function createAdminReview(deps,transport,key){
   return async function review(req,native){
@@ -63,9 +64,31 @@ export function createAdminReview(deps,transport,key){
         requireReview(input.documents[file].id===document.id);
         return {...base,item,confirmed,documentId:document.id,page:document.type==='application/pdf'?page:null};
       }
-      const run=bindAdminSelection({...deps,admin,updateAdmin,db:transport.db,prepareAction,enabled:true});
-      const {input,actor,provider,assignment,until}=await run(native,
-        {area:'admin',intake:true,id:root,version:{p_sv:sv,p_ov:1}},action);
+      const gridProof=(input,kind,source)=>createHmac('sha256',key).update(JSON.stringify([
+        'wm-qa-grid-page-v1',native,root,input.eventId,input.sourceId,sv,input.revision,kind,source,
+        input.grid.files.find(f=>f.kind===kind).digest
+      ])).digest('base64url');
+      const run=bindAdminSelection({...deps,admin,updateAdmin,db:transport.db,prepareAction,gridProof,enabled:true});
+      const selection={area:'admin',intake:true,id:root,version:{p_sv:sv,p_ov:1}};
+      const {input,actor,provider,assignment,until}=await run(native,selection,action);
+      if(action?.operation==='gridFile'){
+        const {source,kind,content,digest}=input.gridFile;
+        // Reuse the normal one-page renderer and its concurrency, byte and digest checks.
+        const expected={native,actor,provider,root,event:input.eventId,submission:input.sourceId,assignment,
+          sourceVersion:sv,orderVersion:1,document:kind,digest};
+        const read=async args=>{
+          if(!args.at(-1)){
+            const fresh=await run(native,selection);
+            requireReview(fresh.actor===actor&&fresh.provider===provider&&fresh.assignment===assignment&&
+              fresh.input.grid?.source===source&&fresh.input.eventId===input.eventId&&fresh.until>Date.now()&&
+              fresh.input.grid.files.some(d=>d.kind===kind&&d.digest===digest));
+          }
+          return {...expected,content:args.at(-1)?content:null,until};
+        };
+        const rendered=await adminDocumentPage({read,renderDocument},expected,1);
+        requireReview(rendered.pages===1);
+        return {output:{page:1,pages:1,image:rendered.image,proof:gridProof(input,kind,source)},until,finance:false};
+      }
       if(route[3]===undefined){
         // The scoped document reader returns the earliest assignment and session
         // cutoff. Ask for metadata only, including after a save, before display.

@@ -21,7 +21,7 @@ function correctionState(result,eventId,revision,items){
  ensure(verified?openCount===open.size:openCount===null&&sequence===0);
  return {verified,sequence,openCount,history:events};
 }
-export function bindAdminSelection({enabled=false,rpc,verify,unseal,exchange,db,admin,updateAdmin,prepareAction}){
+export function bindAdminSelection({enabled=false,rpc,verify,unseal,exchange,db,admin,updateAdmin,prepareAction,gridProof}){
  if(enabled!==true)return null;
  return async function run(native,route,body=null){
   try{
@@ -96,8 +96,9 @@ export function bindAdminSelection({enabled=false,rpc,verify,unseal,exchange,db,
      const issue=action?.operation==='correction'?action:null;
      const approval=action?.operation==='approve'?action:null;
      const price=['accountsConfirm','accountsWithdraw'].includes(action?.operation)?action:null;
-     const input=await store(native,{root,eventId},decision||issue||approval||price?null:action);
-     ensure(!action||Boolean(price)===Boolean(input.record.adminWork?.approval));
+     const grid=['gridFile','gridSimulation'].includes(action?.operation)?action:null;
+     const input=await store(native,{root,eventId},decision||issue||approval||price||grid?null:action);
+     ensure(!action||Boolean(price||grid)===Boolean(input.record.adminWork?.approval));
      const items=admin.adminOrderChecks(input.record).map(c=>c.id);
      let resultHistory;
      if(issue){
@@ -172,7 +173,32 @@ export function bindAdminSelection({enabled=false,rpc,verify,unseal,exchange,db,
          ensure(same(saved,input.accounts));
        }else input.accounts=await read();
      }else ensure(!price);
-     if(decision||issue||approval||price)await confirm();
+     if(input.finalApproval.approved&&typeof tx.qaGrid==='function'){
+       const read=()=>tx.qaGrid([...args,input.revision,'read',null,null]);
+       input.grid=await read();
+       if(grid){
+         ensure(input.grid&&grid.revision===input.revision&&typeof grid.source==='string'&&
+           /^[a-f0-9]{64}$/.test(grid.source)&&valid(until));
+         const shape=Object.keys(grid).sort().join(',');
+         if(grid.operation==='gridFile'){
+           ensure(shape==='kind,operation,revision,source'&&grid.source===input.grid.source&&
+             ['application','approval'].includes(grid.kind));
+           const f=await tx.qaGrid([...args,input.revision,'file-'+grid.kind,grid.source,null]);
+           ensure(input.grid.files.some(d=>d.kind===f.kind&&d.digest===f.digest&&d.filename===f.filename));
+           input.gridFile=f;
+         }else{
+           const doc=['application','approval'].includes(grid.step);
+           ensure(grid.confirmed==='yes'&&uuid(grid.id)&&
+             shape==='confirmed,id,operation,'+(doc?'proof,':'')+'revision,source,step'&&
+             (doc?typeof grid.proof==='string'&&grid.proof===gridProof(input,grid.step,grid.source):
+               ['email','sms'].includes(grid.step)));
+           const saved=await tx.qaGrid([...args,input.revision,grid.step,grid.source,grid.id]);
+           input.grid=await read();
+           ensure(saved?.history.at(-1)?.id===grid.id&&same(input.grid,saved));
+         }
+       }
+     }else ensure(!grid);
+     if(decision||issue||approval||price||grid)await confirm();
      ensure(valid(until));
      return {input,until,actor:who.actor,provider:who.providerSessionId,assignment:selection.scopeId};
    });

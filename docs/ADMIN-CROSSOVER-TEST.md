@@ -60,6 +60,8 @@ Offline verification used an in-memory PostgreSQL-compatible database, fictional
 
 ## Protected service dependencies
 
+The [Grid test](../database/review/qa-grid.sql) uses an independent designation on an already isolated QA approval. Its four events represent simulated welcome email, SMS, Standard Grid application and approval. Each document action requires the exact one-page QA PDF rendered for this session and stage. The private operator preloads two reviewed files, locks their scope to the selected trial and allows only the server function. Revoke through `qa_grid_revocation` and retire the server execution permission after the trial. Keep this ledger separate from external delivery, genuine applications, STC, meter work, booking and release. Production still needs staff-supplied evidence and the approved provider-specific checks.
+
 For isolated QA orders, `qa-accounts.sql` adds a separately assigned price comparison after final QA approval. The only eligible case is a complete direct first revision with a supported non-finance payment method and explicit zero extras. Use Documents → Project review → Price and extras. Compare the signed original before confirming. A withdrawal appends a decision and preserves the earlier evidence. Neither action changes the Admin decision, records payment nor releases a job.
 
 The installer grants no access. Enable only the named private function for the preview server, with a separate expiring designation tied to the exact approval, existing Admin reviewer and revision. Revoke the designation through `qa_accounts_revocation` and remove execution permission when testing ends. Keep the isolated history out of operational Accounts and Systems.

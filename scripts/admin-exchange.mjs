@@ -3,6 +3,8 @@ import {staffResult} from './review/staff-grid.mjs';
 import {stcResult} from './review/staff-stc.mjs';
 const orderText='select wm_access.wm_admin_order($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14) as result';
 const spec={
+ amendmentStep:['wm_amendment_step','text,uuid,uuid,uuid,uuid,int4,uuid,int4,text,jsonb',
+  'plpgsql','off',1048576,'7068b5cf80bd8caa3ee220cc45bda1bfaf530798ea64892b655f170ae8c2441a'],
  amendmentProgress:['wm_amendment_progress','text,uuid,uuid,uuid,uuid,int4',
   'plpgsql','off',1024,'7eddf81b859eeb2e58b487740f6c66d3894e0a808c14ae6880806c6f0791aeea'],
  staffAccounts:['wm_staff_accounts','text,uuid,uuid,uuid,uuid,int4,text,text,uuid,uuid,text',
@@ -76,15 +78,29 @@ export async function adminExchange(tx,name,values,requireTime){
      requireTime();
    }
    const resolving=method==='adminOrder'&&args[5]==='resolve';
-   if(method==='amendmentProgress'){
+   if(method==='amendmentProgress'||method==='amendmentStep'){
      check(resolved&&resolved.every((v,i)=>v===args[i])&&Number.isSafeInteger(args[5])&&args[5]>=0);
-     if(!progressEnabled)return null;
+     if(!progressEnabled){check(method==='amendmentProgress');return null;}
+     if(method==='amendmentStep'&&args.slice(6).every(v=>v===null)){
+       const [cap]=await tx.unsafe(`select ${trusted(spec.amendmentStep)} as enabled`);
+       requireTime();
+       if(cap?.enabled===false||cap?.enabled==='f')return null;
+       check(cap?.enabled===true||cap?.enabled==='t');
+     }
    }
    const rows=await tx.unsafe(resolving?resolveWithProgress:queries.get(method),params,{simple:false});
    requireTime();
    check(rows?.length===1&&Object.keys(rows[0]).length===(resolving?2:1)&&typeof rows[0].payload==='string'&&
      Buffer.byteLength(rows[0].payload,'utf8')<=spec[method][4]);
    const result=JSON.parse(rows[0].payload);
+   if(method==='amendmentStep'){
+     if(result===null){check(args.slice(6).every(v=>v===null));return null;}
+     check(result&&Object.keys(result).sort().join(',')==='acceptedOn,adminRevision,batch,event,files,scope,steps,until'&&
+       result.event===args[4]&&result.adminRevision===args[5]&&Number.isSafeInteger(result.until)&&result.until>Date.now()&&
+       Array.isArray(result.steps)&&result.steps.length<=256&&Array.isArray(result.files)&&result.files.length<=5&&
+       (args[6]===null||result.batch===args[6]&&result.steps.length===args[7]+1));
+     return result;
+   }
    if(method==='amendmentProgress'){
      if(result===null)return null;
      check(result&&Object.keys(result).sort().join(',')==='adminRevision,answered,event,finalized,proposed,revision,scope,stage,until'&&
@@ -159,6 +175,7 @@ export async function adminExchange(tx,name,values,requireTime){
     staffFinal:args=>call(args,'staffFinal'),staffGrid:args=>call(args,'staffGrid'),
     staffStc:args=>call(args,'staffStc'),
     staffAccounts:args=>call(args,'staffAccounts'),amendmentProgress:args=>call(args,'amendmentProgress'),
+    amendmentStep:args=>call(args,'amendmentStep'),
     final:args=>call(args,'final'),corrections:args=>call(args,'corrections'),exceptions:args=>call(args,'exceptions'),query:async(sql,args)=>{
      check(sql===orderText);
      return {rows:[{result:await call(args)}]};

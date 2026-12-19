@@ -24,12 +24,12 @@ async function readAction(req){
   requireReview(action&&typeof action==='object'&&!Array.isArray(action)&&Number.isSafeInteger(action.revision)&&
     (length<=10240||action.operation==='staffGrid'&&['application','approval'].includes(action.step)||
       action.operation==='staffStc'&&['createSTC','electrician'].includes(action.step)&&action.payload?.file)&&
-    ['review','confirmOrderCheck','exception','correction','approve','staffApprove','staffGrid','staffGridFile',
+    ['review','confirmOrderCheck','exception','correction','approve','staffApprove','staffGrid','staffGridFile','amendmentStep',
       'accountsConfirm','accountsWithdraw','gridFile','gridSimulation','staffStc','staffStcFile',
       'staffAccountsConfirm','staffAccountsWithdraw'].includes(action.operation));
   return action;
 }
-function project({record:r,exceptions,corrections,finalApproval,accounts,grid,staffGrid,staffStc,staffAccounts,amendment}){
+function project({record:r,exceptions,corrections,finalApproval,accounts,grid,staffGrid,staffStc,staffAccounts,amendment,assessment}){
   const w=r.adminWork;
   const files=r.documents.map(({label,name,type},index)=>({index,label,name,type}));
   const checks=admin.adminOrderChecks(r).map(item=>{
@@ -43,7 +43,7 @@ function project({record:r,exceptions,corrections,finalApproval,accounts,grid,st
   return {revision:r.revision,startedAt:w?.review?.at??null,approved:finalApproval.approved,
     canApprove:finalApproval.available,finalApproval,checks,files,exceptions,corrections,
     ...(accounts?{accounts}:{}),...(grid?{grid}:{}),...(staffGrid?{staffGrid}:{}),...(staffStc?{staffStc}:{}),
-    ...(staffAccounts?{staffAccounts}:{}),...(amendment?{amendment}:{})};
+    ...(staffAccounts?{staffAccounts}:{}),...(amendment?{amendment}:{}),...(assessment?{assessment}:{})};
 }
 export function createAdminReview(deps,transport,key){
   return async function review(req,native){
@@ -75,7 +75,8 @@ export function createAdminReview(deps,transport,key){
         'wm-qa-grid-page-v1',native,root,input.eventId,input.sourceId,sv,input.revision,kind,source,
         input.grid.files.find(f=>f.kind===kind).digest
       ])).digest('base64url');
-      const run=bindAdminSelection({...deps,admin,updateAdmin,db:transport.db,prepareAction,gridProof,enabled:true});
+      const sealAssessment=fields=>createHmac('sha256',key).update(JSON.stringify(['wm-assessment-v1',...fields])).digest('base64url');
+      const run=bindAdminSelection({...deps,admin,updateAdmin,db:transport.db,prepareAction,gridProof,sealAssessment,enabled:true});
       const selection={area:'admin',intake:true,id:root,version:{p_sv:sv,p_ov:1}};
       if(action?.operation==='staffGrid')await inspectUpload(action,()=>run(native,selection));
       if(action?.operation==='staffStc')await inspectStc(action,()=>run(native,selection));
@@ -121,7 +122,10 @@ export function createAdminReview(deps,transport,key){
       const rendered=await adminDocumentPage({read:transport.read,renderDocument},
         {native,actor,provider,root,event:input.eventId,submission:input.sourceId,assignment,
          sourceVersion:sv,orderVersion:1,document:d.id,digest:d.sha256},page);
-      return {output:{page,pages:rendered.pages,image:rendered.image,proof:proof(input,file,page)},
+      const assessmentProof=file===0&&input.assessment?.revision>0&&d.id===input.sourceId
+        ?sealAssessment(['signed-page',input.assessment.binding,d.sha256,page]):null;
+      return {output:{page,pages:rendered.pages,image:rendered.image,proof:proof(input,file,page),
+          ...(assessmentProof?{assessmentProof}:{})},
         until:Math.min(until,rendered.until),finance:false};
     }catch{throw new AccessError(403,'Admin review unavailable.');}
   };

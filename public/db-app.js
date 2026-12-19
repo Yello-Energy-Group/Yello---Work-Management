@@ -1164,8 +1164,8 @@ async function assignedProjectReview(host,route,record,view){
     }),button('No',close));
     group.append(dialog);dialog.showModal();input.focus();
   }
-  function amendmentProgress(){
-    const a=state.amendment;
+  function amendmentFor(data){
+    const a=data.amendment;
     if(!a||typeof a!=='object'||Array.isArray(a)||
        Object.keys(a).sort().join(',')!=='answered,finalized,proposed,revision,stage'||
        !Number.isSafeInteger(a.revision)||a.revision<0||!Number.isInteger(a.answered)||a.answered<0||a.answered>45||
@@ -1175,11 +1175,42 @@ async function assignedProjectReview(host,route,record,view){
        (a.stage==='assessment'?a.proposed!==0:!a.finalized||!a.proposed))return;
     // Amendment scope is independent of staff final approval. Never display it
     // alongside trial controls or for a trial order.
-    if(state.grid!=null||state.accounts!=null||state.finalApproval?.staff===false||
-       ((state.canApprove||state.approved)&&state.finalApproval?.staff!==true)||
+    if(data.grid!=null||data.accounts!=null||data.finalApproval?.staff===false||
+       ((data.canApprove||data.approved)&&data.finalApproval?.staff!==true)||
        [record.saleId,record.clientId].some(id=>typeof id==='string'&&/^(QA-|HIST-TEST-|(YEG|PL)-9000[0-9]{3}$)/i.test(id.trim())))return;
+    return a;
+  }
+  function assessmentFor(data){
+    const a=amendmentFor(data),s=data.assessment;
+    if(a?.stage!=='assessment'||a.finalized||data.corrections?.verified!==true||data.exceptions.length||
+       !s||typeof s!=='object'||Array.isArray(s)||Object.keys(s).sort().join(',')!=='binding,revision,site'||
+       typeof s.binding!=='string'||!/^[A-Za-z0-9_-]{43}$/.test(s.binding)||s.revision!==a.revision||
+       ![null,'Checked','Needs Fix'].includes(s.site)||s.revision<a.answered+Number(a.answered>0)||
+       (s.site!==null&&a.answered===0))return;
+    return s;
+  }
+  async function startAssessment(control,s){
+    if(!valid(view)||!state||busy||!control.isConnected||assessmentFor(state)!==s||s.revision!==0)return;
+    busy=true;
+    const revision=state.revision;
+    shown=gridPage=null;
+    group.replaceChildren(node('p','Starting assessment…'));
+    try{
+      const next=current(await read('',{operation:'amendmentStep',revision,
+        assessment:{step:'start',confirmed:true,binding:s.binding,revision:s.revision}}));
+      if(!valid(view))return;
+      const saved=assessmentFor(next);
+      if(!saved||next.revision!==revision||saved.revision!==s.revision+1||saved.binding===s.binding||
+         saved.site!==null||next.amendment.answered!==0)throw Error();
+      state=next;draw();
+    }catch{unavailable();}
+    finally{busy=false;}
+  }
+  function amendmentProgress(){
+    const a=amendmentFor(state);
+    if(!a)return;
     const status={
-      assessment:a.finalized?'Assessment finalised.':'Assessment in progress.',
+      assessment:a.finalized?'Assessment finalised.':a.revision?'Assessment in progress.':'Assessment not started.',
       proposed:'Awaiting a replacement signed contract.',
       uploaded:'Replacement signed contract uploaded. Acceptance has yet to be recorded.',
       prepared:'Acceptance recorded. Recheck the evidence before applying the changes.'
@@ -1187,6 +1218,19 @@ async function assignedProjectReview(host,route,record,view){
     group.append(node('h4','Signed contract amendment'),
       node('p','Saved assessment · '+a.answered+' of 45 answered · '+a.proposed+' proposed '+(a.proposed===1?'change':'changes')),
       node('p',status[a.stage]));
+    const s=assessmentFor(state);
+    if(!s)return;
+    const clients=state.checks.filter(check=>check.id==='client');
+    const values=clients.length===1&&Array.isArray(clients[0].values)?
+      clients[0].values.filter(row=>Array.isArray(row)&&row[0]==='Site Type'):[];
+    const site=values.length===1?values[0][1]:null;
+    const known=['Residential','Commercial'].includes(site)&&site===record.signed?.site;
+    const finding=s.site==='Checked'?'Matched':s.site==='Needs Fix'?'Needs Fix':'No finding saved';
+    group.append(node('p','Site Type · '+(known?site+' · '+finding:'Unavailable')+' · Read only'));
+    if(s.revision===0){
+      const start=button('Start assessment',()=>startAssessment(start,s));
+      group.append(start);
+    }
   }
   function history(){
     const c=state.corrections;

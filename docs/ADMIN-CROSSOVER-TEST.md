@@ -1,6 +1,6 @@
 # Admin review and crossover rollout
 
-## Signed amendments after delivery · Progress reader and disabled writer
+## Signed amendments after delivery
 
 The [private writer](../scripts/review/signed-amendment.mjs) and [withdrawal and receipt migration](../database/review/bridge-amendment.sql) have no hosted entry or application grant. The first supported case is a direct staff receipt with a verified Sales history, Work version 1, an active exact Admin assignment and no verified schedule, booking, completion, sign-off or release. Trial orders remain excluded. The complete batch may change Site Type or NMI or both. Only known matching provider prefixes qualify. Pricing, mixed unsupported changes and later amendments wait for separate mappings.
 
@@ -17,11 +17,17 @@ One transaction appends Work version 2 under the original Sales revision, record
 
 The [optional private function](../database/review/amendment-progress.sql) depends on staff origin, the original signed documents, Admin events, the amendment migration and exact session and batch membership. It grants no access. The server checks the function body, owner, execution rights and security settings during normal order resolution. With no function, disabled execution, conflicting assignments or an ineligible order, the section stays hidden. The browser only receives revision, answered, finalized, proposed and stage. The earliest assignment or session expiry limits the response. Remove execution from the preview role to disable the reader. Revoke a single assignment through amendment_revocation and preserve its history.
 
-**Hosted write boundary.** The protected Admin exchange accepts only fixed, fingerprinted database functions. This private reference transaction cannot run under the preview role. Add narrowly scoped write functions and bind evidence-backed findings and the existing Job Crossover controls before activation. Never give the preview role table or general ingest access. Keep the reader for receipt retries independent of the version-1-only Admin opener. Keep amended orders out of release until fresh evidence can be recorded against the new version.
+**Assessment start and first finding.** The [private assessment function](../database/review/amendment-step.sql) follows the progress reader and grants no access. With both functions enabled and a compatible original order, the existing Project review section can start an assessment and show the saved Site Type status. The server replays the saved journal against the original document hashes, signed date, approved fields and rubric. Starting advances only the amendment revision. The six Admin checks keep their own revision.
+
+The protected handler can verify a Site Type match against a rendered original signed page. The proof covers the exact native and provider sessions, assignment, order, amendment batch, assessment and Admin revisions, correction sequence, signed value, document and page. A proof from the ordinary Admin checklist is insufficient. Keep individual items read-only in the browser until both Matched and Revision can be offered together, with cancellation, required notes, an independent correction and removal of a match without losing first findings. Do not enable the assessment function for staff before these controls and evidence checks are complete.
+
+**Hosted write boundary.** The protected Admin exchange accepts only fixed, fingerprinted database functions. The full private reference transaction cannot run under the preview role. Final assessment, proposals, replacement upload, acceptance, explicit application and receipt recovery still need scoped hosted operations. Never give the preview role table or general ingest access. Keep receipt retries independent of the version-1-only Admin opener. Keep amended orders out of release until fresh evidence can be recorded against the new version.
 
 Fictional PGlite checks covered partial assessment recovery, all 45 answers, PDF retention and restart, two changes, invalid sessions and dates, rollback, replay, withdrawal and denied direct access. The original staff source views, identity provider and document renderer were simulated. No staff sign-off, shared migration or hosted amendment took place.
 
 The protected GET and reader also passed isolated checks for assessment, proposals, upload and recorded acceptance. A separate fictional staff receipt exercised the actual Admin resolution query and scoped reader together. The previous Admin response was unchanged with missing execution, excess grants, no assignment, conflicting assignments or revocation.
+
+The same disposable staff journey exercised Start assessment and a Site Type match via the protected handler. Reopening showed the saved finding. Stale revisions, the wrong page, missing confirmation, browser-supplied identity, duplicate saves and the ordinary Admin proof were rejected. Rendering and identity provider responses were simulated. No live assignment or verification was made.
 
 ## Staff Accounts check
 

@@ -5,6 +5,8 @@ import {privateAdminStore} from './preview-admin-private-store.mjs';
 import {assignedGrid} from './staff-grid.mjs';
 import {assignedStc} from './staff-stc.mjs';
 import {assignedAccounts} from './staff-accounts.mjs';
+import {assignedAssessment} from './assigned-assessment.mjs';
+import {projectSignedRow} from './preview-bridge-intake.mjs';
 const uuid=v=>typeof v==='string'&&/^[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(v);
 const valid=v=>Number.isSafeInteger(v)&&v>Date.now();
 const ensure=ok=>{if(!ok)throw Error('Admin selection unavailable');};
@@ -24,7 +26,7 @@ function correctionState(result,eventId,revision,items){
  ensure(verified?openCount===open.size:openCount===null&&sequence===0);
  return {verified,sequence,openCount,history:events};
 }
-export function bindAdminSelection({enabled=false,rpc,verify,unseal,exchange,db,admin,updateAdmin,prepareAction,gridProof}){
+export function bindAdminSelection({enabled=false,rpc,verify,unseal,exchange,db,admin,updateAdmin,prepareAction,gridProof,sealAssessment}){
  if(enabled!==true)return null;
  return async function run(native,route,body=null){
   try{
@@ -66,6 +68,7 @@ export function bindAdminSelection({enabled=false,rpc,verify,unseal,exchange,db,
      ensure(rows.length===1&&uuid(selection?.scopeId)&&uuid(o?.event_id)&&uuid(o.source_id)&&o.root_id===root&&
        o.source_version===sv&&o.order_version===ov&&o.sale_id===pinned.row.saleId&&o.client_id===pinned.row.clientId);
      const eventId=o.event_id;
+     let signedSource;
      // One root lock spans resolution, scope verification and all Admin actions.
      const scopedTx={query:async(sql,args)=>{
        ensure(sql===query&&same(args.slice(0,5),[native,who.actor,who.providerSessionId,root,eventId]));
@@ -73,6 +76,7 @@ export function bindAdminSelection({enabled=false,rpc,verify,unseal,exchange,db,
        const item=response.rows[0]?.result;
        ensure(response.rows.length===1&&item?.scopeId===selection.scopeId&&
          Object.entries(o).every(([k,v])=>item.order[k]===v)&&same(item.order.snapshot,pinned.row.signed));
+       signedSource=item.order;
        return response;
      }};
      let initial=true;
@@ -103,8 +107,11 @@ export function bindAdminSelection({enabled=false,rpc,verify,unseal,exchange,db,
      const staff=['staffGrid','staffGridFile'].includes(action?.operation)?action:null;
      const stc=['staffStc','staffStcFile'].includes(action?.operation)?action:null;
      const accounts=['staffAccountsConfirm','staffAccountsWithdraw'].includes(action?.operation)?action:null;
-     const input=await store(native,{root,eventId},decision||issue||approval||price||grid||staff||stc||accounts?null:action);
-     ensure(!action||Boolean(price||grid||staff||stc||accounts)===Boolean(input.record.adminWork?.approval));
+     const step=action?.operation==='amendmentStep'?action:null;
+     const input=await store(native,{root,eventId},decision||issue||approval||price||grid||staff||stc||accounts||step?null:action);
+     ensure(!action||step||Boolean(price||grid||staff||stc||accounts)===Boolean(input.record.adminWork?.approval));
+     if(step)ensure(Object.keys(step).sort().join(',')==='assessment,operation,revision'&&
+       step.revision===input.revision&&step.assessment&&typeof step.assessment==='object');
      const items=admin.adminOrderChecks(input.record).map(c=>c.id);
      let resultHistory;
      if(issue){
@@ -190,8 +197,19 @@ export function bindAdminSelection({enabled=false,rpc,verify,unseal,exchange,db,
              (stage==='assessment'?proposed===0:finalized&&proposed>0)&&
              revision>=answered+Number(finalized)+proposed+Number(answered>0));
            input.amendment={revision,answered,finalized,proposed,stage};
+           if(stage==='assessment'&&!finalized&&tx.amendmentStep&&sealAssessment){
+             const result=await assignedAssessment({tx,args,scope:selection.scopeId,
+               original:projectSignedRow(signedSource,pinned.row.contractDepositCents),
+               revision:input.revision,corrections:c,progress:a,seal:sealAssessment,action:step?.assessment});
+             if(result){
+               input.assessment={binding:result.binding,revision:result.revision,site:result.site};
+               input.amendment.revision=result.revision;
+               input.amendment.answered=result.answered;
+             }
+           }
          }
        }
+       if(step){ensure(input.assessment);await confirm();}
        ensure(valid(until));
        return {input,until,actor:who.actor,provider:who.providerSessionId,assignment:selection.scopeId};
      };

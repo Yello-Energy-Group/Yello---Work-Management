@@ -59,4 +59,10 @@ scripts/**
 !scripts/review/staff-grid.mjs
 !scripts/review/staff-stc.mjs
 !scripts/review/staff-accounts.mjs
+!scripts/review/assigned-assessment.mjs
+!scripts/review/amendment-assessment.mjs
+!scripts/review/amendment-source.mjs
+!scripts/order-review-model.mjs
+!scripts/sale-submission.mjs
+!public/order-review-policy.js
 !scripts/review/preview-bridge-intake.mjs

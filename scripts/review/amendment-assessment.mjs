@@ -50,15 +50,19 @@ function apply(record,actor,command,prior){
   return [prior?.step_id??randomUUID(),answer.at];
 }
 
-export async function assessment(tx,target,who,original,command,verifyFinding){
+export function replayAssessment(original,actor,rows){
   const r=structuredClone(original);
   const stamp=createHash('sha256').update(JSON.stringify([reviewSignature(r),r.documents,reviewItems(r)])).digest('hex');
-  const {rows}=await tx.query('select * from wm_endpoint.amendment_step where batch_id=$1 order by revision',[target.batchId]);
   for(const step of rows){
     check(step.revision===r.revision+1&&step.source_sha===stamp);
-    apply(r,who.actor,step.command,step);
+    apply(r,actor,step.command,step);
     r.revision++;
   }
+  return {record:r,stamp};
+}
+export async function assessment(tx,target,who,original,command,verifyFinding){
+  const {rows}=await tx.query('select * from wm_endpoint.amendment_step where batch_id=$1 order by revision',[target.batchId]);
+  const {record:r,stamp}=replayAssessment(original,who.actor,rows);
   if(command){
     validate(command,r.revision);
     const {rows:locked}=await tx.query('select 1 from wm_endpoint.amendment_document where batch_id=$1',[target.batchId]);

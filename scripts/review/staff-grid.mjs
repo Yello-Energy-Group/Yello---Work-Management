@@ -62,6 +62,9 @@ function validate(a){
     f.content.length>0&&f.content.length<=4194304)));
 }
 
+// Shared only by the private evidence readers. No client-supplied file paths.
+export {keys,filename,sha,uuid};
+
 // Render outside the write transaction, after checking the exact assignment.
 // The subsequent write repeats the authority and source checks under lock.
 export async function inspectUpload(a,preflight){
@@ -70,11 +73,16 @@ export async function inspectUpload(a,preflight){
   const {input}=await preflight();
   const state=input.staffGrid;
   need(input.revision===a.revision&&state&&
-    (state.source===a.source||state.history.at(-1)?.id===a.id)&&rendering<2);
+    (state.source===a.source||state.history.at(-1)?.id===a.id));
+  await inspectFiles(a.payload.files);
+}
+
+export async function inspectFiles(files){
+  need(rendering<2);
   rendering++;
   try{
     let total=0;
-    for(const f of a.payload.files){
+    for(const f of files){
       const bytes=Buffer.from(f.content,'base64');
       try{
         total+=bytes.length;

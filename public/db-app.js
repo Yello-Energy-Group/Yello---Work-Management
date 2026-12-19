@@ -757,6 +757,23 @@ async function assignedProjectReview(host,route,record,view){
        ![null,'Standard','Complex'].includes(g.workType)||(g.number!==null&&typeof g.number!=='string'))return null;
     return g;
   }
+  const electricians=['Matthew','Shane','Scott','Other'];
+  const electricianName=value=>value.electrician==='Other'?value.other:value.electrician;
+  const stcText=(v,max)=>typeof v==='string'&&v.trim()===v&&v.length>0&&[...v].length<=max&&!/[\x00-\x1f\x7f]/.test(v);
+  function stcFor(data){
+    const s=data.staffStc;
+    const uuid=v=>typeof v==='string'&&/^[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(v);
+    if(!s||staffFor(data)?.stage!==6||typeof s.source!=='string'||!/^[a-f0-9]{64}$/.test(s.source)||
+       !Number.isSafeInteger(s.sequence)||s.sequence<0||(s.sequence===0?s.lastId!==null:!uuid(s.lastId))||
+       (s.electrician===null?s.sequence!==0:!electricians.includes(s.electrician)||s.sequence===0)||
+       (s.electrician==='Other'?!stcText(s.other,100):s.other!==(s.electrician===null?null:''))||
+       (s.reference!==null&&(!s.electrician||!stcText(s.reference,150)))||(s.reference===null)!==(s.proof===null)||
+       (s.lockedAt!==null&&(!s.proof||typeof s.lockedAt!=='string'||!Number.isFinite(Date.parse(s.lockedAt))))||
+       (s.proof&&s.correction&&(s.proof.id===s.correction.id||s.proof.digest===s.correction.digest))||
+       [s.proof,s.correction].some(f=>f!==null&&(!s.electrician||!uuid(f?.id)||!stcText(f.filename,125)||
+         typeof f.digest!=='string'||!/^[a-f0-9]{64}$/.test(f.digest))))return null;
+    return s;
+  }
   function pendingRevision(item){
     return state.corrections?.verified===true&&
       state.corrections.history.findLast(e=>e.item===item)?.operation==='raise';
@@ -771,7 +788,15 @@ async function assignedProjectReview(host,route,record,view){
     const accounts=action.operation==='accountsConfirm'||action.operation==='accountsWithdraw';
     const simulation=action.operation==='gridSimulation';
     const staff=action.operation==='staffGrid';
-    if(staff){
+    const stc=action.operation==='staffStc';
+    if(stc){
+      const s=stcFor(state);
+      if(!s||action.source!==s.source||action.confirmed!=='yes'||
+         !['electrician','createSTC','lockElectrician'].includes(action.step)||
+         (action.step==='electrician'&&(s.reference||s.correction)&&!action.payload.file)||
+         (action.step==='createSTC'&&(!s.electrician||!action.payload.file))||
+         (action.step==='lockElectrician'&&(!s.proof||s.lockedAt)))return;
+    }else if(staff){
       const g=staffFor(state);
       if(!g||g.source!==action.source||!nextSteps(g).includes(action.step)||action.confirmed!=='yes')return;
     }else if(simulation){
@@ -792,7 +817,16 @@ async function assignedProjectReview(host,route,record,view){
       const revision=state.revision;
       const next=current(await read('',{revision,...action}));
       if(!valid(view))return;
-      if(staff){
+      if(stc){
+        const s=stcFor(next),before=state.staffStc;
+        if(!s||next.revision!==revision||s.source===before.source||s.sequence!==before.sequence+1||s.lastId!==action.id||
+           (action.step==='electrician'?(s.electrician!==action.payload.electrician||s.other!==action.payload.other||
+             s.reference||s.lockedAt||(action.payload.file&&s.correction?.id!==action.id)):
+             s.electrician!==before.electrician||s.other!==before.other||
+             (action.step==='createSTC'?s.reference!==action.payload.reference||s.proof?.id!==action.id||s.lockedAt:
+               !s.lockedAt||s.reference!==before.reference||s.proof?.id!==before.proof.id)))throw Error();
+        delete route.reviewPosition.staffDraft;
+      }else if(staff){
         const g=staffFor(next);
         if(!g||next.revision!==revision||g.stage!==state.staffGrid.stage+1||g.history.at(-1)?.id!==action.id||
            g.history.at(-1).operation!==action.step||state.staffGrid.history.some((h,i)=>g.history[i].id!==h.id))throw Error();
@@ -920,9 +954,11 @@ async function assignedProjectReview(host,route,record,view){
     if(!g){delete position.staffDraft;return;}
     const anchor=node('section'),viewer=node('div'),actions=node('div');
     const statuses=['Waiting for welcome','Waiting for welcome','New Order','Grid Applied','Grid Approved','Grid Approved','Client contact recorded'];
-    const previous=position.staffDraft;
-    if(!previous||previous.source!==g.source||previous.stage!==g.stage||previous.revision!==state.revision){
-      position.staffDraft={revision:state.revision,source:g.source,stage:g.stage,files:{},workType:'',number:'',australia:false};
+    const previous=position.staffDraft,stc=stcFor(state);
+    if(!previous||previous.source!==g.source||previous.stage!==g.stage||previous.revision!==state.revision||
+       previous.stcSource!==stc?.source||previous.stcSequence!==stc?.sequence){
+      position.staffDraft={revision:state.revision,source:g.source,stage:g.stage,files:{},workType:'',number:'',australia:false,
+        stcSource:stc?.source,stcSequence:stc?.sequence,electrician:stc?.electrician??'',other:stc?.other??'',reference:stc?.reference??''};
       if(previous)anchor.append(node('p','The order changed. Check the current details and select the evidence again.'));
     }
     const draft=position.staffDraft;
@@ -936,7 +972,9 @@ async function assignedProjectReview(host,route,record,view){
       if(!active()||busy)return;
       busy=true;viewer.replaceChildren(node('p','Opening document…'));
       try{
-        const data=await read('',{operation:'staffGridFile',revision:state.revision,source:g.source,kind:file.kind,page});
+        const isStc=stc&&(file===stc.proof||file===stc.correction);
+        const data=await read('',isStc?{operation:'staffStcFile',revision:state.revision,source:stc.source,id:file.id,page}:
+          {operation:'staffGridFile',revision:state.revision,source:g.source,kind:file.kind,page});
         if(!active())return;
         if(data.page!==page||!Number.isInteger(data.pages)||data.pages<page||data.pages>500||
            !data.image?.startsWith('/9j/'))throw Error();
@@ -947,26 +985,83 @@ async function assignedProjectReview(host,route,record,view){
         viewer.replaceChildren(node('p',file.filename+' · Page '+page+' of '+data.pages));
         if(page>1)viewer.append(button('Previous page',()=>viewFile(file,page-1)));
         if(page<data.pages)viewer.append(button('Next page',()=>viewFile(file,page+1)));
-        viewer.append(button('Close Grid evidence',()=>viewer.replaceChildren()),image);
+        viewer.append(button(isStc?'Close STC evidence':'Close Grid evidence',()=>viewer.replaceChildren()),image);
       }catch{if(active())unavailable();}
       finally{busy=false;}
     }
     for(const f of g.files)anchor.append(button(fileNames[f.kind]+' · '+f.filename,()=>viewFile(f,1)));
     anchor.append(viewer,actions);group.append(anchor);
-    if(g.stage===6)return;
+    if(g.stage===6&&!stc)return;
     const form=node('fieldset'),preview=node('div'),message=node('p',draft.error);
     message.setAttribute('role','alert');
     const application=g.stage===2,approval=g.stage===3,endeavour=/endeavour/i.test(g.provider);
     const fileKinds=()=>application?['application',...(draft.workType==='Complex'?['vrc','legend','sld']:[])]:approval?['approval']:[];
-    function attachments(){
+    const evidenceLabels={...fileNames,proof:'Supporting evidence',correction:'Proof of BridgeSelect update'};
+    function attachments(kinds){
       const inputs=node('div');
-      for(const kind of fileKinds()){
+      for(const kind of kinds){
         const row=node('div');
-        row.append(button('Attach '+fileNames[kind],()=>pickStaffFile(kind,draft)),
+        row.append(button('Attach '+evidenceLabels[kind],()=>pickStaffFile(kind,draft)),
           node('span',draft.files[kind]?.name??' Required'));
         inputs.append(row);
       }
       return inputs;
+    }
+    if(stc){
+      const name=electricianName(stc),needsCorrection=!!(stc.reference||stc.correction);
+      actions.append(node('h4','STC Progress'),details([['Allocated electrician',name],['Application reference',stc.reference]]));
+      if(stc.lockedAt)actions.append(node('p','Electrician locked · '+name+' · '+formatCrmDate(stc.lockedAt)));
+      for(const key of ['proof','correction']){
+        const file=stc[key];
+        if(file)actions.append(button(evidenceLabels[key]+' · '+file.filename,()=>viewFile(file,1)));
+      }
+      const choice=select('Allocated electrician',['',...electricians]),label=node('label','Allocated electrician ');
+      choice.value=draft.electrician;
+      choice.onchange=()=>{draft.electrician=choice.value;delete draft.files.correction;draw();};
+      label.append(choice);form.append(label);
+      if(draft.electrician==='Other'){
+        const label=node('label','Other name '),other=node('input');
+        other.maxLength=100;other.value=draft.other;
+        other.oninput=()=>{draft.other=other.value;delete draft.files.correction;update();};
+        label.append(other);form.append(label);
+      }
+      const controls=node('div');
+      form.append(controls);
+      function update(){
+        controls.replaceChildren();
+        const selected=electricianName(draft).trim();
+        if(!selected||selected.toLowerCase()!==name?.toLowerCase()){
+          if(needsCorrection)controls.append(node('p','Changing the electrician clears the BridgeSelect reference and electrician lock. Attach fresh proof of the update.'),
+            attachments(['correction']));
+          controls.append(button('Save allocation',()=>{
+            if(!stcText(selected,100)){message.textContent='Choose an electrician and enter a name if you selected Other.';return;}
+            confirmStep('electrician',{electrician:draft.electrician,other:draft.electrician==='Other'?selected:''},
+              needsCorrection?['correction']:[],[node('strong','Allocate '+selected+'?'),
+                node('p',needsCorrection?'This clears the current reference and lock. Save the new BridgeSelect record before locking again.':'Save this allocation?')]);
+          }));
+          return;
+        }
+        const label=node('label','Application reference '),reference=node('input');
+        reference.maxLength=150;reference.value=draft.reference;label.append(reference);
+        reference.oninput=()=>{draft.reference=reference.value;updateLock();};
+        const lock=node('div');
+        function updateLock(){
+          lock.replaceChildren();
+          if(stc.proof&&!stc.lockedAt&&draft.reference===stc.reference&&!draft.files.proof)
+            lock.append(button('Lock electrician',()=>confirmStep('lockElectrician',{},[],[
+              node('strong','Lock electrician · '+name+'?'),node('p','Confirm the BridgeSelect record '+stc.reference+' lists '+name+' as the electrician.') ])));
+        }
+        controls.append(label,attachments(['proof']),button('Save BridgeSelect record',()=>{
+          const value=draft.reference.trim();
+          if(!stcText(value,150)){message.textContent='Enter a valid application reference of up to 150 characters.';return;}
+          confirmStep('createSTC',{reference:value},['proof'],[node('strong','Save BridgeSelect record · '+value+' · '+name+'?'),
+            node('p',stc.proof?'Replacing the evidence clears the electrician lock.':'Review the reference and supporting evidence.')]);
+        }),lock);
+        updateLock();
+      }
+      update();
+      actions.append(node('p','PDF, JPG or PNG · Up to 3 MiB.'),form,message,preview);
+      return;
     }
     if(application){
       const type=select('Work Type',['','Standard','Complex']),label=node('label','Work Type ');
@@ -981,7 +1076,7 @@ async function assignedProjectReview(host,route,record,view){
       const label=node('label','Approval Number '),number=node('input');number.maxLength=80;number.value=draft.number;
       number.oninput=()=>{draft.number=number.value;};label.append(number);form.append(label);
     }
-    if(application||approval)form.append(node('p','PDF, JPG or PNG · Up to 3 MiB in total.'),attachments());
+    if(application||approval)form.append(node('p','PDF, JPG or PNG · Up to 3 MiB in total.'),attachments(fileKinds()));
     function review(step){
       if(!active()||busy)return;
       if(application&&!draft.workType){message.textContent='Choose the work type.';return;}
@@ -990,35 +1085,45 @@ async function assignedProjectReview(host,route,record,view){
       if(approval&&!/^[a-z0-9][a-z0-9 ./_-]{0,79}$/i.test(number)){
         message.textContent='Enter the approval number starting with a letter or digit. Use only letters, digits, spaces, dots, slashes, underscores or hyphens.';return;
       }
-      const files=fileKinds().map(kind=>({kind,file:draft.files[kind]}));
+      const payload=application?{workType:draft.workType,australia:draft.australia}:approval?{number}:{};
+      confirmStep(step,payload,fileKinds(),[node('strong','Review status change'),
+        node('p',statuses[g.stage]+' → '+statuses[g.stage+1]),
+        node('p',application?'Record submitted application · '+payload.workType+(payload.australia?' · Lodged from Australia':''):
+          approval?'Confirm Grid approval · '+number:'Record '+staffNames[step]+' as already sent outside the CRM?')]);
+    }
+    function confirmStep(step,payload,kinds,rows){
+      if(!active()||busy||form.disabled)return;
+      const files=kinds.map(kind=>({kind,file:draft.files[kind]}));
       if(files.some(f=>!f.file)){message.textContent='Attach each required document.';return;}
       if(files.reduce((total,f)=>total+f.file.size,0)>3145728){message.textContent='Choose files totalling 3 MiB or less.';return;}
       message.textContent='';form.disabled=true;
-      const payload=application?{workType:draft.workType,australia:draft.australia}:approval?{number}:{};
-      preview.replaceChildren(node('strong','Review status change'),
-        node('p',statuses[g.stage]+' → '+statuses[g.stage+1]),
-        node('p',application?'Record submitted application · '+payload.workType+(payload.australia?' · Lodged from Australia':''):
-          approval?'Confirm Grid approval · '+number:'Record '+staffNames[step]+' as already sent outside the CRM?'));
-      for(const f of files)preview.append(node('p',fileNames[f.kind]+' · '+f.file.name));
+      preview.replaceChildren(...rows);
+      for(const f of files)preview.append(node('p',evidenceLabels[f.kind]+' · '+f.file.name));
       const yes=button('Yes',async()=>{
         if(!active()||busy||!yes.isConnected)return;
         busy=true;yes.disabled=cancel.disabled=true;
         try{
-          if(files.length)payload.files=await Promise.all(files.map(async({kind,file})=>{
+          const encoded=await Promise.all(files.map(async({kind,file})=>{
             const bytes=new Uint8Array(await file.arrayBuffer());
             const marker=/\.pdf$/i.test(file.name)?[37,80,68,70,45]:/\.png$/i.test(file.name)?
               [137,80,78,71,13,10,26,10]:[255,216,255];
             if(bytes.length!==file.size||marker.some((v,i)=>v!==bytes[i]))throw Error();
             let binary='';
             for(let i=0;i<bytes.length;i+=16384)binary+=String.fromCharCode(...bytes.subarray(i,i+16384));
-            return {kind,filename:file.name,content:btoa(binary)};
+            if(stc&&(stc.proof||stc.correction)){
+              const digest=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',bytes)),v=>v.toString(16).padStart(2,'0')).join('');
+              if(digest===stc.proof?.digest||digest===stc.correction?.digest)throw Error();
+            }
+            return {...(stc?{}:{kind}),filename:file.name,content:btoa(binary)};
           }));
-          if(files.length&&new Set(payload.files.map(f=>f.content)).size!==files.length)throw Error();
+          if(new Set(encoded.map(f=>f.content)).size!==files.length)throw Error();
+          if(stc&&files.length)payload.file=encoded[0];
+          else if(files.length)payload.files=encoded;
         }catch{
           message.textContent='Select a different readable PDF, JPG or PNG for each document. Check that each filename matches its file type.';
           preview.replaceChildren();form.disabled=false;return;
         }finally{busy=false;}
-        if(active())return save({operation:'staffGrid',step,source:g.source,id:crypto.randomUUID(),confirmed:'yes',payload});
+        if(active())return save({operation:stc?'staffStc':'staffGrid',step,source:stc?.source??g.source,id:crypto.randomUUID(),confirmed:'yes',payload});
       });
       const cancel=button('Cancel',()=>{preview.replaceChildren();form.disabled=false;});
       preview.append(yes,cancel);

@@ -1,5 +1,14 @@
 # Admin review and crossover rollout
 
+## STC evidence after Grid
+
+Use the existing assigned Admin order. Both externally sent Grid notices must be recorded against the same approved version. The STC section also requires a separate active assignment for that approval. An Admin or Grid assignment alone cannot authorise the work.
+
+1. After the staff Grid and crossover withdrawal migrations, install [staff STC](../database/review/staff-stc.sql) in the approved test environment. Check the exact function fingerprint, private table rights and withdrawal trigger before any separate server execution grant or staff designation. Installation grants no application access. The preview stays disabled without both.
+2. Save the allocated electrician, then the BridgeSelect application reference and its supporting PDF, PNG or JPEG. The same private page viewer and 3 MiB limit apply. Reopen and check the record before explicitly locking the electrician. This records a staff decision. The CRM does not contact BridgeSelect or certify the application.
+3. Changing an allocation after the reference or a prior correction requires fresh evidence of the change. It clears the current reference and lock. Replacing the application evidence also clears the lock. History is retained. The source edit withdraws any current crossover snapshot and cancels pending confirmation. A new snapshot must cite the latest lock, document ID and digest, renewed STC verification and final call.
+4. To stop access record the exact scope in staff_stc_revocation and retire server execution rights as appropriate. Preserve the ledger, files and withdrawal protections. Accounts milestones, independent Systems decisions and Projects submission require their own workflows. No test order becomes eligible.
+
 ## Assigned staff approval and Grid evidence
 
 For staff intake install [the receipt trigger](../database/review/admin-staff-origin.sql) after Sales staff qualification and the signed price baseline, before admitting any staff. A new direct signed staff receipt must capture its correction origin in the same transaction. Missing creation, qualification, rep assignment, upload or verification evidence aborts the receipt. The trigger grants no access, backfills nothing and does not clear exceptions on Management decisions. On rollback, pause staff intake first. Preserve the trigger and ledger until all accepted receipts are reconciled.

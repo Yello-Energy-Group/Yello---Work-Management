@@ -22,7 +22,7 @@ COPY --chown=node:node scripts/assigned-invoices.mjs scripts/hosted-access-app.m
 COPY --chown=node:node scripts/review/monday-history-detail.mjs ./scripts/review/
 COPY --chown=node:node public/admin-order-checklist.js public/sale-submission-policy.js ./public/
 COPY --chown=node:node scripts/admin-exchange.mjs ./scripts/
-COPY --chown=node:node scripts/review/staff-grid.mjs ./scripts/review/
+COPY --chown=node:node scripts/review/staff-grid.mjs scripts/review/staff-stc.mjs ./scripts/review/
 COPY --chown=node:node scripts/review/admin-review.mjs scripts/review/admin-review-action.mjs scripts/review/admin-selection.mjs scripts/review/preview-admin-order-store.mjs scripts/review/preview-admin-private-store.mjs scripts/review/preview-bridge-intake.mjs scripts/review/preview-admin-document.mjs ./scripts/review/
 ENV PORT=8080
 EXPOSE 8080

@@ -57,4 +57,5 @@ scripts/**
 !scripts/review/admin-review.mjs
 !scripts/review/admin-selection.mjs
 !scripts/review/staff-grid.mjs
+!scripts/review/staff-stc.mjs
 !scripts/review/preview-bridge-intake.mjs

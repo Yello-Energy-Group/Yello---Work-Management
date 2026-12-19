@@ -3,6 +3,7 @@
 import {isDeepStrictEqual as same} from 'node:util';
 import {privateAdminStore} from './preview-admin-private-store.mjs';
 import {assignedGrid} from './staff-grid.mjs';
+import {assignedStc} from './staff-stc.mjs';
 const uuid=v=>typeof v==='string'&&/^[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(v);
 const valid=v=>Number.isSafeInteger(v)&&v>Date.now();
 const ensure=ok=>{if(!ok)throw Error('Admin selection unavailable');};
@@ -99,8 +100,9 @@ export function bindAdminSelection({enabled=false,rpc,verify,unseal,exchange,db,
      const price=['accountsConfirm','accountsWithdraw'].includes(action?.operation)?action:null;
      const grid=['gridFile','gridSimulation'].includes(action?.operation)?action:null;
      const staff=['staffGrid','staffGridFile'].includes(action?.operation)?action:null;
-     const input=await store(native,{root,eventId},decision||issue||approval||price||grid||staff?null:action);
-     ensure(!action||Boolean(price||grid||staff)===Boolean(input.record.adminWork?.approval));
+     const stc=['staffStc','staffStcFile'].includes(action?.operation)?action:null;
+     const input=await store(native,{root,eventId},decision||issue||approval||price||grid||staff||stc?null:action);
+     ensure(!action||Boolean(price||grid||staff||stc)===Boolean(input.record.adminWork?.approval));
      const items=admin.adminOrderChecks(input.record).map(c=>c.id);
      let resultHistory;
      if(issue){
@@ -169,11 +171,13 @@ export function bindAdminSelection({enabled=false,rpc,verify,unseal,exchange,db,
        ensure(!price&&!grid);
        if(input.finalApproval.approved)await assignedGrid(tx,args,input,staff);
        else ensure(!staff);
-       if(approval||staff)await confirm();
+       if(input.staffGrid?.stage===6)await assignedStc(tx,args,input,stc);
+       else ensure(!stc);
+       if(approval||staff||stc)await confirm();
        ensure(valid(until));
        return {input,until,actor:who.actor,provider:who.providerSessionId,assignment:selection.scopeId};
      }
-     ensure(!staff);
+     ensure(!staff&&!stc);
      if(price)ensure(input.finalApproval.approved&&price.revision===input.revision&&price.confirmed==='yes'&&
        Object.keys(price).sort().join(',')==='confirmed,id,operation,prior,revision,source'&&
        uuid(price.id)&&(price.prior===null||uuid(price.prior))&&

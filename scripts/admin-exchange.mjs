@@ -1,7 +1,10 @@
 // Fixed server-only calls. No generic transaction, table or arbitrary query interface.
 import {staffResult} from './review/staff-grid.mjs';
+import {stcResult} from './review/staff-stc.mjs';
 const orderText='select wm_access.wm_admin_order($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14) as result';
 const spec={
+ staffStc:['wm_staff_stc','text,uuid,uuid,uuid,uuid,int4,text,text,uuid,jsonb',
+  'plpgsql','off',4300000,'1970e3b2501e27dc0ab426a96ee91afef5dbcfc0d0f61224d61cf4ee7584c40a'],
  staffFinal:['wm_staff_final','text,uuid,uuid,uuid,uuid,int4,int4,bool',
   'plpgsql','off',2048,'5bf1a1a951d1ca848e8a0c8e2b3c80a8a2d02aaafbbb57de8e24de803cd3f6a3'],
  staffGrid:['wm_staff_grid','text,uuid,uuid,uuid,uuid,int4,text,text,uuid,jsonb',
@@ -51,7 +54,7 @@ export async function adminExchange(tx,name,values,requireTime){
      check(x===null||typeof x==='string'||typeof x==='boolean'||Number.isSafeInteger(x));
      return tx.typed(x===null?null:String(x),25);
    });
-   if(['qaAccounts','qaGrid','staffFinal','staffGrid'].includes(method)){
+   if(['qaAccounts','qaGrid','staffFinal','staffGrid','staffStc'].includes(method)){
      // Keep Admin readable before installation and after removing test execution rights.
      const [proc,types]=spec[method];
      const [present]=await tx.unsafe(`select coalesce(has_function_privilege(current_user,
@@ -67,6 +70,7 @@ export async function adminExchange(tx,name,values,requireTime){
      Buffer.byteLength(rows[0].payload,'utf8')<=spec[method][4]);
    const result=JSON.parse(rows[0].payload);
    if(method==='staffGrid')return staffResult(result,args);
+   if(method==='staffStc')return stcResult(result,args);
    if(method==='staffFinal'&&result===null){check(args[7]===false);return null;}
    if(method==='qaGrid'){
      if(result===null){check(args[6]==='read');return null;}
@@ -129,6 +133,7 @@ export async function adminExchange(tx,name,values,requireTime){
    if(doc)return await call(values);
    return await values[0](Object.freeze({qaAccounts:args=>call(args,'qaAccounts'),qaGrid:args=>call(args,'qaGrid'),
     staffFinal:args=>call(args,'staffFinal'),staffGrid:args=>call(args,'staffGrid'),
+    staffStc:args=>call(args,'staffStc'),
     final:args=>call(args,'final'),corrections:args=>call(args,'corrections'),exceptions:args=>call(args,'exceptions'),query:async(sql,args)=>{
      check(sql===orderText);
      return {rows:[{result:await call(args)}]};

@@ -7,6 +7,7 @@ import {updateAdmin} from './admin-review-action.mjs';
 import {bindAdminSelection} from './admin-selection.mjs';
 import {adminDocumentPage} from './preview-admin-document.mjs';
 import {inspectUpload} from './staff-grid.mjs';
+import {inspectStc} from './staff-stc.mjs';
 
 function requireReview(ok){if(!ok)throw new AccessError(403,'Admin review unavailable.');}
 const routePattern=/^\/api\/admin-review\/([a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12})\/([1-9]\d{0,9})\/1(?:\/file\/([0-4])\/([1-9]\d{0,2}))?$/;
@@ -21,12 +22,13 @@ async function readAction(req){
   }
   const action=JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(Buffer.concat(chunks)));
   requireReview(action&&typeof action==='object'&&!Array.isArray(action)&&Number.isSafeInteger(action.revision)&&
-    (length<=10240||action.operation==='staffGrid'&&['application','approval'].includes(action.step))&&
+    (length<=10240||action.operation==='staffGrid'&&['application','approval'].includes(action.step)||
+      action.operation==='staffStc'&&['createSTC','electrician'].includes(action.step)&&action.payload?.file)&&
     ['review','confirmOrderCheck','exception','correction','approve','staffApprove','staffGrid','staffGridFile',
-      'accountsConfirm','accountsWithdraw','gridFile','gridSimulation'].includes(action.operation));
+      'accountsConfirm','accountsWithdraw','gridFile','gridSimulation','staffStc','staffStcFile'].includes(action.operation));
   return action;
 }
-function project({record:r,exceptions,corrections,finalApproval,accounts,grid,staffGrid}){
+function project({record:r,exceptions,corrections,finalApproval,accounts,grid,staffGrid,staffStc}){
   const w=r.adminWork;
   const files=r.documents.map(({label,name,type},index)=>({index,label,name,type}));
   const checks=admin.adminOrderChecks(r).map(item=>{
@@ -39,7 +41,7 @@ function project({record:r,exceptions,corrections,finalApproval,accounts,grid,st
   });
   return {revision:r.revision,startedAt:w?.review?.at??null,approved:finalApproval.approved,
     canApprove:finalApproval.available,finalApproval,checks,files,exceptions,corrections,
-    ...(accounts?{accounts}:{}),...(grid?{grid}:{}),...(staffGrid?{staffGrid}:{})};
+    ...(accounts?{accounts}:{}),...(grid?{grid}:{}),...(staffGrid?{staffGrid}:{}),...(staffStc?{staffStc}:{})};
 }
 export function createAdminReview(deps,transport,key){
   return async function review(req,native){
@@ -74,20 +76,23 @@ export function createAdminReview(deps,transport,key){
       const run=bindAdminSelection({...deps,admin,updateAdmin,db:transport.db,prepareAction,gridProof,enabled:true});
       const selection={area:'admin',intake:true,id:root,version:{p_sv:sv,p_ov:1}};
       if(action?.operation==='staffGrid')await inspectUpload(action,()=>run(native,selection));
+      if(action?.operation==='staffStc')await inspectStc(action,()=>run(native,selection));
       const {input,actor,provider,assignment,until}=await run(native,selection,action);
-      if(action?.operation==='gridFile'||action?.operation==='staffGridFile'){
-        const staff=action.operation==='staffGridFile';
-        const {source,kind,content,digest}=staff?input.staffGridFile:input.gridFile;
+      if(['gridFile','staffGridFile','staffStcFile'].includes(action?.operation)){
+        const stc=action.operation==='staffStcFile',staff=stc||action.operation==='staffGridFile';
+        const document=stc?input.staffStcFile:staff?input.staffGridFile:input.gridFile;
+        const {source,content,digest}=document,kind=stc?document.id:document.kind;
         // Reuse the normal one-page renderer and its concurrency, byte and digest checks.
         const expected={native,actor,provider,root,event:input.eventId,submission:input.sourceId,assignment,
           sourceVersion:sv,orderVersion:1,document:kind,digest};
         const read=async args=>{
           if(!args.at(-1)){
             const fresh=await run(native,selection);
-            const current=staff?fresh.input.staffGrid:fresh.input.grid;
+            const current=stc?fresh.input.staffStc:staff?fresh.input.staffGrid:fresh.input.grid;
             requireReview(fresh.actor===actor&&fresh.provider===provider&&fresh.assignment===assignment&&
               current?.source===source&&fresh.input.eventId===input.eventId&&fresh.until>Date.now()&&
-              current.files.some(d=>d.kind===kind&&d.digest===digest));
+              (stc?[current.proof,current.correction].some(d=>d?.id===kind&&d.digest===digest):
+                current.files.some(d=>d.kind===kind&&d.digest===digest)));
           }
           return {...expected,content:args.at(-1)?content:null,until};
         };

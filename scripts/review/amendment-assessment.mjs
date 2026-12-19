@@ -1,7 +1,8 @@
 // Private assessment journal. Reuse the order model for every transition.
 import {createHash,randomUUID} from 'node:crypto';
 import {activeReview,reviewItems,reviewSignature} from '../../public/order-review-policy.js';
-import {updateOrderReview} from '../order-review-model.mjs';
+import {updateOrderReview,validSourceDate} from '../order-review-model.mjs';
+import {inputDate} from '../../public/grid-model.js';
 import {openCorrection,updateCorrection} from '../review-corrections.mjs';
 import {supplied} from '../../public/sale-submission-policy.js';
 import {signedPrices} from './staff-accounts.mjs';
@@ -10,16 +11,44 @@ const check=ok=>{if(!ok)throw Error('Assessment unavailable or stale');};
 // Only rubric items evidenced by one original signed page. Keep separate
 // document comparisons and controlled amendment targets out of this list.
 export const priceItems=Object.freeze(['price-Total Price','price-OFP Balance','price-Extra Balance','price-Deposit','final-balance']);
+const productItems=['pv-match','battery-match','racking-match','extra-product-match'];
+const instructions='field-Site Instructions / Rep Advice';
 const signedItems=['Email 1','Contact 1','Site Type','System Type','Phase Type','Roof Type','Height','Building Type']
-  .map(key=>'field-'+key).concat(priceItems);
+  .map(key=>'field-'+key).concat(priceItems,productItems,'signed-status',instructions);
+const present=(v,max=300)=>typeof v==='string'&&supplied(v)&&[...v].length<=max&&
+  !/^(?:unknown|n\/a|not applicable|unavailable|-|—)$/i.test(v.trim());
+
+// amendmentSource has already reconciled every sold line with the original
+// snapshot. Never collapse repeated models or manufacture an unsold answer.
+function completeProduct({group,fields}){
+  const quantities=Object.entries(fields).filter(([key])=>key==='Quantity'||key.startsWith('No Of '));
+  if(!present(fields.Name)||quantities.length!==1||!Number.isSafeInteger(quantities[0][1])||quantities[0][1]<=0)return false;
+  const capacity=fields.Capacity;
+  if(group==='Racking')return capacity==null||present(capacity);
+  return present(capacity)&&/^[0-9]+(?:\.[0-9]+)? *(?:W|kW|Wh|kWh|VA|kVA|Ah)$/i.test(capacity.trim())&&
+    Number.parseFloat(capacity)>0;
+}
+export function signatureDates(value){
+  const current=value['Sale Submission History'].at(-1);
+  return {signedOn:value['Signed Contract Date'],submittedOn:inputDate(current.recordedAt).slice(0,10)};
+}
 export function signedPageItems(source,original){
   // Use the same cent-level checks as Accounts. A missing or inconsistent
   // price group leaves unrelated signed fields reviewable.
   let amounts;
   try{amounts=signedPrices(original);}catch{amounts=null;}
   return reviewItems(source).filter(item=>{
-    if(!signedItems.includes(item.id)||item.sources.length!==1||item.sources[0]!=='Signed Contract'||
+    if(!signedItems.includes(item.id)||(item.id!==instructions&&item.sources.length!==1)||item.sources[0]!=='Signed Contract'||
       item.comparisons?.length||item.invalid)return false;
+    if(item.id==='signed-status'){
+      const current=source.submissionHistory?.at(-1);
+      if(!present(source.fields['Legal Name'])||current?.path!=='Approved Submission'||
+        current.version!==original.sourceVersion||current.sourceId!==original.sourceId||
+        !Number.isFinite(Date.parse(current.recordedAt)))return false;
+      const {signedOn,submittedOn}=signatureDates(item.value);
+      return validSourceDate(signedOn)&&validSourceDate(submittedOn)&&signedOn<=submittedOn;
+    }
+    if(productItems.includes(item.id))return !item.optional&&item.value.length>0&&item.value.every(completeProduct);
     if(priceItems.includes(item.id)){
       if(!amounts)return false;
       if(item.id==='final-balance'){
@@ -32,8 +61,7 @@ export function signedPageItems(source,original){
       return item.value===amounts[key]/100;
     }
     const v=item.id==='field-Building Type'&&Array.isArray(item.value)&&item.value.length===1?item.value[0]:item.value;
-    return typeof v==='string'&&supplied(v)&&[...v].length<=300&&
-      !/^(?:unknown|n\/a|not applicable|unavailable|-|—)$/i.test(v.trim())&&
+    return present(v,item.id===instructions?1500:300)&&
       (item.id!=='field-Site Type'||['Residential','Commercial'].includes(v));
   });
 }

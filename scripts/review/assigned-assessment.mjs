@@ -2,7 +2,7 @@
 import {isDeepStrictEqual as same} from 'node:util';
 import {activeReview} from '../../public/order-review-policy.js';
 import {amendmentSource} from './amendment-source.mjs';
-import {priceItems,replayAssessment,signedPageItems} from './amendment-assessment.mjs';
+import {priceItems,replayAssessment,signatureDates,signedPageItems} from './amendment-assessment.mjs';
 
 const need=ok=>{if(!ok)throw Error('Amendment assessment unavailable');};
 const uuid=v=>typeof v==='string'&&/^[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(v);
@@ -35,6 +35,7 @@ export async function assignedAssessment({tx,args,scope,original,revision,correc
       p.batch,p.until,stamp,p.steps.length,p.steps.at(-1)?.step_id??null,p.available,p.threads]);
     const items=supported.filter(item=>p.available.includes(item.id)).map(({id:itemId,value})=>({
       itemId,binding:seal(['signed-item',binding,itemId,value]),state:round?.answers[itemId]?.state??null,
+      ...(itemId==='signed-status'?signatureDates(value):{}),
       revisionNote:null,responses:[],resolutions:[]
     }));
     need(items.length>0&&Object.entries(round?.answers??{}).every(([id,answer])=>

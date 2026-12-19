@@ -1211,10 +1211,54 @@ async function assignedProjectReview(host,route,record,view){
     return last.request===before.revisionNote&&last.reason===reason&&sameReplies(before.responses,last.responses);
   }
   const assessmentFields=['Email 1','Contact 1','Site Type','System Type','Phase Type','Roof Type','Height','Building Type'];
+  const productFields=new Map([['pv-match','PV Match'],['battery-match','Battery Match'],
+    ['racking-match','Racking Match'],['extra-product-match','Extra Product Match']]);
   const priceFields=new Map([['price-Total Price','Total Price'],['price-OFP Balance','OFP Balance'],
     ['price-Extra Balance','Extra Balance'],['price-Deposit','Deposit'],['final-balance','Balance Price Correct']]);
-  const assessmentIds=[...assessmentFields.map(field=>'field-'+field),...priceFields.keys()];
-  const fieldLabel=item=>priceFields.get(item.itemId)??assessmentFields[assessmentIds.indexOf(item.itemId)];
+  const instructions='Site Instructions / Rep Advice';
+  const assessmentLabels=new Map([['signed-status','Contract Signed'],...assessmentFields.map(field=>['field-'+field,field]),
+    ...productFields,...priceFields,['field-'+instructions,instructions]]);
+  const assessmentIds=[...assessmentLabels.keys()];
+  const fieldLabel=item=>assessmentLabels.get(item.itemId);
+  const signedText=(value,max=300)=>typeof value==='string'&&value.trim()&&[...value].length<=max&&
+    !/^(unknown|n\/a|not applicable|unavailable|-|—|not given|not supplied|optional · not supplied|not selected|not used|awaiting|select yes or no|no instructions recorded)$/i.test(value.trim());
+  const signedDay=value=>typeof value==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(value)&&
+    Number.isFinite(Date.parse(value))&&new Date(value).toISOString().slice(0,10)===value;
+  // The equipment check preserves original group names. Use the same exact
+  // group mapping as the amendment source without combining repeated lines.
+  const productGroups=new Map([
+    ...['Panel','Panels','Solar panel','Inverter 1','Inverter 2'].map(label=>[label,'pv-match']),
+    ['Battery','battery-match'],['Battery storage','battery-match'],
+    ['Racking','racking-match'],['Racking Kits','racking-match'],
+    ['Cabinet','extra-product-match'],['EV Charger','extra-product-match']
+  ]);
+  const quantityFields=new Map([['Panel','No Of Panels'],['Battery','No Of Battery'],
+    ['Racking Kits','No Of Racking Kits'],['Cabinet','No Of Cabinet']]);
+  function signedProducts(data,item){
+    const checks=data.checks.filter(check=>check.id==='equipment'),signed=record.signed?.products;
+    const sections=checks.length===1?checks[0].sections:null;
+    if(!Array.isArray(sections)||!Array.isArray(signed)||!sections.length||signed.length!==sections.length)return null;
+    const lines=[];
+    let panels=false;
+    for(const [index,section] of sections.entries()){
+      const group=section?.label,source=signed[index],kind=productGroups.get(group);
+      if(!kind||!source||source.group!==group)return null;
+      if(['Panel','Panels','Solar panel'].includes(group))panels=true;
+      if(kind!==item.itemId)continue;
+      if(!Array.isArray(section.values)||!section.values.every(row=>Array.isArray(row)&&row.length===2))return null;
+      const values=new Map(section.values),name=values.get('Name'),quantity=values.get(quantityFields.get(group)??'Quantity');
+      const capacity=values.get('Capacity'),hasCapacity=values.has('Capacity');
+      if(values.size!==section.values.length||values.size!==(hasCapacity?3:2)||!signedText(name)||source.name!==name||
+         !Number.isSafeInteger(quantity)||quantity<=0||quantity!==source.quantity||
+         capacity!==(source.capacity??undefined))return null;
+      if(hasCapacity&&!signedText(capacity))return null;
+      if(kind!=='racking-match'&&(!hasCapacity||!/^\d+(?:\.\d+)? *(W|kW|Wh|kWh|VA|kVA|Ah)$/i.test(capacity.trim())||
+         !Number.isFinite(parseFloat(capacity))||parseFloat(capacity)<=0))return null;
+      lines.push(group+' · '+name+' × '+quantity+(hasCapacity?' · '+capacity.trim():''));
+    }
+    if(!lines.length||(!panels&&['pv-match','racking-match'].includes(item.itemId)))return null;
+    return lines.join(' / ');
+  }
   function signedPriceValue(data,item){
     // The five signed comparisons are one set. An earlier upload's OFP Price
     // cannot stand in for a missing balance, even if the amounts happen to agree.
@@ -1248,19 +1292,29 @@ async function assignedProjectReview(host,route,record,view){
   }
   function signedValue(data,item){
     if(priceFields.has(item.itemId))return signedPriceValue(data,item);
-    const field=fieldLabel(item),area=field==='System Type'?'equipment':'client';
+    if(productFields.has(item.itemId))return signedProducts(data,item);
+    const signature=item.itemId==='signed-status';
+    const field=signature?'Legal Name':fieldLabel(item);
+    const area=field==='System Type'?'equipment':field===instructions?'instructions':'client';
     const checks=data.checks.filter(check=>check.id===area);
     const fields=checks.length===1&&Array.isArray(checks[0].values)?
       checks[0].values.filter(row=>Array.isArray(row)&&row[0]===field):[];
     const value=fields.length===1?fields[0][1]:null;
-    if(typeof value!=='string'||!value.trim()||[...value].length>300||
-       /^(unknown|n\/a|not applicable|unavailable|-|—|not given|not supplied|optional · not supplied|not selected|not used|awaiting|select yes or no|no instructions recorded)$/i.test(value.trim()))return null;
+    if(!signedText(value,field===instructions?1500:300))return null;
+    if(signature){
+      if(!signedDay(item.signedOn)||!signedDay(item.submittedOn)||item.signedOn>item.submittedOn||
+         !Number.isSafeInteger(record.sourceVersion)||record.sourceVersion<1)return null;
+      return 'Legal Name · '+value+' · Signed '+formatCrmDate(item.signedOn)+' · Submission V'+record.sourceVersion+
+        ' recorded '+formatCrmDate(item.submittedOn)+' (Sydney). Check the signature, signer and signed date on the original page before selecting Matched.';
+    }
     if(field==='Site Type'&&(!['Residential','Commercial'].includes(value)||value!==record.signed?.site))return null;
     if(field==='System Type'&&value!==record.signed?.systemType)return null;
     return value;
   }
   function validFinding(item,revision){
-    return item&&Object.keys(item).sort().join(',')==='binding,itemId,resolutions,responses,revisionNote,state'&&
+    const keys=item?.itemId==='signed-status'?'binding,itemId,resolutions,responses,revisionNote,signedOn,state,submittedOn':
+      'binding,itemId,resolutions,responses,revisionNote,state';
+    return item&&Object.keys(item).sort().join(',')===keys&&
       assessmentToken(item.binding)&&[null,'Checked','Needs Fix','Revision'].includes(item.state)&&
       assessmentReplies(item.responses)&&(!item.responses.length||item.state==='Revision')&&
       (item.state==='Revision'?revision>=2&&assessmentNote(item.revisionNote):item.revisionNote===null)&&

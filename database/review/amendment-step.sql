@@ -23,6 +23,12 @@ declare
  files jsonb;steps jsonb;packet jsonb;file_count integer;cmd jsonb:=command;threads jsonb;
  available text[]:='{}';item text:=cmd->>'itemId';field_id text;val jsonb;
  terms jsonb;prices_ok boolean:=false;
+ product jsonb;category text;prompt text;flag text;capacity text;system_type text;
+ groups_seen text[]:='{}';invalid_prompts text[]:='{}';sold_prompts text[]:='{}';
+ product_ids constant text[]:=array['pv-match','battery-match','racking-match','extra-product-match'];
+ placeholders constant text[]:=array['','not given','not supplied','optional · not supplied',
+   'not selected','not used','awaiting','select yes or no','no instructions recorded',
+   'unknown','n/a','not applicable','unavailable','-','—'];
  price_ids constant text[]:=array['price-Total Price','price-OFP Balance','price-Extra Balance','price-Deposit','final-balance'];
  price_keys constant text[]:=array['Discount Applied','OFP Balance','Total Extras','Extras Included / Discount',
    'Extra Balance','Final OFP Balance','Payment Notes'];
@@ -53,15 +59,18 @@ begin
    and not exists(select from wm_endpoint.admin_order_revocation r where r.scope_id=g.id)
  for update of a,g;
 
- select w.source_id,w.snapshot,s.accepted_on,d.contract_sha256,d.supporting,v.admin_details,
+ select w.source_id,w.snapshot,s.accepted_on,s.recorded_at,d.contract_sha256,d.supporting,v.admin_details,
+   v.verified_items,p.confirmations='{"signature":true,"productsQuantities":true,"customerSite":true,"prices":true,"revisionAmendments":true}'::jsonb as attested,
    v.price_details,v.deposit_cents,v.verified_items->'Deposit Checked' as deposit_checked
  into strict src from wm_endpoint.signed_order w
  join sales_intake.signed_submission s on s.id=w.source_id and s.revision=w.source_version
  join wm_endpoint.bridge_sales_documents d on d.event_id=w.event_id and d.submission=s.id
  join sales_intake.rep_contract f on f.id=s.id and f.actor=s.rep
+ join sales_intake.pdf_attestation p on p.submission=f.id and p.reviewer=f.actor
+   and p.session_id=f.session_id and p.accepted_on=s.accepted_on
  join sales_intake.rep_verification v on v.submission=f.id and v.actor=f.actor
    and v.session_id=f.session_id and v.digest=d.contract_sha256
- where w.root_id=z and w.event_id=e and w.order_version=1 for share of v,f;
+ where w.root_id=z and w.event_id=e and w.order_version=1 for share of v,f,p;
  if src.accepted_on is null or not isfinite(src.accepted_on)
     or src.accepted_on>(clock_timestamp() at time zone 'Australia/Sydney')::date
     or jsonb_typeof(src.supporting) is distinct from 'object'
@@ -100,19 +109,71 @@ begin
      and (terms->>'Extra Balance')::bigint=0 and terms->'Final OFP Balance'=terms->'OFP Balance') is true;
  exception when data_exception then prices_ok:=false;
  end;
+ -- Mirror amendment-source's sold groups. A single incomplete line prevents
+ -- matching that prompt, including any repeated models and numbered inverters.
+ system_type:=src.snapshot->>'systemType';
+ if src.attested and src.verified_items->'System type and all signed product rows'='true'::jsonb
+    and jsonb_typeof(src.snapshot->'products')='array' then
+   for product in select value from jsonb_array_elements(src.snapshot->'products') loop
+     category:=case product->>'group'
+       when 'Panel' then 'Panels' when 'Solar panel' then 'Panels'
+       when 'Battery storage' then 'Battery' when 'Racking Kits' then 'Racking'
+       else product->>'group' end;
+     select g.id,g.check_name into prompt,flag from (values
+       ('Panels','pv-match','Panel quantity, size, model and brand if sold'),
+       ('Inverter 1','pv-match','Each inverter size, type, quantity, brand, model and phase if sold'),
+       ('Inverter 2','pv-match','Each inverter size, type, quantity, brand, model and phase if sold'),
+       ('Battery','battery-match','Battery quantity, size, model and brand if sold'),
+       ('Racking','racking-match','Racking system, rail and kit quantities and brand if sold'),
+       ('EV Charger','extra-product-match','EV charger size, quantity, model and brand if sold'),
+       ('Cabinet','extra-product-match','Cabinet size, quantity, model and brand if sold')
+     ) g(label,id,check_name) where g.label=category;
+     if not found then invalid_prompts:=product_ids;exit;end if;
+     groups_seen:=array_append(groups_seen,category);
+     sold_prompts:=array_append(sold_prompts,prompt);
+     capacity:=btrim(product->>'capacity',whitespace);
+     if (src.verified_items->flag='true'::jsonb
+       and jsonb_typeof(product->'name')='string' and length(product->>'name') between 1 and 300
+       and lower(btrim(product->>'name',whitespace))<>all(placeholders)
+       and jsonb_typeof(product->'quantity')='number' and product->>'quantity' ~ '^[1-9][0-9]{0,15}$'
+       and (length(product->>'quantity')<16 or (product->>'quantity') collate "C"<='9007199254740991')
+       and ((category='Racking' and capacity is null) or
+         (jsonb_typeof(product->'capacity')='string' and length(product->>'capacity')<=300
+           and lower(capacity)<>all(placeholders) and (category='Racking' or
+             (capacity ~* '^[0-9]+([.][0-9]+)? *(W|kW|Wh|kWh|VA|kVA|Ah)$' and capacity ~ '[1-9]')))))
+     is not true then invalid_prompts:=array_append(invalid_prompts,prompt);end if;
+   end loop;
+   if ((system_type like '%PV%')=('Panels'=any(groups_seen))
+     and (system_type like '%Battery%')=('Battery'=any(groups_seen))
+     and (system_type like '%EV%')=('EV Charger'=any(groups_seen))
+     and (system_type like '%Cabinet%')=('Cabinet'=any(groups_seen))
+     and ('Panels'=any(groups_seen) or not groups_seen && array['Inverter 1','Inverter 2','Racking']))
+   is not true then invalid_prompts:=product_ids;end if;
+ end if;
  -- Match the signed-row projection and supplied() without returning contact values.
  foreach field_id in array wm_endpoint.amendment_items() loop
+   if field_id=any(product_ids) then
+     if 'field-System Type'=any(available) and field_id=any(sold_prompts) and field_id<>all(invalid_prompts)
+     then available:=array_append(available,field_id);end if;
+     continue;
+   end if;
    if field_id=any(price_ids) then
      if prices_ok then available:=array_append(available,field_id);end if;
      continue;
    end if;
-   val:=case field_id when 'field-Site Type' then src.snapshot->'site'
+   if field_id='signed-status' and (src.attested and src.verified_items->'Legal Name'='true'::jsonb
+       and isfinite(src.recorded_at) and src.accepted_on<=(src.recorded_at at time zone 'Australia/Sydney')::date)
+     is not true then continue;end if;
+   if field_id='field-Site Instructions / Rep Advice' and
+     (src.attested and src.verified_items->'Site Instructions / Rep Advice'='true'::jsonb) is not true
+   then continue;end if;
+   val:=case field_id when 'signed-status' then src.admin_details->'Legal Name'
+      when 'field-Site Type' then src.snapshot->'site'
       when 'field-System Type' then src.snapshot->'systemType'
       else src.admin_details->substr(field_id,7) end;
-   if jsonb_typeof(val)='string' and length(val#>>'{}') between 1 and 300
-      and lower(btrim(val#>>'{}',whitespace)) not in ('','not given','not supplied','optional · not supplied',
-        'not selected','not used','awaiting','select yes or no','no instructions recorded',
-        'unknown','n/a','not applicable','unavailable','-','—')
+   if jsonb_typeof(val)='string' and length(val#>>'{}') between 1 and
+      (case when field_id='field-Site Instructions / Rep Advice' then 1500 else 300 end)
+      and lower(btrim(val#>>'{}',whitespace))<>all(placeholders)
       and (field_id<>'field-Site Type' or val#>>'{}' in ('Residential','Commercial'))
       and (field_id<>'field-System Type' or val#>>'{}' in ('PV Only','Battery Only','Cabinet Only','EV Only',
         'PV + Battery','PV + EV','Battery + EV','Cabinet + PV','Cabinet + EV','PV + Battery + EV','Cabinet + PV + EV'))
@@ -133,7 +194,8 @@ begin
    if head=0 then
      if cmd<>jsonb_build_object('action','review-start','revision',0) then raise insufficient_privilege;end if;
    elsif (item=any(available)) is not true and
-     (item=any(price_ids) or cmd->>'action' is distinct from 'review-answer' or cmd->>'state' is distinct from 'Needs Fix') then
+     (item=any(price_ids) or item=any(product_ids) or item in ('signed-status','field-Site Instructions / Rep Advice')
+       or cmd->>'action' is distinct from 'review-answer' or cmd->>'state' is distinct from 'Needs Fix') then
      raise insufficient_privilege;
    elsif cmd->>'action'='review-draft' then
      if cmd<>jsonb_build_object('action','review-draft','revision',head,'itemId',item,

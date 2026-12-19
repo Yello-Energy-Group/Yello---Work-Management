@@ -8,7 +8,7 @@ do $guard$begin
  if current_user<>'postgres' or not exists(select from pg_proc p
    where p.oid='wm_access.wm_amendment_progress(text,uuid,uuid,uuid,uuid,integer)'::regprocedure
    and p.proowner='postgres'::regrole and p.prosecdef and p.proconfig=array['search_path=pg_catalog, pg_temp']
-   and encode(sha256(convert_to(p.prosrc,'UTF8')),'hex')='7eddf81b859eeb2e58b487740f6c66d3894e0a808c14ae6880806c6f0791aeea')
+   and encode(sha256(convert_to(p.prosrc,'UTF8')),'hex')='920940de7eb7815947ce4a756fe467e3e0764da189e8d52fd85e702aa9b09c71')
  then raise exception 'Unexpected amendment progress service';end if;
 end$guard$;
 do $install$begin execute replace($src$
@@ -77,6 +77,14 @@ begin
    then raise insufficient_privilege;end if;
    if head=0 then
      if cmd<>jsonb_build_object('action','review-start','revision',0) then raise insufficient_privilege;end if;
+   elsif cmd->>'action'='review-draft' then
+     if cmd<>jsonb_build_object('action','review-draft','revision',head,'itemId','field-Site Type',
+       'note','Match removed; current review required.') then raise insufficient_privilege;end if;
+   elsif cmd->>'action'='correction-create' then
+     if jsonb_typeof(cmd->'request') is distinct from 'string' or length(cmd->>'request') not between 1 and 1500
+       or cmd<>jsonb_build_object('action','correction-create','revision',head,'itemId','field-Site Type',
+          'request',btrim(cmd->>'request',whitespace),'confirmed',true,'assignedTo','Rep')
+     then raise insufficient_privilege;end if;
    elsif cmd->>'action' is distinct from 'review-answer' or jsonb_typeof(cmd->'itemId') is distinct from 'string' then
      raise insufficient_privilege;
    elsif cmd->>'state'='Needs Fix' then

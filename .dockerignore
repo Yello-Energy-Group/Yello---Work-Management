@@ -63,6 +63,7 @@ scripts/**
 !scripts/review/amendment-assessment.mjs
 !scripts/review/amendment-source.mjs
 !scripts/order-review-model.mjs
+!scripts/review-corrections.mjs
 !scripts/sale-submission.mjs
 !public/order-review-policy.js
 !scripts/review/preview-bridge-intake.mjs

@@ -202,7 +202,7 @@ export function bindAdminSelection({enabled=false,rpc,verify,unseal,exchange,db,
                original:projectSignedRow(signedSource,pinned.row.contractDepositCents),
                revision:input.revision,corrections:c,progress:a,seal:sealAssessment,action:step?.assessment});
              if(result){
-               input.assessment={binding:result.binding,revision:result.revision,site:result.site};
+               input.assessment={binding:result.binding,revision:result.revision,site:result.site,revisionNote:result.revisionNote};
                input.amendment.revision=result.revision;
                input.amendment.answered=result.answered;
              }

@@ -21,13 +21,29 @@ create table wm_endpoint.amendment_step(
  revision integer not null check(revision>0), step_id uuid not null unique,
  source_sha text not null check(source_sha ~ '^[a-f0-9]{64}$'),
  command jsonb not null check(jsonb_typeof(command)='object' and command->>'action' in
-   ('review-start','review-answer','review-finalise','review-request-change')),
+   ('review-start','review-answer','review-draft','correction-create','review-finalise','review-request-change')),
  recorded_at timestamptz not null check(isfinite(recorded_at)),
+ journal_no bigint generated always as identity unique,
  primary key(batch_id,revision)
 );
 alter table wm_endpoint.amendment_step enable row level security;
 revoke all on wm_endpoint.amendment_step from public,anon,authenticated,service_role,wm_preview_app;
 create trigger keep_amendment_step before update or delete on wm_endpoint.amendment_step
+ for each row execute function wm_endpoint.preserve_bridge_source();
+-- One open Site Type request per order. Revoking a reviewer or assigning a
+-- new batch cannot close it. Resolution requires a separate audited workflow.
+create table wm_endpoint.amendment_correction(
+ root_id uuid primary key references wm_endpoint.root(id),
+ prior_event uuid not null references wm_endpoint.signed_order(event_id),
+ batch_id uuid not null,step_id uuid not null unique references wm_endpoint.amendment_step(step_id),
+ scope_id uuid not null,actor uuid not null,rep uuid not null references wm_endpoint.member(actor),
+ request text not null check(length(request) between 1 and 1500),recorded_at timestamptz not null,
+ check(actor<>rep),
+ foreign key(batch_id,scope_id,prior_event,actor) references wm_endpoint.amendment_scope(batch_id,scope_id,prior_event,actor)
+);
+alter table wm_endpoint.amendment_correction enable row level security;
+revoke all on wm_endpoint.amendment_correction from public,anon,authenticated,service_role,wm_preview_app;
+create trigger keep_amendment_correction before update or delete on wm_endpoint.amendment_correction
  for each row execute function wm_endpoint.preserve_bridge_source();
 create table wm_endpoint.amendment_document(
  batch_id uuid primary key, revision integer not null, file_id uuid not null unique,
@@ -98,6 +114,122 @@ alter table wm_endpoint.amendment_receipt enable row level security;
 revoke all on wm_endpoint.amendment_receipt from public,anon,authenticated,service_role,wm_preview_app;
 create trigger keep_amendment_receipt before update or delete on wm_endpoint.amendment_receipt
  for each row execute function wm_endpoint.preserve_bridge_source();
+-- A fresh, evidenced Site Type check can clear an undo hold. Never recycle a
+-- previously prepared batch or use a new check to close a Rep correction.
+create function wm_endpoint.amendment_blocked(k uuid,b uuid) returns boolean
+ language sql volatile security invoker set search_path=pg_catalog,pg_temp as $blocked$
+ select exists(select from wm_endpoint.amendment_correction c where c.root_id=k)
+ or exists(
+  select from wm_endpoint.signed_order w join wm_endpoint.amendment_scope a on a.prior_event=w.event_id
+  join wm_endpoint.amendment_step d using(batch_id)
+  where w.root_id=k and d.command->>'action'='review-draft' and not exists(
+   select from wm_endpoint.amendment_scope f join wm_endpoint.amendment_step t using(batch_id)
+   where f.prior_event=a.prior_event and (b is null or f.batch_id=b) and t.journal_no>d.journal_no
+     and t.command->>'action'='review-answer' and t.command->>'itemId'='field-Site Type'
+     and t.command->>'state'='Checked' and t.command->>'referenceMethod'='source-reference'
+     and t.command->>'documentId'=w.source_id::text
+     and t.command->>'location' ~ '^Page ([1-9][0-9]?|[1-4][0-9]{2}|500)$'))
+$blocked$;
+revoke all on function wm_endpoint.amendment_blocked(uuid,uuid)
+ from public,anon,authenticated,service_role,wm_preview_app;
+
+create function wm_endpoint.capture_amendment_step() returns trigger
+ language plpgsql security invoker set search_path=pg_catalog,pg_temp as $capture$
+declare
+ a record;previous jsonb;op text:=new.command->>'action';assignee uuid;expiry timestamptz;
+ whitespace constant text:=U&'\0009\000A\000B\000C\000D\0020\00A0\1680\2000\2001\2002\2003\2004\2005\2006\2007\2008\2009\200A\2028\2029\202F\205F\3000\FEFF';
+begin
+ select s.*,w.root_id into strict a from wm_endpoint.amendment_scope s
+ join wm_endpoint.signed_order w on w.event_id=s.prior_event
+ join wm_endpoint.root r on r.id=w.root_id where s.batch_id=new.batch_id for update of r;
+ if exists(select from wm_endpoint.amendment_correction c where c.root_id=a.root_id
+     and (c.batch_id<>new.batch_id or op<>'review-answer' or new.command->>'itemId'='field-Site Type'))
+   or (op in ('review-finalise','review-request-change') and wm_endpoint.amendment_blocked(a.root_id,new.batch_id))
+ then raise insufficient_privilege;end if;
+ if op not in ('review-draft','correction-create') then return null;end if;
+ if new.revision<2 or new.command->'revision' is distinct from to_jsonb(new.revision-1)
+    or exists(select from wm_endpoint.amendment_step t where t.batch_id=a.batch_id
+      and (t.revision>new.revision or t.command->>'action'='review-finalise'))
+    or exists(select from wm_endpoint.amendment_document d where d.batch_id=a.batch_id)
+    or exists(select from wm_endpoint.job_fact j where j.root_id=a.root_id and j.verified
+      and j.kind in ('booking','schedule','completion','signoff','release'))
+    or exists(select from wm_endpoint.signed_order w where w.root_id=a.root_id and w.event_id<>a.prior_event)
+ then raise insufficient_privilege;end if;
+ select t.command into previous from wm_endpoint.amendment_step t where t.batch_id=a.batch_id
+   and t.revision<new.revision and t.command->>'itemId'='field-Site Type' order by t.revision desc limit 1;
+ if op='review-draft' then
+   if previous->>'action' is distinct from 'review-answer' or previous->>'state' is distinct from 'Checked'
+     or new.command<>jsonb_build_object('action',op,'revision',new.revision-1,'itemId','field-Site Type',
+       'note','Match removed; current review required.')
+   then raise insufficient_privilege;end if;
+ else
+   if (previous is not null and (previous->>'action'='review-draft'
+       or (previous->>'action'='review-answer' and previous->>'state'='Checked')) is not true)
+     or jsonb_typeof(new.command->'request') is distinct from 'string'
+     or new.command<>jsonb_build_object('action',op,'revision',new.revision-1,'itemId','field-Site Type',
+       'request',btrim(new.command->>'request',whitespace),'confirmed',true,'assignedTo','Rep')
+   then raise insufficient_privilege;end if;
+   -- Assignment must cover both the original receipt and this request. Never
+   -- infer ownership from a display name or mint a referral to make it fit.
+   select u.rep,g.expires into strict assignee,expiry
+   from wm_endpoint.first_direct_intake i
+   join sales_intake.sale s on s.sale_id=i.sale_id and s.root_id=i.root_id and s.client_id=i.client_id
+   join sales_intake.signed_submission u on u.id=i.source_id and u.revision=i.source_version and u.sale_id=s.sale_id
+   join sales_intake.assignment g on g.sale_id=s.sale_id and g.actor=u.rep and g.revoked is null
+     and g.starts<=i.received_at and i.received_at<g.expires and g.starts<=clock_timestamp() and g.expires>clock_timestamp()
+   join public.yello_rep_leads l on l.lead_id=s.lead_id and l.assigned_rep_id=u.rep
+   join public.yello_rep_memberships m on m.user_id=u.rep and m.active
+   join wm_endpoint.member p on p.actor=u.rep and p.active and p.department='rep'
+   where i.event_id=a.prior_event and i.root_id=a.root_id and i.order_version=1 and i.approval_path='direct'
+   for share of s,u,g,l,m,p;
+   if not exists(select from wm_endpoint.root r where r.id=a.root_id and r.owner_id=assignee) then
+     perform 1 from wm_endpoint.record_grant h where h.root_id=a.root_id and h.actor=assignee
+       and h.kind='referral' for share;
+     if not found then raise insufficient_privilege;end if;
+   end if;
+   insert into wm_endpoint.amendment_correction(root_id,prior_event,batch_id,step_id,scope_id,actor,rep,request,recorded_at)
+   values(a.root_id,a.prior_event,a.batch_id,new.step_id,a.scope_id,a.actor,assignee,new.command->>'request',new.recorded_at);
+ end if;
+ -- bridge_withdraw cancels the matching pending confirmation in this transaction.
+ update wm_endpoint.bridge_evidence set withdrawn_at=clock_timestamp() where root_id=a.root_id and withdrawn_at is null;
+ update wm_endpoint.readiness set ready=false where root_id=a.root_id and ready;
+ if expiry<=clock_timestamp() then raise insufficient_privilege;end if;
+ return null;
+end$capture$;
+revoke all on function wm_endpoint.capture_amendment_step()
+ from public,anon,authenticated,service_role,wm_preview_app;
+create trigger capture_amendment_step after insert on wm_endpoint.amendment_step
+ for each row execute function wm_endpoint.capture_amendment_step();
+
+create function wm_endpoint.guard_amendment_hold() returns trigger
+ language plpgsql security invoker set search_path=pg_catalog,pg_temp as $hold$
+declare k uuid;b uuid;
+begin
+ if tg_table_name in ('amendment_document','amendment_evidence','amendment_receipt') then
+   b:=new.batch_id;
+   select w.root_id into strict k from wm_endpoint.amendment_scope s
+    join wm_endpoint.signed_order w on w.event_id=s.prior_event where s.batch_id=b;
+ else k:=new.root_id;end if;
+ perform 1 from wm_endpoint.root r where r.id=k for update;
+ if not found or wm_endpoint.amendment_blocked(k,b) then raise insufficient_privilege;end if;
+ return new;
+end$hold$;
+revoke all on function wm_endpoint.guard_amendment_hold()
+ from public,anon,authenticated,service_role,wm_preview_app;
+create trigger hold_amendment_document before insert on wm_endpoint.amendment_document
+ for each row execute function wm_endpoint.guard_amendment_hold();
+create trigger hold_amendment_evidence before insert on wm_endpoint.amendment_evidence
+ for each row execute function wm_endpoint.guard_amendment_hold();
+create trigger hold_amendment_receipt before insert on wm_endpoint.amendment_receipt
+ for each row execute function wm_endpoint.guard_amendment_hold();
+create trigger hold_amended_order before insert on wm_endpoint.signed_order
+ for each row when (new.order_version>1) execute function wm_endpoint.guard_amendment_hold();
+create trigger hold_amendment_bridge before insert on wm_endpoint.bridge_evidence
+ for each row execute function wm_endpoint.guard_amendment_hold();
+create trigger hold_amendment_ready before insert or update on wm_endpoint.readiness
+ for each row when (new.ready) execute function wm_endpoint.guard_amendment_hold();
+create trigger hold_amendment_release before insert or update on wm_endpoint.job_fact
+ for each row when (new.verified and new.kind='release') execute function wm_endpoint.guard_amendment_hold();
 create function wm_endpoint.withdraw_amended_bridge() returns trigger
 language plpgsql security invoker set search_path=pg_catalog,pg_temp as $$
 begin
@@ -121,6 +253,6 @@ do $$begin
   then raise exception 'Reconcile prior amendment evidence before installation';end if;
 end$$;
 commit;
--- Rollback only with amendment intake paused. Drop trigger withdraw_amended_bridge
--- on wm_endpoint.signed_order, then drop function wm_endpoint.withdraw_amended_bridge().
--- Never restore old readiness or reactivate confirmations.
+-- Roll back access first. Pause intake, revoke execution of the scoped step
+-- and progress functions and retain the journal, withdrawal and hold triggers.
+-- Never remove a hold to revert a build, restore readiness or replay a confirmation.

@@ -872,6 +872,9 @@ async function assignedProjectReview(host,route,record,view){
       await image.decode();
       if(!valid(view))return;
       shown={file,page,pages:data.pages,image,proof:data.proof};
+      if(file===0&&state.files[0].index===0&&state.files[0].type==='application/pdf'&&
+         assessmentFor(state)?.revision>0&&assessmentToken(data.assessmentProof))
+        shown.assessmentProof=data.assessmentProof;
       draw();
     }catch{unavailable();}
     finally{busy=false;}
@@ -1180,31 +1183,83 @@ async function assignedProjectReview(host,route,record,view){
        [record.saleId,record.clientId].some(id=>typeof id==='string'&&/^(QA-|HIST-TEST-|(YEG|PL)-9000[0-9]{3}$)/i.test(id.trim())))return;
     return a;
   }
+  function assessmentToken(value){
+    return typeof value==='string'&&/^[A-Za-z0-9_-]{43}$/.test(value);
+  }
   function assessmentFor(data){
     const a=amendmentFor(data),s=data.assessment;
     if(a?.stage!=='assessment'||a.finalized||data.corrections?.verified!==true||data.exceptions.length||
-       !s||typeof s!=='object'||Array.isArray(s)||Object.keys(s).sort().join(',')!=='binding,revision,site'||
-       typeof s.binding!=='string'||!/^[A-Za-z0-9_-]{43}$/.test(s.binding)||s.revision!==a.revision||
-       ![null,'Checked','Needs Fix'].includes(s.site)||s.revision<a.answered+Number(a.answered>0)||
-       (s.site!==null&&a.answered===0))return;
+       !s||typeof s!=='object'||Array.isArray(s)||Object.keys(s).sort().join(',')!=='binding,revision,revisionNote,site'||
+       !assessmentToken(s.binding)||s.revision!==a.revision||
+       ![null,'Checked','Needs Fix','Revision'].includes(s.site)||s.revision<a.answered+Number(a.answered>0)||
+       (s.site==='Revision'?(s.revision<2||typeof s.revisionNote!=='string'||!s.revisionNote.trim()||
+         s.revisionNote!==s.revisionNote.trim()||s.revisionNote.length>1500):s.revisionNote!==null)||
+       (s.site==='Checked'||s.site==='Needs Fix'?a.answered===0:a.answered===45))return;
     return s;
   }
-  async function startAssessment(control,s){
-    if(!valid(view)||!state||busy||!control.isConnected||assessmentFor(state)!==s||s.revision!==0)return;
+  function signedSite(data){
+    const clients=data.checks.filter(check=>check.id==='client');
+    const values=clients.length===1&&Array.isArray(clients[0].values)?
+      clients[0].values.filter(row=>Array.isArray(row)&&row[0]==='Site Type'):[];
+    const site=values.length===1?values[0][1]:null;
+    return ['Residential','Commercial'].includes(site)&&site===record.signed?.site?site:null;
+  }
+  async function saveAssessment(control,s,step,note){
+    if(!valid(view)||!state||busy||!control.isConnected||assessmentFor(state)!==s||
+       (s.revision===0)!==(step==='start')||s.site==='Needs Fix'||s.site==='Revision')return;
+    const assessment={step,confirmed:true,binding:s.binding,revision:s.revision};
+    const site=signedSite(state);
+    if(step!=='start'&&!site)return;
+    let expected=null;
+    if(step==='matchSite'){
+      if(s.site!==null||state.corrections.openCount!==0||shown?.file!==0||!shown.image.isConnected||
+         !assessmentToken(shown.assessmentProof))return;
+      assessment.page=shown.page;assessment.proof=shown.assessmentProof;expected='Checked';
+    }else if(step==='reviseSite'){
+      if(!note||note.length>1500)return;
+      assessment.note=note;expected='Revision';
+    }else if(step!=='start'&&(step!=='unmatchSite'||s.site!=='Checked'))return;
     busy=true;
     const revision=state.revision;
+    const answered=state.amendment.answered+Number(expected==='Checked')-Number(s.site==='Checked');
     shown=gridPage=null;
-    group.replaceChildren(node('p','Starting assessment…'));
+    group.replaceChildren(node('p','Saving assessment…'));
     try{
-      const next=current(await read('',{operation:'amendmentStep',revision,
-        assessment:{step:'start',confirmed:true,binding:s.binding,revision:s.revision}}));
+      const next=current(await read('',{operation:'amendmentStep',revision,assessment}));
       if(!valid(view))return;
       const saved=assessmentFor(next);
       if(!saved||next.revision!==revision||saved.revision!==s.revision+1||saved.binding===s.binding||
-         saved.site!==null||next.amendment.answered!==0)throw Error();
+         saved.site!==expected||saved.revisionNote!==(assessment.note??null)||next.amendment.answered!==answered||
+         signedSite(next)!==site)throw Error();
       state=next;draw();
     }catch{unavailable();}
     finally{busy=false;}
+  }
+  function siteRevision(s,note=''){
+    if(!valid(view)||busy||assessmentFor(state)!==s||!s.revision||!signedSite(state)||
+       ![null,'Checked'].includes(s.site))return;
+    const dialog=node('dialog'),label=node('label','Required Notes'),input=node('textarea');
+    const draft={action:'reviseSite',binding:s.binding,note};
+    if(route.reviewPosition)route.reviewPosition.draft=draft;
+    dialog.setAttribute('aria-label','Revision · Site Type');
+    dialog.append(node('h4','Site Type · Are you sure?'),
+      node('p','Record a correction for the rep. The signed value stays unchanged. No message will be sent.'));
+    input.required=true;input.maxLength=1500;input.rows=4;input.value=note;
+    input.oninput=()=>{draft.note=input.value;input.setCustomValidity('');};
+    label.append(input);
+    function close(){
+      if(route.reviewPosition?.draft===draft)delete route.reviewPosition.draft;
+      dialog.close();dialog.remove();
+    }
+    dialog.oncancel=e=>{e.preventDefault();close();};
+    dialog.append(label,button('Yes',()=>{
+      const text=input.value.trim();
+      if(!text)input.setCustomValidity('Enter required notes.');
+      if(!input.reportValidity()||!dialog.isConnected)return;
+      close();
+      return saveAssessment(group,s,'reviseSite',text);
+    }),button('No',close));
+    group.append(dialog);dialog.showModal();input.focus();
   }
   function amendmentProgress(){
     const a=amendmentFor(state);
@@ -1220,19 +1275,46 @@ async function assignedProjectReview(host,route,record,view){
       node('p',status[a.stage]));
     const s=assessmentFor(state);
     if(!s)return;
-    const clients=state.checks.filter(check=>check.id==='client');
-    const values=clients.length===1&&Array.isArray(clients[0].values)?
-      clients[0].values.filter(row=>Array.isArray(row)&&row[0]==='Site Type'):[];
-    const site=values.length===1?values[0][1]:null;
-    const known=['Residential','Commercial'].includes(site)&&site===record.signed?.site;
-    const finding=s.site==='Checked'?'Matched':s.site==='Needs Fix'?'Needs Fix':'No finding saved';
-    group.append(node('p','Site Type · '+(known?site+' · '+finding:'Unavailable')+' · Read only'));
+    const site=signedSite(state);
+    group.append(node('p','Site Type · '+(site??'Unavailable')));
     if(s.revision===0){
-      const start=button('Start assessment',()=>startAssessment(start,s));
+      const start=button('Start assessment',()=>saveAssessment(start,s,'start'));
       group.append(start);
+      return;
     }
+    if(!site)return;
+    const matched=node('input'),revision=node('input'),matchLabel=node('label'),revLabel=node('label');
+    matched.type=revision.type='checkbox';
+    matched.checked=s.site==='Checked';revision.checked=s.site==='Revision';
+    const locked=revision.checked||s.site==='Needs Fix';
+    const page=shown?.file===0&&assessmentToken(shown.assessmentProof);
+    matched.disabled=locked||(!matched.checked&&(state.corrections.openCount>0||!page));
+    revision.disabled=locked;
+    matched.onchange=()=>{
+      const checked=matched.checked;
+      matched.checked=s.site==='Checked';
+      if(!matched.disabled&&matched.checked!==checked)return saveAssessment(matched,s,checked?'matchSite':'unmatchSite');
+    };
+    revision.onchange=()=>{
+      const checked=revision.checked;
+      revision.checked=s.site==='Revision';
+      if(checked&&!revision.disabled&&revision.isConnected)siteRevision(s);
+    };
+    matchLabel.append(matched,document.createTextNode(' Matched'));
+    revLabel.append(revision,document.createTextNode(' Revision'));
+    group.append(matchLabel,revLabel);
+    if(s.site==='Needs Fix')group.append(node('p','Needs Fix · Read only'));
+    else if(s.site===null)group.append(node('p',state.corrections.openCount?'Resolve open Admin corrections before matching.':
+      page?'Compare Site Type with the signed contract on page '+shown.page+'.':'Open the original signed contract to match Site Type.'));
   }
   function history(){
+    const s=assessmentFor(state);
+    if(s?.site==='Revision'){
+      const entry=node('details');
+      entry.append(node('summary','Site Type · Pending rep correction'),node('strong','Required Notes'),
+        node('p',s.revisionNote),node('p','No message sent.'));
+      group.append(node('h4','Amendment correction'),entry);
+    }
     const c=state.corrections;
     if(c?.verified!==true||!c.history.length)return;
     group.append(node('h4','Review Corrections · '+c.openCount+' open'));
@@ -1385,6 +1467,13 @@ async function assignedProjectReview(host,route,record,view){
     const draft=route.reviewPosition?.draft;
     if(draft){
       delete route.reviewPosition.draft;
+      if(draft.action==='reviseSite'){
+        const s=assessmentFor(state);
+        if(index>=0&&s&&draft.binding===s.binding){
+          siteRevision(s,draft.note);
+          return;
+        }
+      }
       if(index>=0&&draft.item===prior.check&&draft.revision===state.revision&&state.corrections?.verified===true&&
          state.corrections.sequence===draft.sequence){
         clarification(state.checks[index],draft.action,draft.note);

@@ -28,8 +28,12 @@ export async function assignedAssessment({tx,args,scope,original,revision,correc
     need(!round?.finalizedAt&&!record.changes.length);
     const binding=seal([...args,scope,original.sourceId,original.sourceVersion,revision,corrections.sequence,
       p.batch,p.until,stamp,p.steps.length,p.steps.at(-1)?.step_id??null,'field-Site Type',source.fields['Site Type']]);
+    const pending=(record.reviewCorrections??[]).filter(c=>c.status!=='Resolved');
+    const answer=round?.answers['field-Site Type'];
+    need(!pending.length||(pending.length===1&&pending[0].itemId==='field-Site Type'&&
+      pending[0].roundId===round?.id&&pending[0].assignedTo==='Rep'&&!answer));
     return {stamp,binding,revision:record.revision,answered:Object.keys(round?.answers??{}).length,
-      site:round?.answers['field-Site Type']?.state??null};
+      site:pending.length?'Revision':answer?.state??null,revisionNote:pending[0]?.request??null};
   };
   // An unsupported source must never take down ordinary Admin work. Withhold
   // the assessment controls. Failed saves must still abort the transaction.
@@ -39,14 +43,30 @@ export async function assignedAssessment({tx,args,scope,original,revision,correc
   need(current.revision===progress.revision&&current.answered===progress.answered);
   if(!action)return current;
   need(action.binding===current.binding&&action.confirmed===true&&action.revision===current.revision);
-  let command;
+  let command,site=null,answered=current.answered,revisionNote=null;
+  if(action.step!=='start')need(current.revision>0&&(current.site===null||current.site==='Checked'));
   if(action.step==='start'){
-    need(keys(action,'binding,confirmed,revision,step')&&current.revision===0);
+    need(keys(action,'binding,confirmed,revision,step')&&current.revision===0&&answered===0);
     command={action:'review-start',revision:0};
+  }else if(action.step==='unmatchSite'){
+    need(keys(action,'binding,confirmed,revision,step')&&current.site==='Checked');
+    command={action:'review-draft',revision:current.revision,itemId:'field-Site Type',
+      note:'Match removed; current review required.'};
+    answered--;
+  }else if(action.step==='reviseSite'){
+    need(keys(action,'binding,confirmed,note,revision,step')&&typeof action.note==='string'&&
+      action.note.trim()&&action.note.length<=1500);
+    site='Revision';
+    revisionNote=action.note.trim();
+    command={action:'correction-create',revision:current.revision,itemId:'field-Site Type',
+      request:revisionNote,confirmed:true,assignedTo:'Rep'};
+    if(current.site==='Checked')answered--;
   }else{
-    need(current.revision>0&&action.step==='matchSite'&&keys(action,'binding,confirmed,page,proof,revision,step')&&
+    need(action.step==='matchSite'&&keys(action,'binding,confirmed,page,proof,revision,step')&&
       corrections.openCount===0&&current.site===null&&Number.isSafeInteger(action.page)&&action.page>=1&&action.page<=500&&
       action.proof===seal(['signed-page',current.binding,original.documents[0].sha256,action.page]));
+    site='Checked';
+    answered++;
     command={action:'review-answer',revision:current.revision,itemId:'field-Site Type',state:'Checked',
       documentId:original.sourceId,location:'Page '+action.page,referenceMethod:'source-reference'};
   }
@@ -56,6 +76,6 @@ export async function assignedAssessment({tx,args,scope,original,revision,correc
     same(after.steps.at(-1).command,command));
   const saved=parse(after);
   need(saved.stamp===current.stamp&&saved.revision===current.revision+1&&
-    (action.step==='start'?saved.answered===0:saved.site==='Checked'&&saved.answered===current.answered+1));
+    saved.site===site&&saved.revisionNote===revisionNote&&saved.answered===answered);
   return saved;
 }

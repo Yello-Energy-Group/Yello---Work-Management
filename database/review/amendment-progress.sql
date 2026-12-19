@@ -10,6 +10,7 @@ declare
  who record;src record;step record;doc record;packet record;
  scope_key uuid;batch uuid;cutoff timestamptz;start_id uuid;baseline text;
  head integer:=0;finalized boolean:=false;stage text:='assessment';
+ site_checked boolean:=false;corrected boolean:=false;
  answers text[]:='{}';targets text[]:='{}';edits uuid[]:='{}';snapshot jsonb;
  cmd jsonb;item text;proof jsonb;acceptance jsonb;proposed_value text;proposals text[]:='{}';
  -- Match String.trim() in the signed review model, including pasted whitespace.
@@ -63,6 +64,9 @@ begin
    batch:=who.batch_id;scope_key:=who.id;cutoff:=who.expires;
  end loop;
  if batch is null then return 'null'::jsonb;end if;
+ -- An unresolved correction belongs to the order, not to a renewable grant.
+ if exists(select from wm_endpoint.amendment_correction c where c.root_id=z and c.batch_id<>batch)
+ then return 'null'::jsonb;end if;
  select i.source_id,i.source_version,w.snapshot,d.contract_sha256,sub.accepted_on
  into src from wm_endpoint.first_direct_intake i join wm_endpoint.signed_order w using(event_id)
  join sales_intake.sale s on s.root_id=i.root_id and s.sale_id=i.sale_id and s.client_id=i.client_id
@@ -103,7 +107,24 @@ begin
      if finalized or (item=any(rubric)) is not true
        or coalesce(cmd->>'state','') not in ('Checked','Not Applicable','Needs Fix')
      then raise insufficient_privilege;end if;
+     if item='field-Site Type' then
+       if corrected then raise insufficient_privilege;end if;
+       site_checked:=cmd->>'state'='Checked';
+     end if;
      if not item=any(answers) then answers:=array_append(answers,item);end if;
+   when 'review-draft' then
+     if finalized or not site_checked or cmd<>jsonb_build_object('action','review-draft','revision',head,
+       'itemId','field-Site Type','note','Match removed; current review required.')
+     then raise insufficient_privilege;end if;
+     answers:=array_remove(answers,item);site_checked:=false;
+   when 'correction-create' then
+     if finalized or corrected or not exists(select from wm_endpoint.amendment_correction c
+       where c.root_id=z and c.batch_id=batch and c.prior_event=e and c.scope_id=scope_key
+         and c.step_id=step.step_id and c.actor=x and c.recorded_at=step.recorded_at
+         and cmd=jsonb_build_object('action','correction-create','revision',head,'itemId','field-Site Type',
+           'request',c.request,'confirmed',true,'assignedTo','Rep'))
+     then raise insufficient_privilege;end if;
+     answers:=array_remove(answers,item);site_checked:=false;corrected:=true;
    when 'review-finalise' then
      if finalized or cardinality(answers)<>45 then raise insufficient_privilege;end if;
      finalized:=true;
@@ -122,6 +143,9 @@ begin
    end case;
    head:=step.revision;
  end loop;
+ if corrected is distinct from exists(select from wm_endpoint.amendment_correction c where c.root_id=z)
+   or (finalized and wm_endpoint.amendment_blocked(z,batch))
+ then raise insufficient_privilege;end if;
  select d.file_id,d.file_sha,d.revision,d.stored_at,encode(sha256(d.pdf),'hex') as actual
  into doc from wm_endpoint.amendment_document d where d.batch_id=batch;
  if found then

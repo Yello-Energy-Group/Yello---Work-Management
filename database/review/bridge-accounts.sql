@@ -17,5 +17,7 @@ alter table wm_endpoint.accounts_event enable row level security;
 revoke all on wm_endpoint.accounts_event from public,anon,authenticated,service_role,wm_preview_app;
 create trigger immutable_accounts before update or delete on wm_endpoint.accounts_event
  for each row execute function wm_endpoint.preserve_bridge_source();
+create trigger exclude_test_approval before insert on wm_endpoint.accounts_event
+ for each row execute function wm_endpoint.exclude_test_approval();
 
 commit;

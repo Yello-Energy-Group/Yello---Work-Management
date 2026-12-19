@@ -1,7 +1,35 @@
 -- Offline candidate. No role assignments, source rows, execution grants or hosted route.
 -- Only a trusted workflow writer may supply current evidence. Never accept it from a request.
 begin;
--- Requires admin-order-events.sql and cross-bridge-authority.sql.
+-- Test schema only. Requires admin-order-events.sql, admin-final-qa.sql
+-- and cross-bridge-authority.sql. Never infer eligibility from a missing QA registry.
+create function wm_endpoint.require_non_qa_order(target uuid) returns void
+ language plpgsql security invoker set search_path=pg_catalog,pg_temp as $scope$
+begin
+ perform from wm_endpoint.root where id=target for update;
+ -- The designation is permanent evidence that this was an isolated trial.
+ -- Neither revocation, expiry nor a later version clears it.
+ if not found or exists(select from wm_endpoint.admin_final_scope f
+   join wm_endpoint.signed_order w on w.event_id=f.event_id where w.root_id=target)
+ then raise insufficient_privilege;end if;
+end$scope$;
+revoke all on function wm_endpoint.require_non_qa_order(uuid) from public,anon,authenticated,service_role,wm_preview_app;
+create function wm_endpoint.exclude_test_approval() returns trigger
+ language plpgsql security invoker set search_path=pg_catalog,pg_temp as $guard$
+declare target uuid;
+begin
+ if tg_table_schema<>'wm_endpoint' or tg_op<>'INSERT' then raise insufficient_privilege;end if;
+ if tg_table_name='accounts_event' then
+   if new.operation='withdraw' then return new;end if;
+   select w.root_id into target from wm_endpoint.signed_order w
+    join wm_endpoint.admin_order_event a on a.event_id=w.event_id and a.operation='approve'
+    where w.event_id=new.event_id and a.action_id=new.approval;
+ elsif tg_table_name='bridge_evidence' then target:=new.root_id;
+ else raise insufficient_privilege;end if;
+ perform wm_endpoint.require_non_qa_order(target);
+ return new;
+end$guard$;
+revoke all on function wm_endpoint.exclude_test_approval() from public,anon,authenticated,service_role,wm_preview_app;
 create table wm_endpoint.bridge_evidence (
   stamp uuid primary key default gen_random_uuid(),
   root_id uuid not null, source_version integer not null, order_version integer not null,
@@ -14,6 +42,8 @@ create table wm_endpoint.bridge_evidence (
   check(jsonb_typeof(verification_ids)='object')
 );
 create unique index bridge_current on wm_endpoint.bridge_evidence(root_id) where withdrawn_at is null;
+create trigger exclude_test_approval before insert on wm_endpoint.bridge_evidence
+ for each row execute function wm_endpoint.exclude_test_approval();
 -- Private audit trail of source events. The signed event identifies one exact
 -- root and both versions. Source digests cover the saved stamps, never file bytes.
 create table wm_endpoint.bridge_source (
@@ -116,6 +146,7 @@ begin
     or confirmed is distinct from (operation='submit') then raise insufficient_privilege; end if;
  perform 1 from wm_endpoint.root where id=z for update;
  if not found then raise insufficient_privilege; end if;
+ if operation<>'cancel' then perform wm_endpoint.require_non_qa_order(z); end if;
  select * into a from wm_endpoint.bridge_authority where actor=x and revoked_at is null and starts_at<=clock_timestamp() and ends_at>clock_timestamp() for share;
  if not found then raise insufficient_privilege; end if;
  select * into e from wm_endpoint.bridge_evidence

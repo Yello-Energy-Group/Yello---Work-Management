@@ -1,0 +1,76 @@
+// Private assessment journal. Reuse the order model for every transition.
+import {createHash,randomUUID} from 'node:crypto';
+import {activeReview,reviewItems,reviewSignature} from '../../public/order-review-policy.js';
+import {updateOrderReview} from '../order-review-model.mjs';
+
+const check=ok=>{if(!ok)throw Error('Assessment unavailable or stale');};
+const actions=new Map([
+  ['review-start',[]],
+  ['review-answer',['itemId','state','note','cause','location','documentId','comparisons','referenceMethod']],
+  ['review-finalise',[]],
+  ['review-request-change',['itemId','value','reason']]
+]);
+function validate(c,revision){
+  const keys=actions.get(c?.action);
+  check(keys&&c.revision===revision&&(revision===0)===(c.action==='review-start')&&
+    Object.keys(c).every(k=>['action','revision',...keys].includes(k))&&
+    keys.every(k=>k==='comparisons'||!Object.hasOwn(c,k)||typeof c[k]==='string'));
+  if(c.comparisons!==undefined)check(Array.isArray(c.comparisons)&&c.comparisons.length<=10&&
+    c.comparisons.every(v=>v&&Object.entries(v).every(([k,x])=>['documentId','location'].includes(k)&&typeof x==='string')));
+  if(c.action==='review-request-change')check(['field-NMI','field-Site Type'].includes(c.itemId));
+  check(JSON.stringify(c).length<=12000);
+}
+
+function apply(record,actor,command,prior){
+  validate(command,record.revision);
+  const before=activeReview(record)?.firstFindings?.[command.itemId];
+  updateOrderReview(record,command,{role:'management',actor},()=>{});
+  const round=activeReview(record);
+  // Preserve server-generated identifiers and timestamps on replay. Never
+  // take either from a command. This model mutates its private working copy.
+  if(command.action==='review-start'){
+    if(prior){round.id=prior.step_id;round.at=new Date(prior.recorded_at).toISOString();}
+    return [round.id,round.at];
+  }
+  if(command.action==='review-request-change'){
+    const change=record.changes.at(-1);
+    if(prior){change.id=prior.step_id;change.requestedAt=new Date(prior.recorded_at).toISOString();}
+    return [change.id,change.requestedAt];
+  }
+  if(command.action==='review-finalise'){
+    if(prior)round.finalizedAt=new Date(prior.recorded_at).toISOString();
+    return [prior?.step_id??randomUUID(),round.finalizedAt];
+  }
+  const answer=round.answers[command.itemId],first=round.firstFindings[command.itemId];
+  if(prior){
+    const at=new Date(prior.recorded_at).toISOString();
+    if(first!==before)first.at=at;
+    answer.at=at;
+  }
+  return [prior?.step_id??randomUUID(),answer.at];
+}
+
+export async function assessment(tx,target,who,original,command,verifyFinding){
+  const r=structuredClone(original);
+  const stamp=createHash('sha256').update(JSON.stringify([reviewSignature(r),r.documents,reviewItems(r)])).digest('hex');
+  const {rows}=await tx.query('select * from wm_endpoint.amendment_step where batch_id=$1 order by revision',[target.batchId]);
+  for(const step of rows){
+    check(step.revision===r.revision+1&&step.source_sha===stamp);
+    apply(r,who.actor,step.command,step);
+    r.revision++;
+  }
+  if(command){
+    validate(command,r.revision);
+    const {rows:locked}=await tx.query('select 1 from wm_endpoint.amendment_document where batch_id=$1',[target.batchId]);
+    check(!locked.length);
+    if(command.action==='review-answer'&&command.state!=='Needs Fix'){
+      // A checked box is insufficient without its bound evidence. Even an
+      // optional item must have an independently verified source reason.
+      check(typeof verifyFinding==='function'&&await verifyFinding(tx,target,who,structuredClone(r),structuredClone(command))===true);
+    }
+    const [id,at]=apply(r,who.actor,command);
+    await tx.query(`insert into wm_endpoint.amendment_step(batch_id,revision,step_id,source_sha,command,recorded_at)
+      values($1,$2,$3,$4,$5,$6)`,[target.batchId,++r.revision,id,stamp,command,at]);
+  }
+  return r;
+}

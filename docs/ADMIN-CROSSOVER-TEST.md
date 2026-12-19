@@ -1,5 +1,22 @@
 # Admin review and crossover rollout
 
+## Signed amendments after delivery · Disabled
+
+The [private writer](../scripts/review/signed-amendment.mjs) and [withdrawal and receipt migration](../database/review/bridge-amendment.sql) have no hosted entry or application grant. The first supported case is a direct staff receipt with a verified Sales history, Work version 1, an active exact Admin assignment and no verified schedule, booking, completion, sign-off or release. Trial orders remain excluded. The complete batch may change Site Type or NMI or both. Only known matching provider prefixes qualify. Pricing, mixed unsupported changes and later amendments wait for separate mappings.
+
+**Owner decision, 19 December 2026.** Only the assigned Work manager with a separate, time-limited amendment assignment for that order may verify customer acceptance and apply the replacement. Bind each assignment to the original event, current Admin scope, actor and one batch. Revoking either assignment blocks further use, including retries. A replacement assignment needs a new batch. Keep the prior history. A six-check approval, intake visibility or Sales authority alone grants no amendment access.
+
+1. Recheck the original provider and Work sessions, current Management grant and both assignments under the order lock. Rebuild from the signed Sales revision, verified acceptance date and exact file digests. Ambiguous product groups, name-only extras and conflicting prices block preparation. Leave missing facts unavailable.
+2. Save the 45-item assessment in order of revision. Preserve first findings and require the existing evidence rules for checked and optional items. Finalise before proposing changes. An unresolved finding still blocks release.
+3. Upload one fresh signed PDF up to 8 MiB per batch. Upload locks the proposals. Show the rendered document and full before/after list. A rendered page proves no signature. The assigned manager explicitly verifies the customer acceptance reference, signed date and entire batch within ten minutes of that session's view. Reopen the document for a fresh view if necessary. A wrong upload requires withdrawing the batch.
+4. Reopen from private storage. Require explicit application of the exact prepared version. Recheck source, assignment and customer acceptance binding. No client-supplied record, identity or amended snapshot may substitute.
+
+One transaction appends Work version 2 under the original Sales revision, records the immutable receipt and withdraws superseded readiness and unused confirmation. A retry returns the saved version. No approval or release carries forward. Reopen and review the new version before downstream work. For rollback, disable the writer first and retain all receipts, documents, versions and withdrawals. Never replay a notice.
+
+**Hosted boundary.** The protected Admin exchange accepts only fixed, fingerprinted database functions. This private reference transaction cannot run under the preview role. Add a tightly scoped function interface and bind original-user verification, evidence-backed findings and the existing Job Crossover controls before activation. Never give the preview role table or general ingest access. Keep the reader for receipt retries independent of the version-1-only Admin opener. Keep amended orders out of release until fresh evidence can be recorded against the new version.
+
+Fictional PGlite checks covered partial assessment recovery, all 45 answers, PDF retention and restart, two changes, invalid sessions and dates, rollback, replay, withdrawal and denied direct access. The original staff source views, identity provider and document renderer were simulated. No staff sign-off, shared migration or hosted amendment took place.
+
 ## Staff Accounts check
 
 Go to Documents → Project review → Price and extras on the assigned order. Compare the saved figures with the signed original before confirming. The check supports Work version 1 following direct delivery, including after a verified Sales return, with Cash, Bank or Bank + Cash, an explicit deposit term and no extras. Missing amounts, name-only extras and financing stay outside this workflow. A price confirmation records no receipt, settlement or Projects release.

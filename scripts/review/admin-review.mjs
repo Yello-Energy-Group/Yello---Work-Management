@@ -20,10 +20,10 @@ async function readAction(req){
   }
   const action=JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(Buffer.concat(chunks)));
   requireReview(action&&typeof action==='object'&&!Array.isArray(action)&&Number.isSafeInteger(action.revision)&&
-    ['review','confirmOrderCheck','exception','correction','approve'].includes(action.operation));
+    ['review','confirmOrderCheck','exception','correction','approve','accountsConfirm','accountsWithdraw'].includes(action.operation));
   return action;
 }
-function project({record:r,exceptions,corrections,finalApproval}){
+function project({record:r,exceptions,corrections,finalApproval,accounts}){
   const w=r.adminWork;
   const files=r.documents.map(({label,name,type},index)=>({index,label,name,type}));
   const checks=admin.adminOrderChecks(r).map(item=>{
@@ -35,7 +35,7 @@ function project({record:r,exceptions,corrections,finalApproval}){
       file:saved?r.documents.findIndex(d=>d.id===saved.documentId):null,page:saved?.page??null,at:saved?.at??null};
   });
   return {revision:r.revision,startedAt:w?.review?.at??null,approved:finalApproval.approved,
-    canApprove:finalApproval.available,finalApproval,checks,files,exceptions,corrections};
+    canApprove:finalApproval.available,finalApproval,checks,files,exceptions,corrections,...(accounts?{accounts}:{})};
 }
 export function createAdminReview(deps,transport,key){
   return async function review(req,native){

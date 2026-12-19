@@ -54,6 +54,10 @@ Offline verification used an in-memory PostgreSQL-compatible database, fictional
 
 ## Protected service dependencies
 
+For isolated QA orders, `qa-accounts.sql` adds a separately assigned price comparison after final QA approval. The only eligible case is a complete direct first revision with a supported non-finance payment method and explicit zero extras. Use Documents → Project review → Price and extras. Compare the signed original before confirming. A withdrawal appends a decision and preserves the earlier evidence. Neither action changes the Admin decision, records payment nor releases a job.
+
+The installer grants no access. Enable only the named private function for the preview server, with a separate expiring designation tied to the exact approval, existing Admin reviewer and revision. Revoke the designation through `qa_accounts_revocation` and remove execution permission when testing ends. Keep the isolated history out of operational Accounts and Systems.
+
 The first two storage migrations are present in the test project. No eligible orders existed at the latest count. Do not extend the QA designation to manufacture access.
 
 - After the Admin event tables, review `admin-order-rpc.sql` and `admin-document.sql` separately. Both deny application execution by default. Bind the private store to the validated native session and a trusted count of unresolved corrections under the same order lock. Use one read-committed transaction for replay, append and recheck. Do not expose its internal projection.

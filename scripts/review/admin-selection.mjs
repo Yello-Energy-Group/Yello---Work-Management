@@ -95,8 +95,9 @@ export function bindAdminSelection({enabled=false,rpc,verify,unseal,exchange,db,
      const decision=action?.operation==='exception'?action:null;
      const issue=action?.operation==='correction'?action:null;
      const approval=action?.operation==='approve'?action:null;
-     const input=await store(native,{root,eventId},decision||issue||approval?null:action);
-     ensure(!action||!input.record.adminWork?.approval);
+     const price=['accountsConfirm','accountsWithdraw'].includes(action?.operation)?action:null;
+     const input=await store(native,{root,eventId},decision||issue||approval||price?null:action);
+     ensure(!action||Boolean(price)===Boolean(input.record.adminWork?.approval));
      const items=admin.adminOrderChecks(input.record).map(c=>c.id);
      let resultHistory;
      if(issue){
@@ -156,7 +157,22 @@ export function bindAdminSelection({enabled=false,rpc,verify,unseal,exchange,db,
        }
        input.finalApproval={available:state.available,approved:state.approved,at:state.at};
      }else ensure(!approval&&!previous);
-     if(decision||issue||approval)await confirm();
+     if(price)ensure(input.finalApproval.approved&&price.revision===input.revision&&price.confirmed==='yes'&&
+       Object.keys(price).sort().join(',')==='confirmed,id,operation,prior,revision,source'&&
+       uuid(price.id)&&(price.prior===null||uuid(price.prior))&&
+       typeof price.source==='string'&&/^[a-f0-9]{64}$/.test(price.source));
+     if(input.finalApproval.approved&&typeof tx.qaAccounts==='function'){
+       const read=()=>tx.qaAccounts([...args,input.revision,'read',null,null,null]);
+       if(price){
+         ensure(valid(until));
+         const saved=await tx.qaAccounts([...args,input.revision,
+           price.operation==='accountsConfirm'?'confirm':'withdraw',price.source,price.prior,price.id]);
+         ensure(saved?.prior===price.id&&saved.source===price.source&&saved.confirmed===(price.operation==='accountsConfirm'));
+         input.accounts=await read();
+         ensure(same(saved,input.accounts));
+       }else input.accounts=await read();
+     }else ensure(!price);
+     if(decision||issue||approval||price)await confirm();
      ensure(valid(until));
      return {input,until,actor:who.actor,provider:who.providerSessionId,assignment:selection.scopeId};
    });

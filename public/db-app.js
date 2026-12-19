@@ -711,6 +711,15 @@ async function assignedProjectReview(host,route,record,view){
       state.corrections?.verified===true&&state.corrections.openCount===0&&
       state.exceptions.length===0&&state.checks.every(check=>check.confirmed===true);
   }
+  function accountsFor(data){
+    const a=data.accounts;
+    if(!data.approved||!a||!data.checks.some(c=>c.id==='price'&&c.confirmed===true)||
+       typeof a.source!=='string'||!/^[a-f0-9]{64}$/.test(a.source)||typeof a.confirmed!=='boolean'||
+       (a.prior!==null&&(typeof a.prior!=='string'||!/^[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(a.prior)))||
+       (a.at!==null&&(typeof a.at!=='string'||!Number.isFinite(Date.parse(a.at))))||
+       (a.confirmed&&(!a.prior||!a.at)))return null;
+    return a;
+  }
   function pendingRevision(item){
     return state.corrections?.verified===true&&
       state.corrections.history.findLast(e=>e.item===item)?.operation==='raise';
@@ -721,7 +730,13 @@ async function assignedProjectReview(host,route,record,view){
     if(valid(view))group.replaceChildren(node('p','Review unavailable. Refresh to check the saved order.'));
   }
   async function save(action){
-    if(!valid(view)||!state||busy||state.approved)return;
+    if(!valid(view)||!state||busy)return;
+    const accounts=action.operation==='accountsConfirm'||action.operation==='accountsWithdraw';
+    if(accounts){
+      const a=accountsFor(state);
+      if(!a||action.confirmed!=='yes'||a.source!==action.source||a.prior!==action.prior||
+         a.confirmed!==(action.operation==='accountsWithdraw'))return;
+    }else if(state.approved)return;
     if(action.operation==='approve'&&(!readyForApproval()||action.confirmed!=='yes'||
       action.sequence!==state.corrections.sequence))return;
     busy=true;
@@ -730,7 +745,11 @@ async function assignedProjectReview(host,route,record,view){
       const revision=state.revision;
       const next=current(await read('',{revision,...action}));
       if(!valid(view))return;
-      if(action.operation==='correction'){
+      if(accounts){
+        const a=accountsFor(next);
+        if(!a||next.revision!==revision||a.source!==action.source||a.prior!==action.id||
+           a.confirmed!==(action.operation==='accountsConfirm'))throw Error();
+      }else if(action.operation==='correction'){
         const c=next.corrections,last=c?.history?.at(-1);
         if(next.revision!==revision||c?.verified!==true||c.sequence!==action.sequence+1||
            last?.item!==action.item||last.operation!==action.action||last.note!==action.note)throw Error();
@@ -807,6 +826,7 @@ async function assignedProjectReview(host,route,record,view){
   }
   function draw(){
     const check=state.checks[selected],confirmed=state.checks.filter(c=>c.confirmed).length;
+    const accounts=accountsFor(state);
     // Keep only navigation coordinates for this page's next access check.
     // Never carry the image, proof or a permission across a refresh.
     if(route.reviewPosition)route.reviewPosition.current={
@@ -816,6 +836,7 @@ async function assignedProjectReview(host,route,record,view){
     group.replaceChildren(node('h3','Project review'));
     if(state.approved){
       group.append(node('p','Project approved · '+formatCrmDate(state.finalApproval.at)+'. Scheduling remains locked.'));
+      if(accounts&&check.id!=='price')group.append(node('p','Open Price and extras to review the Accounts confirmation.'));
     }else if(readyForApproval()){
       const label=node('label'),yes=node('input'),sequence=state.corrections.sequence;
       yes.type='checkbox';yes.name='confirmed';yes.value='yes';yes.required=true;
@@ -863,6 +884,16 @@ async function assignedProjectReview(host,route,record,view){
       group.append(node('p','Confirmed · '+formatCrmDate(check.at)+' · '+source.label+(check.page?' · Page '+check.page:'')));
       if(!state.approved)group.append(state.exceptions.some(d=>d.verified&&d.check===check.id)?node('p','Reopen the linked Sales exception before undoing this check.'):
         button('Undo confirmation',()=>save({operation:'confirmOrderCheck',item:check.id,confirmed:false})));
+    }
+    if(accounts&&check.id==='price'){
+      const {confirmed,at,source,prior}=accounts;
+      const controls=node('div'),operation=confirmed?'accountsWithdraw':'accountsConfirm';
+      controls.append(button(confirmed?'Withdraw Accounts confirmation':'Confirm signed amounts',()=>controls.replaceChildren(
+        node('p',confirmed?'Withdraw the Accounts confirmation for this order?':'Do all amounts above match the original signed contract?'),
+        button('Yes',()=>save({operation,source,prior,id:crypto.randomUUID(),confirmed:'yes'})),button('Cancel',draw))));
+      group.append(node('h4','Accounts confirmation · Test only'),
+        node('p',(confirmed?'Confirmed':prior?'Withdrawn':'Awaiting confirmation')+(at?' · '+formatCrmDate(at):'')),
+        node('p','Compare the amounts with the signed original. This check does not record a receipt, settle a balance or release the order.'),controls);
     }
     if(state.exceptions.length){
       const pending=state.exceptions.filter(d=>!d.verified).length;

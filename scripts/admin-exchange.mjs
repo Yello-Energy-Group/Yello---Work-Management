@@ -1,6 +1,8 @@
 // Fixed server-only calls. No generic transaction, table or arbitrary query interface.
 const orderText='select wm_access.wm_admin_order($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14) as result';
 const spec={
+ qaAccounts:['wm_qa_accounts','text,uuid,uuid,uuid,uuid,int4,text,text,uuid,uuid',
+  'plpgsql','off',1024,'b0252c8429a001b998218815aac725e3caef073c73f59bf15033d2e54311b164'],
  final:['wm_admin_final','text,uuid,uuid,uuid,uuid,int4,int4,bool',
   'plpgsql','off',2048,'4d44d5a3d6601237aae738e296788cacaaa4b402f06a43fb0ad93127942ee6d6'],
  corrections:['wm_admin_corrections','text,uuid,uuid,uuid,uuid,int4,int4,text,text,text,bool',
@@ -42,11 +44,28 @@ export async function adminExchange(tx,name,values,requireTime){
      check(x===null||typeof x==='string'||typeof x==='boolean'||Number.isSafeInteger(x));
      return tx.typed(x===null?null:String(x),25);
    });
+   if(method==='qaAccounts'){
+     // Keep Admin readable before installation and after removing test execution rights.
+     const [present]=await tx.unsafe(`select coalesce(has_function_privilege(current_user,
+       to_regprocedure('wm_access.wm_qa_accounts(text,uuid,uuid,uuid,uuid,int4,text,text,uuid,uuid)'),'EXECUTE'),false) as enabled`);
+     if(present?.enabled===false||present?.enabled==='f'){check(args[6]==='read');return null;}
+     requireTime();
+   }
    const rows=await tx.unsafe(queries.get(method),params,{simple:false});
    requireTime();
    check(rows?.length===1&&Object.keys(rows[0]).length===1&&typeof rows[0].payload==='string'&&
      Buffer.byteLength(rows[0].payload,'utf8')<=spec[method][4]);
    const result=JSON.parse(rows[0].payload);
+   if(method==='qaAccounts'){
+     if(result===null){check(args[6]==='read');return null;}
+     check(Object.keys(result).sort().join(',')==='at,confirmed,prior,source'&&
+       typeof result.source==='string'&&/^[a-f0-9]{64}$/.test(result.source)&&typeof result.confirmed==='boolean'&&
+       (result.prior===null?result.at===null&&!result.confirmed:
+         typeof result.prior==='string'&&/^[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(result.prior)&&
+         typeof result.at==='string'&&Number.isFinite(Date.parse(result.at)))&&
+       (args[6]==='read'||result.source===args[7]&&result.prior===args[9]&&result.confirmed===(args[6]==='confirm')));
+     return result;
+   }
    check(result&&typeof result==='object'&&!Array.isArray(result));
    if(method==='final'){
      check(result.event===args[4]&&result.revision===args[5]+Number(args[7])&&
@@ -70,7 +89,8 @@ export async function adminExchange(tx,name,values,requireTime){
  };
  try{
    if(doc)return await call(values);
-   return await values[0](Object.freeze({final:args=>call(args,'final'),corrections:args=>call(args,'corrections'),exceptions:args=>call(args,'exceptions'),query:async(sql,args)=>{
+   return await values[0](Object.freeze({qaAccounts:args=>call(args,'qaAccounts'),
+    final:args=>call(args,'final'),corrections:args=>call(args,'corrections'),exceptions:args=>call(args,'exceptions'),query:async(sql,args)=>{
      check(sql===orderText);
      return {rows:[{result:await call(args)}]};
    }}));

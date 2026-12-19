@@ -1,5 +1,13 @@
 # Admin review and crossover rollout
 
+## Staff Accounts check
+
+Go to Documents → Project review → Price and extras on the assigned order. Compare the saved figures with the signed original before confirming. The check currently supports direct first revisions with Cash, Bank or Bank + Cash, an explicit deposit term and no extras. Missing amounts, name-only extras and financing stay outside this workflow. A price confirmation records no receipt, settlement or Projects release.
+
+Install [staff Accounts](../database/review/staff-accounts.sql) only after staff final approval, crossover withdrawal and the existing Accounts ledger. The migration gives no application access. Activation needs execution for the private server and a named, time-limited staff_accounts_scope matching the actor, event and exact approval. The reviewer must already have current assigned Admin access. Finance QA, a QA order and an Admin decision alone do not confer this authority.
+
+The server computes the signed price digest. Confirmation and withdrawal append to accounts_event and invalidate any current handover for that version. The crossover reader checks the latest decision against its designation at the time of recording. A later withdrawal supersedes the earlier confirmation. Access revocation and withdrawal of a price decision are separate actions. For rollback, stop access through staff_accounts_revocation and retire server execution rights. Keep the decision history and withdrawal protections.
+
 ## STC evidence after Grid
 
 Use the existing assigned Admin order. Both externally sent Grid notices must be recorded against the same approved version. The STC section also requires a separate active assignment for that approval. An Admin or Grid assignment alone cannot authorise the work.
@@ -28,15 +36,15 @@ Deploy the Work reader first. It recognises the original Admin function and the 
 
 For assigned Admin review, show the original OFP price separately from the transcribed OFP balance. Keep historical evidence fingerprints unchanged. New submissions carry explicit amounts for discount, OFP balance, total extras, extras included or discounted, extra balance and final OFP balance. Payment notes are optional. Missing amounts or mismatched signed totals require Management review. A signed deposit is a contract term. No receipt or release follows.
 
-If the release fails, stop new uploads and retain the private evidence and compatible Work reader. Earlier Sales forms lack the balance fields and must go to Management. Never replace an existing signed submission. The private Accounts writer remains disconnected. It requires a current independent designation and excludes name-only extra lines until their quantities and signed amounts are available.
+If the release fails, stop new uploads and retain the private evidence and compatible Work reader. Earlier Sales forms lack the balance fields and must go to Management. Never replace an existing signed submission.
 
-The protected test image includes the assigned Admin review and isolated QA amount check. Operational Accounts and Systems release remain disconnected. These checks confer no staff assignment or release authority.
+The protected test image includes assigned Admin review and separate staff and QA price controls. Staff activation and Systems release remain pending.
 
 ### Pre-release evidence
 
 The [private staff reader](../scripts/review/bridge-staff.mjs) replays the current Admin decision and correction history and requires a completed Grid chain and the current electrician lock. Sales retains the original Site Legend. Complex Grid work uses Grid Site Legend from the exact application event. The [writer](../scripts/review/bridge-evidence.mjs) checks the private assignment registry, event IDs and file digests before accepting the projection. Install the staff final, Grid and STC schema before using this writer. Missing registries deny verification.
 
-These modules stay outside the web image. The reader returns Admin's revision and the exact Grid and STC events. The owning transaction must still supply a revision for all workflows, Accounts, inventory, independent Systems checks and Final Rep Voice. The reader grants no access and cannot release a job.
+These modules stay outside the web image. The reader returns Admin's revision, the exact Grid and STC events and the latest Accounts decision. The owning transaction must still supply a shared revision at least as recent as that decision, inventory, independent Systems checks and Final Rep Voice. The reader grants no access and cannot release a job.
 
 The private [resolution reader](../scripts/review/bridge-resolutions.mjs) is outside the web image. Under the same order lock, the [release writer](../scripts/review/bridge-evidence.mjs) checks the enrolled origin, recomputed signed source, current Admin revision and correction history. Each outstanding Sales item must have a current verification tied to its exact position, assigned actor, evidence, document, approval and version. A withdrawn decision, unknown item, competing version or unverified history blocks release. A QA final designation permanently excludes the order.
 

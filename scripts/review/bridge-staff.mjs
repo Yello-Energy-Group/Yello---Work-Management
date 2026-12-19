@@ -5,6 +5,7 @@ import {command,savedApprovalId,requireCorrectionClearance} from './admin-order-
 import {updateAdmin} from '../admin-actions.mjs';
 import {signedAdminInput,verifySignedProjection} from './bridge-intake.mjs';
 import {verifyCorrections} from './bridge-resolutions.mjs';
+import {readStaffPrice} from './bridge-accounts.mjs';
 
 const requireCurrent=ok=>{if(!ok)throw Error('Current staff evidence unavailable');};
 const iso=ts=>new Date(ts).toISOString();
@@ -96,7 +97,9 @@ export async function staffHandoffSources(tx,order){
   w.stc={electrician:h.electrician,electricianName:name,reference:h.reference,proof:h.proof_id,
     createdAt:iso(proof.happened_at),lockedElectrician:name,lockedAt:iso(h.happened_at),lockedBy:h.actor};
   verifySignedProjection(input,base);
+  const price=await readStaffPrice(tx,input,approval);
+  if(price?.confirmation)r.crossover={accounts:price.confirmation};
   // Leave the Admin revision untouched. The release writer needs the owning
   // transaction's separate revision covering all workflows before it can sync.
-  return {input,approval,gridHead:notice.id,stcHead:h.id};
+  return {input,approval,gridHead:notice.id,stcHead:h.id,price};
 }

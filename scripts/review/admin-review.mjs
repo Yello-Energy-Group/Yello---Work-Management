@@ -25,10 +25,11 @@ async function readAction(req){
     (length<=10240||action.operation==='staffGrid'&&['application','approval'].includes(action.step)||
       action.operation==='staffStc'&&['createSTC','electrician'].includes(action.step)&&action.payload?.file)&&
     ['review','confirmOrderCheck','exception','correction','approve','staffApprove','staffGrid','staffGridFile',
-      'accountsConfirm','accountsWithdraw','gridFile','gridSimulation','staffStc','staffStcFile'].includes(action.operation));
+      'accountsConfirm','accountsWithdraw','gridFile','gridSimulation','staffStc','staffStcFile',
+      'staffAccountsConfirm','staffAccountsWithdraw'].includes(action.operation));
   return action;
 }
-function project({record:r,exceptions,corrections,finalApproval,accounts,grid,staffGrid,staffStc}){
+function project({record:r,exceptions,corrections,finalApproval,accounts,grid,staffGrid,staffStc,staffAccounts}){
   const w=r.adminWork;
   const files=r.documents.map(({label,name,type},index)=>({index,label,name,type}));
   const checks=admin.adminOrderChecks(r).map(item=>{
@@ -41,7 +42,8 @@ function project({record:r,exceptions,corrections,finalApproval,accounts,grid,st
   });
   return {revision:r.revision,startedAt:w?.review?.at??null,approved:finalApproval.approved,
     canApprove:finalApproval.available,finalApproval,checks,files,exceptions,corrections,
-    ...(accounts?{accounts}:{}),...(grid?{grid}:{}),...(staffGrid?{staffGrid}:{}),...(staffStc?{staffStc}:{})};
+    ...(accounts?{accounts}:{}),...(grid?{grid}:{}),...(staffGrid?{staffGrid}:{}),...(staffStc?{staffStc}:{}),
+    ...(staffAccounts?{staffAccounts}:{})};
 }
 export function createAdminReview(deps,transport,key){
   return async function review(req,native){

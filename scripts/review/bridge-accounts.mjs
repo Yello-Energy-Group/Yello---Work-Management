@@ -4,28 +4,32 @@ import {createHash} from 'node:crypto';
 import {isDeepStrictEqual as same} from 'node:util';
 import {signedAdminInput,verifySignedProjection} from './bridge-intake.mjs';
 import {savedApprovalId} from './admin-order-store.mjs';
+import {signedPrices,staffPricing} from './staff-accounts.mjs';
+import {sourceStamp} from '../../public/crossover-policy.js';
+export {signedPrices};
 const digest=x=>createHash('sha256').update(JSON.stringify(x)).digest('hex');
 const uuid=x=>typeof x==='string'&&/^[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(x);
 function need(ok){if(!ok)throw Error('Accounts confirmation unavailable or stale');}
 
-// This first protected lane only accepts a direct sale with explicit no-extras
-// amounts. Name-only extra lines cannot prove quantity or signed line value.
-export function signedPrices(input){
- const p=input.record.contracts.at(-1)?.price,s=input.snapshot;
- need(input.sourceVersion===1&&s.kind==='Approved Submission'&&s.outstanding.length===0&&
-   ['Cash','Bank','Bank + Cash'].includes(s.paymentMethod)&&s.extras.length===0);
- const cents=key=>{
-   const v=p[key],n=Math.round(v*100);
-   need(typeof v==='number'&&Number.isSafeInteger(n)&&n>=0&&n<=99999999999999&&n/100===v);
-   return n;
- };
- const total=cents('Total Price'),stc=cents('STC Value'),ofp=cents('OFP Price'),
-   discount=cents('Discount Applied'),deposit=cents('Deposit'),balance=cents('OFP Balance'),
-   extras=cents('Total Extras'),included=cents('Extras Included / Discount'),
-   extra=cents('Extra Balance'),final=cents('Final OFP Balance');
- need(total===s.priceCents&&stc===s.stcCents&&ofp===s.ofpCents&&p['OFP Pay Mode']===s.paymentMethod&&
-   balance===total-stc-discount-deposit&&extras===0&&included===0&&extra===0&&final===balance+extra);
- return {total,stc,ofp,discount,deposit,balance,extras,included,extra,final,method:s.paymentMethod};
+// The caller holds the root lock and has already replayed the signed approval.
+// Always read the newest event, including a withdrawal, before checking authority.
+export async function readStaffPrice(tx,input,approval){
+ const {rows:[last]}=await tx.query(
+   'select * from wm_endpoint.accounts_event where event_id=$1 order by revision desc limit 1',[input.eventId]);
+ if(!last)return null;
+ const revision=Number(last.revision);
+ const stamp=sourceStamp(input.record,'pricing');
+ need(Number.isSafeInteger(revision)&&revision>input.revision&&last.approval===approval&&
+   last.pricing_digest===staffPricing(input)&&last.pricing_digest===digest(stamp));
+ const {rows}=await tx.query(`select d.id from wm_endpoint.staff_accounts_scope d
+   join wm_endpoint.accounts_event h on h.designation=d.id and h.event_id=d.event_id
+     and h.actor=d.actor and h.approval=d.approval
+   where h.id=$1 and h.at_time>=date_trunc('milliseconds',d.starts_at) and h.at_time<d.ends_at
+     and not exists(select from wm_endpoint.staff_accounts_revocation r
+       where r.scope_id=d.id and r.revoked_at<=h.at_time) for share of d`,[last.id]);
+ need(rows.length===1&&['confirm','withdraw'].includes(last.operation));
+ return {revision,id:last.id,confirmation:last.operation==='confirm'?
+   {by:last.actor,at:new Date(last.at_time).toISOString(),stamp}:null};
 }
 
 export function accountsStore({admin,policy,authorize}){

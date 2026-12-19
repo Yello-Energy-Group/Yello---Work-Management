@@ -713,7 +713,9 @@ async function assignedProjectReview(host,route,record,view){
       state.exceptions.length===0&&state.checks.every(check=>check.confirmed===true);
   }
   function accountsFor(data){
-    const a=data.accounts;
+    const staff=data.finalApproval?.staff===true;
+    if(staff?data.accounts!=null:data.staffAccounts!=null)return null;
+    const a=staff?data.staffAccounts:data.accounts;
     if(!data.approved||!a||!data.checks.some(c=>c.id==='price'&&c.confirmed===true)||
        typeof a.source!=='string'||!/^[a-f0-9]{64}$/.test(a.source)||typeof a.confirmed!=='boolean'||
        (a.prior!==null&&(typeof a.prior!=='string'||!/^[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(a.prior)))||
@@ -785,7 +787,9 @@ async function assignedProjectReview(host,route,record,view){
   }
   async function save(action){
     if(!valid(view)||!state||busy)return;
-    const accounts=action.operation==='accountsConfirm'||action.operation==='accountsWithdraw';
+    const staffAccounts=action.operation==='staffAccountsConfirm'||action.operation==='staffAccountsWithdraw';
+    const accounts=staffAccounts||action.operation==='accountsConfirm'||action.operation==='accountsWithdraw';
+    const withdrawing=action.operation==='staffAccountsWithdraw'||action.operation==='accountsWithdraw';
     const simulation=action.operation==='gridSimulation';
     const staff=action.operation==='staffGrid';
     const stc=action.operation==='staffStc';
@@ -805,8 +809,8 @@ async function assignedProjectReview(host,route,record,view){
         (g.stage<2?action.proof!==undefined:!gridPage||gridPage.kind!==action.step||gridPage.proof!==action.proof))return;
     }else if(accounts){
       const a=accountsFor(state);
-      if(!a||action.confirmed!=='yes'||a.source!==action.source||a.prior!==action.prior||
-         a.confirmed!==(action.operation==='accountsWithdraw'))return;
+      if(!a||staffAccounts!==(a===state.staffAccounts)||action.confirmed!=='yes'||a.source!==action.source||
+         a.prior!==action.prior||a.confirmed!==withdrawing)return;
     }else if(state.approved)return;
     const approval=action.operation==='approve'||action.operation==='staffApprove';
     if(approval&&(!readyForApproval()||(action.operation==='staffApprove')!==(state.finalApproval.staff===true)||action.confirmed!=='yes'||
@@ -837,8 +841,8 @@ async function assignedProjectReview(host,route,record,view){
            state.grid.history.some((h,i)=>g.history[i].id!==h.id))throw Error();
       }else if(accounts){
         const a=accountsFor(next);
-        if(!a||next.revision!==revision||a.source!==action.source||a.prior!==action.id||
-           a.confirmed!==(action.operation==='accountsConfirm'))throw Error();
+        if(!a||staffAccounts!==(a===next.staffAccounts)||next.revision!==revision||a.source!==action.source||
+           a.prior!==action.id||a.confirmed===withdrawing)throw Error();
       }else if(action.operation==='correction'){
         const c=next.corrections,last=c?.history?.at(-1);
         if(next.revision!==revision||c?.verified!==true||c.sequence!==action.sequence+1||
@@ -1240,13 +1244,14 @@ async function assignedProjectReview(host,route,record,view){
     }
     if(accounts&&check.id==='price'){
       const {confirmed,at,source,prior}=accounts;
-      const controls=node('div'),operation=confirmed?'accountsWithdraw':'accountsConfirm';
+      const controls=node('div'),staff=accounts===state.staffAccounts;
+      const operation=staff?(confirmed?'staffAccountsWithdraw':'staffAccountsConfirm'):(confirmed?'accountsWithdraw':'accountsConfirm');
       controls.append(button(confirmed?'Withdraw Accounts confirmation':'Confirm signed amounts',()=>controls.replaceChildren(
         node('p',confirmed?'Withdraw the Accounts confirmation for this order?':'Do all amounts above match the original signed contract?'),
-        button('Yes',()=>save({operation,source,prior,id:crypto.randomUUID(),confirmed:'yes'})),button('Cancel',draw))));
-      group.append(node('h4','Accounts confirmation · Test only'),
+        button('Yes',()=>controls.isConnected&&save({operation,source,prior,id:crypto.randomUUID(),confirmed:'yes'})),button('Cancel',draw))));
+      group.append(node('h4',staff?'Accounts confirmation · Staff':'Accounts confirmation · Test only'),
         node('p',(confirmed?'Confirmed':prior?'Withdrawn':'Awaiting confirmation')+(at?' · '+formatCrmDate(at):'')),
-        node('p','Compare the amounts with the signed original. This check does not record a receipt, settle a balance or release the order.'),controls);
+        node('p',staff?'Compare each amount with the original signed contract.':'Compare the amounts with the signed original. This check does not record a receipt, settle a balance or release the order.'),controls);
     }
     if(state.exceptions.length){
       const pending=state.exceptions.filter(d=>!d.verified).length;

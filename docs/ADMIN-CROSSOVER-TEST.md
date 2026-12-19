@@ -2,6 +2,8 @@
 
 ## Assigned staff approval and Grid evidence
 
+For staff intake install [the receipt trigger](../database/review/admin-staff-origin.sql) after Sales staff qualification and the signed price baseline, before admitting any staff. A new direct signed staff receipt must capture its correction origin in the same transaction. Missing creation, qualification, rep assignment, upload or verification evidence aborts the receipt. The trigger grants no access, backfills nothing and does not clear exceptions on Management decisions. On rollback, pause staff intake first. Preserve the trigger and ledger until all accepted receipts are reconciled.
+
 The protected Admin checklist contains a separate staff path. It stays hidden without authority. The signed-price baseline, active original-user session, current Admin assignment, verified correction history, six current document checks and a named final approver for that evidence are required. Only an initial direct signed order with no exceptions qualifies here. Reserved test identities, Monday trials and orders with any QA final designation remain ineligible after expiry or revocation.
 
 1. Deploy the compatible reader first. For an authorised test installation, apply [staff final](../database/review/staff-final.sql) then [staff Grid](../database/review/staff-grid.sql) after the signed-price and correction guards. They install no assignments or execution grants. Confirm the exact function fingerprints in the server exchange, private table permissions and row security. Any later execution grant must cover only the matching functions for the private preview server.

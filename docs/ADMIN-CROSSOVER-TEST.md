@@ -1,6 +1,6 @@
 # Admin review and crossover rollout
 
-## Signed amendments after delivery · Disabled
+## Signed amendments after delivery · Progress reader and disabled writer
 
 The [private writer](../scripts/review/signed-amendment.mjs) and [withdrawal and receipt migration](../database/review/bridge-amendment.sql) have no hosted entry or application grant. The first supported case is a direct staff receipt with a verified Sales history, Work version 1, an active exact Admin assignment and no verified schedule, booking, completion, sign-off or release. Trial orders remain excluded. The complete batch may change Site Type or NMI or both. Only known matching provider prefixes qualify. Pricing, mixed unsupported changes and later amendments wait for separate mappings.
 
@@ -13,9 +13,15 @@ The [private writer](../scripts/review/signed-amendment.mjs) and [withdrawal and
 
 One transaction appends Work version 2 under the original Sales revision, records the immutable receipt and withdraws superseded readiness and unused confirmation. A retry returns the saved version. No approval or release carries forward. Reopen and review the new version before downstream work. For rollback, disable the writer first and retain all receipts, documents, versions and withdrawals. Never replay a notice.
 
-**Hosted boundary.** The protected Admin exchange accepts only fixed, fingerprinted database functions. This private reference transaction cannot run under the preview role. Add a tightly scoped function interface and bind original-user verification, evidence-backed findings and the existing Job Crossover controls before activation. Never give the preview role table or general ingest access. Keep the reader for receipt retries independent of the version-1-only Admin opener. Keep amended orders out of release until fresh evidence can be recorded against the new version.
+**Protected progress.** Job Crossover Check → Project review can display the saved assessment count, finalisation, proposal count and stage through the existing Admin request. The 45-item assessment is distinct from the six Admin checks. Recorded acceptance still needs an explicit application after rechecking the evidence. No progress state authorises a change or release.
+
+The [optional private function](../database/review/amendment-progress.sql) depends on staff origin, the original signed documents, Admin events, the amendment migration and exact session and batch membership. It grants no access. The server checks the function body, owner, execution rights and security settings during normal order resolution. With no function, disabled execution, conflicting assignments or an ineligible order, the section stays hidden. The browser only receives revision, answered, finalized, proposed and stage. The earliest assignment or session expiry limits the response. Remove execution from the preview role to disable the reader. Revoke a single assignment through amendment_revocation and preserve its history.
+
+**Hosted write boundary.** The protected Admin exchange accepts only fixed, fingerprinted database functions. This private reference transaction cannot run under the preview role. Add narrowly scoped write functions and bind evidence-backed findings and the existing Job Crossover controls before activation. Never give the preview role table or general ingest access. Keep the reader for receipt retries independent of the version-1-only Admin opener. Keep amended orders out of release until fresh evidence can be recorded against the new version.
 
 Fictional PGlite checks covered partial assessment recovery, all 45 answers, PDF retention and restart, two changes, invalid sessions and dates, rollback, replay, withdrawal and denied direct access. The original staff source views, identity provider and document renderer were simulated. No staff sign-off, shared migration or hosted amendment took place.
+
+The protected GET and reader also passed isolated checks for assessment, proposals, upload and recorded acceptance. A separate fictional staff receipt exercised the actual Admin resolution query and scoped reader together. The previous Admin response was unchanged with missing execution, excess grants, no assignment, conflicting assignments or revocation.
 
 ## Staff Accounts check
 

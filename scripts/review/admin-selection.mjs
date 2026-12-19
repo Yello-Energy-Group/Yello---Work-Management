@@ -171,6 +171,30 @@ export function bindAdminSelection({enabled=false,rpc,verify,unseal,exchange,db,
        }
        input.finalApproval={available:state.available,approved:state.approved,at:state.at,...(isStaff?{staff:true}:{})};
      }else ensure(!approval&&!previous);
+     const finish=async()=>{
+       ensure(valid(until));
+       // Only the server-resolved original staff order can request progress.
+       // A separate amendment assignment is required even for a final approver.
+       if(tx.amendmentProgress&&input.corrections.verified&&input.snapshot.kind==='Approved Submission'&&
+          !input.exceptions.length&&!input.accounts&&!input.grid&&
+          (input.finalApproval.staff||!input.finalApproval.available&&!input.finalApproval.approved)&&
+          ![o.sale_id,o.client_id].some(id=>/^(QA-|HIST-TEST-|(YEG|PL)-9000[0-9]{3}$)/i.test(id.trim()))){
+         const a=await tx.amendmentProgress([...args,input.revision]);
+         if(a!==null){
+           ensure(a.scope===selection.scopeId&&a.event===eventId&&a.adminRevision===input.revision);
+           observe(a.until);
+           const {revision,answered,finalized,proposed,stage}=a;
+           ensure(Number.isSafeInteger(revision)&&revision>=0&&Number.isInteger(answered)&&answered>=0&&answered<=45&&
+             typeof finalized==='boolean'&&(!finalized||answered===45)&&Number.isInteger(proposed)&&proposed>=0&&proposed<=2&&
+             ['assessment','proposed','uploaded','prepared'].includes(stage)&&
+             (stage==='assessment'?proposed===0:finalized&&proposed>0)&&
+             revision>=answered+Number(finalized)+proposed+Number(answered>0));
+           input.amendment={revision,answered,finalized,proposed,stage};
+         }
+       }
+       ensure(valid(until));
+       return {input,until,actor:who.actor,provider:who.providerSessionId,assignment:selection.scopeId};
+     };
      if(input.finalApproval.staff){
        ensure(!price&&!grid);
        if(input.finalApproval.approved)await assignedGrid(tx,args,input,staff);
@@ -180,8 +204,7 @@ export function bindAdminSelection({enabled=false,rpc,verify,unseal,exchange,db,
        if(input.finalApproval.approved)await assignedAccounts(tx,args,input,accounts);
        else ensure(!accounts);
        if(approval||staff||stc||accounts)await confirm();
-       ensure(valid(until));
-       return {input,until,actor:who.actor,provider:who.providerSessionId,assignment:selection.scopeId};
+       return finish();
      }
      ensure(!staff&&!stc&&!accounts);
      if(price)ensure(input.finalApproval.approved&&price.revision===input.revision&&price.confirmed==='yes'&&
@@ -225,8 +248,7 @@ export function bindAdminSelection({enabled=false,rpc,verify,unseal,exchange,db,
        }
      }else ensure(!grid);
      if(decision||issue||approval||price||grid)await confirm();
-     ensure(valid(until));
-     return {input,until,actor:who.actor,provider:who.providerSessionId,assignment:selection.scopeId};
+     return finish();
    });
   }catch{throw Error('Admin selection unavailable');}
  };

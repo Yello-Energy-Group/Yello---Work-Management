@@ -29,7 +29,7 @@ async function readAction(req){
       'staffAccountsConfirm','staffAccountsWithdraw'].includes(action.operation));
   return action;
 }
-function project({record:r,exceptions,corrections,finalApproval,accounts,grid,staffGrid,staffStc,staffAccounts}){
+function project({record:r,exceptions,corrections,finalApproval,accounts,grid,staffGrid,staffStc,staffAccounts,amendment}){
   const w=r.adminWork;
   const files=r.documents.map(({label,name,type},index)=>({index,label,name,type}));
   const checks=admin.adminOrderChecks(r).map(item=>{
@@ -43,7 +43,7 @@ function project({record:r,exceptions,corrections,finalApproval,accounts,grid,st
   return {revision:r.revision,startedAt:w?.review?.at??null,approved:finalApproval.approved,
     canApprove:finalApproval.available,finalApproval,checks,files,exceptions,corrections,
     ...(accounts?{accounts}:{}),...(grid?{grid}:{}),...(staffGrid?{staffGrid}:{}),...(staffStc?{staffStc}:{}),
-    ...(staffAccounts?{staffAccounts}:{})};
+    ...(staffAccounts?{staffAccounts}:{}),...(amendment?{amendment}:{})};
 }
 export function createAdminReview(deps,transport,key){
   return async function review(req,native){

@@ -3,6 +3,8 @@ import {staffResult} from './review/staff-grid.mjs';
 import {stcResult} from './review/staff-stc.mjs';
 const orderText='select wm_access.wm_admin_order($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14) as result';
 const spec={
+ amendmentProgress:['wm_amendment_progress','text,uuid,uuid,uuid,uuid,int4',
+  'plpgsql','off',1024,'7eddf81b859eeb2e58b487740f6c66d3894e0a808c14ae6880806c6f0791aeea'],
  staffAccounts:['wm_staff_accounts','text,uuid,uuid,uuid,uuid,int4,text,text,uuid,uuid,text',
   'plpgsql','off',1024,'34171377d465b1430ff030acb7723f32477b583dc18760f3ff5bf033cdbd3cee'],
  staffStc:['wm_staff_stc','text,uuid,uuid,uuid,uuid,int4,text,text,uuid,jsonb',
@@ -27,13 +29,8 @@ const spec={
   'sql','on',16781312,'5ca40b7e2e2594edc3526b91cf9a46e272ca7f0ddcea67efad2f057afd0d716c']
 };
 function check(ok){if(!ok)throw Error('Private Admin service unavailable');}
-function statement([name,types,language,readonly,limit,hash]){
- const args=types.split(',').map((t,i)=>'($'+(i+1)+'::pg_catalog.text)::pg_catalog.'+t);
- return `with result as materialized (
-   select wm_access.${name}(${args.join(',')})::pg_catalog.text as payload
-   where session_user='wm_preview_app' and current_user='wm_preview_app'
-     and current_setting('transaction_read_only')='${readonly}'
-     and exists(select from pg_proc p where p.oid=to_regprocedure('wm_access.${name}(${types})')
+function trusted([name,types,language,readonly,limit,hash]){
+ return `exists(select from pg_proc p where p.oid=to_regprocedure('wm_access.${name}(${types})')
        and p.proowner='postgres'::regrole and p.prosecdef and p.provolatile='v'
        and p.prolang=(select oid from pg_language where lanname='${language}')
        and p.prorettype='jsonb'::regtype and not p.proretset
@@ -41,14 +38,26 @@ function statement([name,types,language,readonly,limit,hash]){
      and encode(sha256(convert_to(p.prosrc,'UTF8')),'hex') in ('${hash}'${name==='wm_admin_order'?",'e90e52414cd7f98b37d7a0c66039bdb626e34631414dc14793dbaa131d2b4f93'":''})
        and has_function_privilege('wm_preview_app',p.oid,'EXECUTE')
        and p.proacl is not null and not exists(select from aclexplode(p.proacl) a where a.grantee<>p.proowner
-          and (a.grantee<>'wm_preview_app'::regrole or a.is_grantable or a.grantor<>p.proowner))))
+          and (a.grantee<>'wm_preview_app'::regrole or a.is_grantable or a.grantor<>p.proowner)))`;
+}
+function statement(entry){
+ const [name,types,,readonly,limit]=entry;
+ const args=types.split(',').map((t,i)=>'($'+(i+1)+'::pg_catalog.text)::pg_catalog.'+t);
+ return `with result as materialized (
+   select wm_access.${name}(${args.join(',')})::pg_catalog.text as payload
+   where session_user='wm_preview_app' and current_user='wm_preview_app'
+     and current_setting('transaction_read_only')='${readonly}' and ${trusted(entry)})
    select payload from result where octet_length(convert_to(payload,'UTF8'))<=${limit}`;
 }
 const queries=new Map(Object.entries(spec).map(([k,v])=>[k,statement(v)]));
+// Probe alongside normal order resolution. An uninstalled or disabled reader
+// adds no extra database round trip and cannot block an existing Admin page.
+const resolveWithProgress=`select o.payload,${trusted(spec.amendmentProgress)} as amendment_enabled
+  from (${queries.get('adminOrder')}) o`;
 export async function adminExchange(tx,name,values,requireTime){
  check(queries.has(name));
  const doc=name==='adminDocument';
- let closed=false;
+ let closed=false,resolved=null,progressEnabled=false;
  const call=async (args,method=name)=>{
    requireTime();
    check(!closed&&Array.isArray(args)&&args.length===spec[method][1].split(',').length);
@@ -66,11 +75,22 @@ export async function adminExchange(tx,name,values,requireTime){
      }
      requireTime();
    }
-   const rows=await tx.unsafe(queries.get(method),params,{simple:false});
+   const resolving=method==='adminOrder'&&args[5]==='resolve';
+   if(method==='amendmentProgress'){
+     check(resolved&&resolved.every((v,i)=>v===args[i])&&Number.isSafeInteger(args[5])&&args[5]>=0);
+     if(!progressEnabled)return null;
+   }
+   const rows=await tx.unsafe(resolving?resolveWithProgress:queries.get(method),params,{simple:false});
    requireTime();
-   check(rows?.length===1&&Object.keys(rows[0]).length===1&&typeof rows[0].payload==='string'&&
+   check(rows?.length===1&&Object.keys(rows[0]).length===(resolving?2:1)&&typeof rows[0].payload==='string'&&
      Buffer.byteLength(rows[0].payload,'utf8')<=spec[method][4]);
    const result=JSON.parse(rows[0].payload);
+   if(method==='amendmentProgress'){
+     if(result===null)return null;
+     check(result&&Object.keys(result).sort().join(',')==='adminRevision,answered,event,finalized,proposed,revision,scope,stage,until'&&
+       result.event===args[4]&&result.adminRevision===args[5]&&Number.isSafeInteger(result.until)&&result.until>Date.now());
+     return result;
+   }
    if(method==='staffGrid')return staffResult(result,args);
    if(method==='staffStc')return stcResult(result,args);
    if(method==='staffFinal'&&result===null){check(args[7]===false);return null;}
@@ -128,6 +148,8 @@ export async function adminExchange(tx,name,values,requireTime){
    }else if(args[5]==='resolve'){
      check(args[4]===null&&result.order?.root_id===args[3]&&result.order.source_version===args[6]&&
        result.order.order_version===1&&typeof result.order.event_id==='string');
+     resolved=[...args.slice(0,4),result.order.event_id];
+     progressEnabled=rows[0].amendment_enabled===true||rows[0].amendment_enabled==='t';
    }else check(result.order?.root_id===args[3]&&result.order?.event_id===args[4]);
    return result;
  };
@@ -136,7 +158,7 @@ export async function adminExchange(tx,name,values,requireTime){
    return await values[0](Object.freeze({qaAccounts:args=>call(args,'qaAccounts'),qaGrid:args=>call(args,'qaGrid'),
     staffFinal:args=>call(args,'staffFinal'),staffGrid:args=>call(args,'staffGrid'),
     staffStc:args=>call(args,'staffStc'),
-    staffAccounts:args=>call(args,'staffAccounts'),
+    staffAccounts:args=>call(args,'staffAccounts'),amendmentProgress:args=>call(args,'amendmentProgress'),
     final:args=>call(args,'final'),corrections:args=>call(args,'corrections'),exceptions:args=>call(args,'exceptions'),query:async(sql,args)=>{
      check(sql===orderText);
      return {rows:[{result:await call(args)}]};

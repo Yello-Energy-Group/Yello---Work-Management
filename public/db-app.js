@@ -1164,6 +1164,30 @@ async function assignedProjectReview(host,route,record,view){
     }),button('No',close));
     group.append(dialog);dialog.showModal();input.focus();
   }
+  function amendmentProgress(){
+    const a=state.amendment;
+    if(!a||typeof a!=='object'||Array.isArray(a)||
+       Object.keys(a).sort().join(',')!=='answered,finalized,proposed,revision,stage'||
+       !Number.isSafeInteger(a.revision)||a.revision<0||!Number.isInteger(a.answered)||a.answered<0||a.answered>45||
+       typeof a.finalized!=='boolean'||(a.finalized&&a.answered!==45)||
+       !Number.isSafeInteger(a.proposed)||a.proposed<0||a.proposed>2||
+       !['assessment','proposed','uploaded','prepared'].includes(a.stage)||
+       (a.stage==='assessment'?a.proposed!==0:!a.finalized||!a.proposed))return;
+    // Amendment scope is independent of staff final approval. Never display it
+    // alongside trial controls or for a trial order.
+    if(state.grid!=null||state.accounts!=null||state.finalApproval?.staff===false||
+       ((state.canApprove||state.approved)&&state.finalApproval?.staff!==true)||
+       [record.saleId,record.clientId].some(id=>typeof id==='string'&&/^(QA-|HIST-TEST-|(YEG|PL)-9000[0-9]{3}$)/i.test(id.trim())))return;
+    const status={
+      assessment:a.finalized?'Assessment finalised.':'Assessment in progress.',
+      proposed:'Awaiting a replacement signed contract.',
+      uploaded:'Replacement signed contract uploaded. Acceptance has yet to be recorded.',
+      prepared:'Acceptance recorded. Recheck the evidence before applying the changes.'
+    };
+    group.append(node('h4','Signed contract amendment'),
+      node('p','Saved assessment · '+a.answered+' of 45 answered · '+a.proposed+' proposed '+(a.proposed===1?'change':'changes')),
+      node('p',status[a.stage]));
+  }
   function history(){
     const c=state.corrections;
     if(c?.verified!==true||!c.history.length)return;
@@ -1188,6 +1212,7 @@ async function assignedProjectReview(host,route,record,view){
       label:shown&&state.files[shown.file].label,gridKind:gridPage?.kind,gridStage:state.grid?.stage
     };
     group.replaceChildren(node('h3','Project review'));
+    amendmentProgress();
     if(state.approved){
       group.append(node('p','Project approved · '+formatCrmDate(state.finalApproval.at)+'. Scheduling remains locked.'));
       showGridSimulation();

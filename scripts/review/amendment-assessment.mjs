@@ -4,16 +4,33 @@ import {activeReview,reviewItems,reviewSignature} from '../../public/order-revie
 import {updateOrderReview} from '../order-review-model.mjs';
 import {openCorrection,updateCorrection} from '../review-corrections.mjs';
 import {supplied} from '../../public/sale-submission-policy.js';
+import {signedPrices} from './staff-accounts.mjs';
 
 const check=ok=>{if(!ok)throw Error('Assessment unavailable or stale');};
 // Only rubric items evidenced by one original signed page. Keep separate
 // document comparisons and controlled amendment targets out of this list.
+export const priceItems=Object.freeze(['price-Total Price','price-OFP Balance','price-Extra Balance','price-Deposit','final-balance']);
 const signedItems=['Email 1','Contact 1','Site Type','System Type','Phase Type','Roof Type','Height','Building Type']
-  .map(key=>'field-'+key);
-export function signedPageItems(source){
+  .map(key=>'field-'+key).concat(priceItems);
+export function signedPageItems(source,original){
+  // Use the same cent-level checks as Accounts. A missing or inconsistent
+  // price group leaves unrelated signed fields reviewable.
+  let amounts;
+  try{amounts=signedPrices(original);}catch{amounts=null;}
   return reviewItems(source).filter(item=>{
     if(!signedItems.includes(item.id)||item.sources.length!==1||item.sources[0]!=='Signed Contract'||
       item.comparisons?.length||item.invalid)return false;
+    if(priceItems.includes(item.id)){
+      if(!amounts)return false;
+      if(item.id==='final-balance'){
+        const p=item.value;
+        return p['OFP Balance']===amounts.balance/100&&p['Extra Balance']===amounts.extra/100&&
+          p['Final OFP Balance']===amounts.final/100&&p['OFP Pay Mode']===amounts.method&&
+          p['Payment Notes']===original.record.contracts[0].price['Payment Notes'];
+      }
+      const key={'price-Total Price':'total','price-OFP Balance':'balance','price-Extra Balance':'extra','price-Deposit':'deposit'}[item.id];
+      return item.value===amounts[key]/100;
+    }
     const v=item.id==='field-Building Type'&&Array.isArray(item.value)&&item.value.length===1?item.value[0]:item.value;
     return typeof v==='string'&&supplied(v)&&[...v].length<=300&&
       !/^(?:unknown|n\/a|not applicable|unavailable|-|—)$/i.test(v.trim())&&

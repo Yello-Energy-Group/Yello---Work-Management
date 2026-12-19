@@ -22,6 +22,10 @@ declare
  progress jsonb;later jsonb;scope_key uuid;batch uuid;head integer;src record;
  files jsonb;steps jsonb;packet jsonb;file_count integer;cmd jsonb:=command;threads jsonb;
  available text[]:='{}';item text:=cmd->>'itemId';field_id text;val jsonb;
+ terms jsonb;prices_ok boolean:=false;
+ price_ids constant text[]:=array['price-Total Price','price-OFP Balance','price-Extra Balance','price-Deposit','final-balance'];
+ price_keys constant text[]:=array['Discount Applied','OFP Balance','Total Extras','Extras Included / Discount',
+   'Extra Balance','Final OFP Balance','Payment Notes'];
  pending_count integer;unanswered integer;
  whitespace constant text:=U&'\0009\000A\000B\000C\000D\0020\00A0\1680\2000\2001\2002\2003\2004\2005\2006\2007\2008\2009\200A\2028\2029\202F\205F\3000\FEFF';
 begin
@@ -49,14 +53,15 @@ begin
    and not exists(select from wm_endpoint.admin_order_revocation r where r.scope_id=g.id)
  for update of a,g;
 
- select w.source_id,w.snapshot,s.accepted_on,d.contract_sha256,d.supporting,v.admin_details
+ select w.source_id,w.snapshot,s.accepted_on,d.contract_sha256,d.supporting,v.admin_details,
+   v.price_details,v.deposit_cents,v.verified_items->'Deposit Checked' as deposit_checked
  into strict src from wm_endpoint.signed_order w
  join sales_intake.signed_submission s on s.id=w.source_id and s.revision=w.source_version
  join wm_endpoint.bridge_sales_documents d on d.event_id=w.event_id and d.submission=s.id
  join sales_intake.rep_contract f on f.id=s.id and f.actor=s.rep
  join sales_intake.rep_verification v on v.submission=f.id and v.actor=f.actor
    and v.session_id=f.session_id and v.digest=d.contract_sha256
- where w.root_id=z and w.event_id=e and w.order_version=1;
+ where w.root_id=z and w.event_id=e and w.order_version=1 for share of v,f;
  if src.accepted_on is null or not isfinite(src.accepted_on)
     or src.accepted_on>(clock_timestamp() at time zone 'Australia/Sydney')::date
     or jsonb_typeof(src.supporting) is distinct from 'object'
@@ -75,8 +80,32 @@ begin
      and d.label in ('PV Design','Meter Pic','Site Legend','Strata Approval')
  ) f where f.sha=f.wanted and f.size>0;
  if jsonb_array_length(files) is distinct from file_count+1 then raise insufficient_privilege;end if;
+ -- Only the complete signed no-extras terms qualify for these five checks.
+ -- ofpCents is the distinct OFP price. A deposit term proves no receipt.
+ terms:=src.price_details;
+ begin
+   prices_ok:=(src.snapshot->>'paymentMethod' in ('Cash','Bank','Bank + Cash')
+     and src.snapshot->'extras'='[]'::jsonb and src.deposit_checked='true'::jsonb
+     and src.deposit_cents between 0 and 99999999999999
+     and jsonb_typeof(terms)='object' and terms ?& price_keys and terms-price_keys='{}'::jsonb
+     and (terms->'Payment Notes'='null'::jsonb or (jsonb_typeof(terms->'Payment Notes')='string'
+       and terms->>'Payment Notes' ~ '[^[:space:]]' and length(terms->>'Payment Notes')<=1500))
+     and not exists(select from unnest(array['priceCents','ofpCents','stcCents']) k
+       where jsonb_typeof(src.snapshot->k) is distinct from 'number' or src.snapshot->>k !~ '^[0-9]{1,14}$')
+     and not exists(select from jsonb_each(terms) where key<>'Payment Notes'
+       and (jsonb_typeof(value)<>'number' or value::text !~ '^[0-9]{1,14}$'))
+     and (terms->>'OFP Balance')::bigint=(src.snapshot->>'priceCents')::bigint-(src.snapshot->>'stcCents')::bigint
+       -(terms->>'Discount Applied')::bigint-src.deposit_cents
+     and (terms->>'Total Extras')::bigint=0 and (terms->>'Extras Included / Discount')::bigint=0
+     and (terms->>'Extra Balance')::bigint=0 and terms->'Final OFP Balance'=terms->'OFP Balance') is true;
+ exception when data_exception then prices_ok:=false;
+ end;
  -- Match the signed-row projection and supplied() without returning contact values.
  foreach field_id in array wm_endpoint.amendment_items() loop
+   if field_id=any(price_ids) then
+     if prices_ok then available:=array_append(available,field_id);end if;
+     continue;
+   end if;
    val:=case field_id when 'field-Site Type' then src.snapshot->'site'
       when 'field-System Type' then src.snapshot->'systemType'
       else src.admin_details->substr(field_id,7) end;
@@ -104,7 +133,7 @@ begin
    if head=0 then
      if cmd<>jsonb_build_object('action','review-start','revision',0) then raise insufficient_privilege;end if;
    elsif (item=any(available)) is not true and
-     (cmd->>'action' is distinct from 'review-answer' or cmd->>'state' is distinct from 'Needs Fix') then
+     (item=any(price_ids) or cmd->>'action' is distinct from 'review-answer' or cmd->>'state' is distinct from 'Needs Fix') then
      raise insufficient_privilege;
    elsif cmd->>'action'='review-draft' then
      if cmd<>jsonb_build_object('action','review-draft','revision',head,'itemId',item,

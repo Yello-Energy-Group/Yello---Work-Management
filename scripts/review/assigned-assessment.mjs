@@ -2,7 +2,7 @@
 import {isDeepStrictEqual as same} from 'node:util';
 import {activeReview} from '../../public/order-review-policy.js';
 import {amendmentSource} from './amendment-source.mjs';
-import {replayAssessment,signedPageItems} from './amendment-assessment.mjs';
+import {priceItems,replayAssessment,signedPageItems} from './amendment-assessment.mjs';
 
 const need=ok=>{if(!ok)throw Error('Amendment assessment unavailable');};
 const uuid=v=>typeof v==='string'&&/^[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(v);
@@ -27,8 +27,9 @@ export async function assignedAssessment({tx,args,scope,original,revision,correc
     const round=activeReview(record);
     need(!round?.finalizedAt&&!record.changes.length);
     const history=record.reviewCorrections??[],pending=new Map();
-    const supported=signedPageItems(source);
+    const supported=signedPageItems(source,original);
     need(Array.isArray(p.threads)&&p.threads.length===history.length&&Array.isArray(p.available)&&
+      (!p.available.some(id=>priceItems.includes(id))||priceItems.every(id=>p.available.includes(id)))&&
       same(p.available,supported.filter(item=>p.available.includes(item.id)).map(item=>item.id)));
     const binding=seal([...args,scope,original.sourceId,original.sourceVersion,revision,corrections.sequence,
       p.batch,p.until,stamp,p.steps.length,p.steps.at(-1)?.step_id??null,p.available,p.threads]);

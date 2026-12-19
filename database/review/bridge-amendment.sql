@@ -35,7 +35,8 @@ create trigger keep_amendment_step before update or delete on wm_endpoint.amendm
 create function wm_endpoint.amendment_items() returns text[]
  language sql immutable security invoker set search_path=pg_catalog,pg_temp as $items$
  select array['field-Email 1','field-Contact 1','field-Site Type','field-System Type',
-   'field-Phase Type','field-Roof Type','field-Height','field-Building Type']
+   'field-Phase Type','field-Roof Type','field-Height','field-Building Type',
+   'price-Total Price','price-OFP Balance','price-Extra Balance','price-Deposit','final-balance']
 $items$;
 revoke all on function wm_endpoint.amendment_items()
  from public,anon,authenticated,service_role,wm_preview_app;

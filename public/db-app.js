@@ -1211,9 +1211,43 @@ async function assignedProjectReview(host,route,record,view){
     return last.request===before.revisionNote&&last.reason===reason&&sameReplies(before.responses,last.responses);
   }
   const assessmentFields=['Email 1','Contact 1','Site Type','System Type','Phase Type','Roof Type','Height','Building Type'];
-  const assessmentIds=assessmentFields.map(field=>'field-'+field);
-  const fieldLabel=item=>assessmentFields[assessmentIds.indexOf(item.itemId)];
+  const priceFields=new Map([['price-Total Price','Total Price'],['price-OFP Balance','OFP Balance'],
+    ['price-Extra Balance','Extra Balance'],['price-Deposit','Deposit'],['final-balance','Balance Price Correct']]);
+  const assessmentIds=[...assessmentFields.map(field=>'field-'+field),...priceFields.keys()];
+  const fieldLabel=item=>priceFields.get(item.itemId)??assessmentFields[assessmentIds.indexOf(item.itemId)];
+  function signedPriceValue(data,item){
+    // The five signed comparisons are one set. An earlier upload's OFP Price
+    // cannot stand in for a missing balance, even if the amounts happen to agree.
+    const signed=record.signed,checks=data.checks.filter(check=>check.id==='price');
+    if(![...priceFields.keys()].every(id=>data.assessment.items.some(row=>row.itemId===id))||
+       signed?.kind!=='Approved Submission'||!Array.isArray(signed.outstanding)||signed.outstanding.length||
+       !Array.isArray(signed.extras)||signed.extras.length||checks.length!==1)return null;
+    const {values,sections}=checks[0];
+    if(!Array.isArray(sections)||sections.length||!Array.isArray(values)||
+       !values.every(row=>Array.isArray(row)&&row.length===2&&typeof row[0]==='string'))return null;
+    const terms=new Map(values),mode=terms.get('OFP Pay Mode'),notes=terms.get('Payment Notes');
+    if(terms.size!==values.length||!['Cash','Bank','Bank + Cash'].includes(mode)||mode!==signed.paymentMethod||
+       (notes!=null&&(typeof notes!=='string'||!notes.trim()||[...notes].length>1500)))return null;
+    const cents=new Map();
+    for(const key of ['Total Price','STC Value','OFP Price','Discount Applied','Deposit','OFP Balance',
+      'Total Extras','Extras Included / Discount','Extra Balance','Final OFP Balance']){
+      const value=terms.get(key);
+      if(typeof value!=='number')return null;
+      const amount=Math.round(value*100);
+      if(!Number.isSafeInteger(amount)||amount<0||amount>99999999999999||amount/100!==value)return null;
+      cents.set(key,amount);
+    }
+    const balance=cents.get('OFP Balance'),extra=cents.get('Extra Balance'),final=cents.get('Final OFP Balance');
+    if(cents.get('Total Price')!==signed.priceCents||cents.get('STC Value')!==signed.stcCents||
+       cents.get('OFP Price')!==signed.ofpCents||cents.get('Deposit')!==record.contractDepositCents||
+       balance!==signed.priceCents-signed.stcCents-cents.get('Discount Applied')-record.contractDepositCents||
+       cents.get('Total Extras')!==0||cents.get('Extras Included / Discount')!==0||extra!==0||final!==balance+extra)return null;
+    if(item.itemId!=='final-balance')return money(cents.get(fieldLabel(item)));
+    return 'OFP Balance '+money(balance)+' · Extra Balance '+money(extra)+' · Final OFP Balance '+money(final)+
+      ' · OFP Pay Mode '+mode+(notes==null?'':' · Payment Notes · '+notes);
+  }
   function signedValue(data,item){
+    if(priceFields.has(item.itemId))return signedPriceValue(data,item);
     const field=fieldLabel(item),area=field==='System Type'?'equipment':'client';
     const checks=data.checks.filter(check=>check.id===area);
     const fields=checks.length===1&&Array.isArray(checks[0].values)?
@@ -1338,6 +1372,7 @@ async function assignedProjectReview(host,route,record,view){
     if(!s)return;
     const visible=s.items.filter(item=>signedValue(state,item)!==null);
     if(!visible.length)return;
+    if(visible.some(item=>priceFields.has(item.itemId)))group.append(node('p','Compare the amounts with the signed contract. The signed values stay unchanged.'));
     if(s.revision===0){
       for(const item of visible)group.append(node('p',fieldLabel(item)+' · '+signedValue(state,item)));
       const start=button('Start assessment',()=>saveAssessment(start,s,'start'));

@@ -1186,14 +1186,35 @@ async function assignedProjectReview(host,route,record,view){
   function assessmentToken(value){
     return typeof value==='string'&&/^[A-Za-z0-9_-]{43}$/.test(value);
   }
+  const assessmentNote=value=>typeof value==='string'&&value.length>0&&value===value.trim()&&[...value].length<=1500;
+  const assessmentTime=value=>typeof value==='string'&&/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})$/.test(value)&&
+    Number.isFinite(Date.parse(value))&&new Date(value.slice(0,10)).toISOString().slice(0,10)===value.slice(0,10);
+  function siteReplies(rows){
+    return Array.isArray(rows)&&rows.every((v,i)=>v&&Object.keys(v).sort().join(',')==='at,response,sequence'&&
+      v.sequence===i+1&&assessmentTime(v.at)&&assessmentNote(v.response)&&
+      (!i||Date.parse(rows[i-1].at)<=Date.parse(v.at)));
+  }
+  function sameReplies(before,after){
+    return before.length===after.length&&before.every((v,i)=>v.sequence===after[i].sequence&&
+      v.at===after[i].at&&v.response===after[i].response);
+  }
+  function savedResolutions(before,after,reason){
+    const prior=before.resolutions,rows=after.resolutions;
+    if(rows.length!==prior.length+Number(reason!==undefined)||!prior.every((v,i)=>v.request===rows[i].request&&
+       v.reason===rows[i].reason&&v.at===rows[i].at&&sameReplies(v.responses,rows[i].responses)))return false;
+    if(reason===undefined)return true;
+    const last=rows.at(-1);
+    return last.request===before.revisionNote&&last.reason===reason&&sameReplies(before.responses,last.responses);
+  }
   function assessmentFor(data){
     const a=amendmentFor(data),s=data.assessment;
     if(a?.stage!=='assessment'||a.finalized||data.corrections?.verified!==true||data.exceptions.length||
-       !s||typeof s!=='object'||Array.isArray(s)||Object.keys(s).sort().join(',')!=='binding,responses,revision,revisionNote,site'||
-       !Array.isArray(s.responses)||(s.responses.length&&s.site!=='Revision')||
-       !s.responses.every((v,i)=>v&&Object.keys(v).sort().join(',')==='at,response,sequence'&&
-         v.sequence===i+1&&typeof v.at==='string'&&Number.isFinite(Date.parse(v.at))&&
-         typeof v.response==='string'&&v.response&&v.response===v.response.trim()&&[...v.response].length<=1500)||
+       !s||typeof s!=='object'||Array.isArray(s)||Object.keys(s).sort().join(',')!=='binding,resolutions,responses,revision,revisionNote,site'||
+       !siteReplies(s.responses)||(s.responses.length&&s.site!=='Revision')||
+       !Array.isArray(s.resolutions)||!s.resolutions.every((v,i)=>v&&Object.keys(v).sort().join(',')==='at,reason,request,responses'&&
+         assessmentNote(v.request)&&assessmentNote(v.reason)&&assessmentTime(v.at)&&siteReplies(v.responses)&&
+         v.responses.length&&Date.parse(v.responses.at(-1).at)<=Date.parse(v.at)&&
+         (!i||Date.parse(s.resolutions[i-1].at)<=Date.parse(v.at)))||
        !assessmentToken(s.binding)||s.revision!==a.revision||
        ![null,'Checked','Needs Fix','Revision'].includes(s.site)||s.revision<a.answered+Number(a.answered>0)||
        (s.site==='Revision'?(s.revision<2||typeof s.revisionNote!=='string'||!s.revisionNote.trim()||
@@ -1209,8 +1230,10 @@ async function assignedProjectReview(host,route,record,view){
     return ['Residential','Commercial'].includes(site)&&site===record.signed?.site?site:null;
   }
   async function saveAssessment(control,s,step,note){
+    const resolving=step==='resolveSite';
     if(!valid(view)||!state||busy||!control.isConnected||assessmentFor(state)!==s||
-       (s.revision===0)!==(step==='start')||s.site==='Needs Fix'||s.site==='Revision')return;
+       (s.revision===0)!==(step==='start')||s.site==='Needs Fix'||(s.site==='Revision')!==resolving||
+       (resolving&&!s.responses.length))return;
     const assessment={step,confirmed:true,binding:s.binding,revision:s.revision};
     const site=signedSite(state);
     if(step!=='start'&&!site)return;
@@ -1219,9 +1242,9 @@ async function assignedProjectReview(host,route,record,view){
       if(s.site!==null||state.corrections.openCount!==0||shown?.file!==0||!shown.image.isConnected||
          !assessmentToken(shown.assessmentProof))return;
       assessment.page=shown.page;assessment.proof=shown.assessmentProof;expected='Checked';
-    }else if(step==='reviseSite'){
-      if(!note||note.length>1500)return;
-      assessment.note=note;expected='Revision';
+    }else if(step==='reviseSite'||resolving){
+      if(!assessmentNote(note)||note.length>1500)return;
+      assessment.note=note;expected=resolving?null:'Revision';
     }else if(step!=='start'&&(step!=='unmatchSite'||s.site!=='Checked'))return;
     busy=true;
     const revision=state.revision;
@@ -1233,21 +1256,24 @@ async function assignedProjectReview(host,route,record,view){
       if(!valid(view))return;
       const saved=assessmentFor(next);
       if(!saved||next.revision!==revision||saved.revision!==s.revision+1||saved.binding===s.binding||
-         saved.site!==expected||saved.revisionNote!==(assessment.note??null)||next.amendment.answered!==answered||
+         saved.site!==expected||saved.revisionNote!==(expected==='Revision'?assessment.note:null)||
+         !savedResolutions(s,saved,resolving?note:undefined)||next.amendment.answered!==answered||
          signedSite(next)!==site)throw Error();
       state=next;draw();
     }catch{unavailable();}
     finally{busy=false;}
   }
-  function siteRevision(s,note=''){
+  function siteRevision(s,note='',action='reviseSite'){
+    const resolving=action==='resolveSite';
     if(!valid(view)||busy||assessmentFor(state)!==s||!s.revision||!signedSite(state)||
-       ![null,'Checked'].includes(s.site))return;
-    const dialog=node('dialog'),label=node('label','Required Notes'),input=node('textarea');
-    const draft={action:'reviseSite',binding:s.binding,note};
+       (resolving?s.site!=='Revision'||!s.responses.length:![null,'Checked'].includes(s.site)))return;
+    const dialog=node('dialog'),label=node('label',resolving?'Required reason':'Required Notes'),input=node('textarea');
+    const draft={action,binding:s.binding,note};
     if(route.reviewPosition)route.reviewPosition.draft=draft;
-    dialog.setAttribute('aria-label','Revision · Site Type');
-    dialog.append(node('h4','Site Type · Are you sure?'),
-      node('p','Record a correction for the rep. The signed value stays unchanged. No message will be sent.'));
+    dialog.setAttribute('aria-label',resolving?'Resolve Site Type correction':'Revision · Site Type');
+    dialog.append(node('h4',resolving?'Resolve the Site Type correction?':'Site Type · Are you sure?'),
+      node('p',resolving?'Explain how the rep response resolves this request. The signed value stays unchanged and Site Type remains unmatched.':
+        'Record a correction for the rep. The signed value stays unchanged. No message will be sent.'));
     input.required=true;input.maxLength=1500;input.rows=4;input.value=note;
     input.oninput=()=>{draft.note=input.value;input.setCustomValidity('');};
     label.append(input);
@@ -1258,10 +1284,10 @@ async function assignedProjectReview(host,route,record,view){
     dialog.oncancel=e=>{e.preventDefault();close();};
     dialog.append(label,button('Yes',()=>{
       const text=input.value.trim();
-      if(!text)input.setCustomValidity('Enter required notes.');
+      if(!text)input.setCustomValidity(resolving?'Enter a reason for resolving this correction.':'Enter required notes.');
       if(!input.reportValidity()||!dialog.isConnected)return;
       close();
-      return saveAssessment(group,s,'reviseSite',text);
+      return saveAssessment(group,s,action,text);
     }),button('No',close));
     group.append(dialog);dialog.showModal();input.focus();
   }
@@ -1313,16 +1339,26 @@ async function assignedProjectReview(host,route,record,view){
   }
   function history(){
     const s=assessmentFor(state);
-    if(s?.site==='Revision'){
-      const entry=node('details');
-      entry.append(node('summary',s.responses.length?'Site Type · Rep responded · Open':'Site Type · Pending rep correction'),
-        node('strong','Required Notes'),node('p',s.revisionNote));
-      if(!s.responses.length)entry.append(node('p','No message sent.'));
-      for(const reply of s.responses){
-        entry.append(node('strong','Rep response '+reply.sequence+' · '+new Date(reply.at).toLocaleString('en-AU',
-          {timeZone:'Australia/Sydney',timeZoneName:'short'})),node('p',reply.response));
+    if(s&&(s.site==='Revision'||s.resolutions.length)){
+      const when=at=>new Date(at).toLocaleString('en-AU',{timeZone:'Australia/Sydney',timeZoneName:'short'});
+      group.append(node('h4','Amendment correction'));
+      function correction(title,request,responses){
+        const entry=node('details');
+        entry.append(node('summary','Site Type · '+title),node('strong','Required Notes'),node('p',request));
+        for(const reply of responses)entry.append(node('strong','Rep response '+reply.sequence+' · '+when(reply.at)),
+          node('p',reply.response));
+        group.append(entry);
+        return entry;
       }
-      group.append(node('h4','Amendment correction'),entry);
+      for(const row of s.resolutions){
+        const entry=correction('Resolved · '+when(row.at),row.request,row.responses);
+        entry.append(node('strong','Resolution reason'),node('p',row.reason));
+      }
+      if(s.site==='Revision'){
+        const entry=correction(s.responses.length?'Rep responded · Open':'Pending rep correction',s.revisionNote,s.responses);
+        if(!s.responses.length)entry.append(node('p','No message sent.'));
+        else if(signedSite(state))entry.append(button('Resolved',()=>{if(entry.isConnected)siteRevision(s,'','resolveSite');}));
+      }
     }
     const c=state.corrections;
     if(c?.verified!==true||!c.history.length)return;
@@ -1476,10 +1512,10 @@ async function assignedProjectReview(host,route,record,view){
     const draft=route.reviewPosition?.draft;
     if(draft){
       delete route.reviewPosition.draft;
-      if(draft.action==='reviseSite'){
+      if(draft.action==='reviseSite'||draft.action==='resolveSite'){
         const s=assessmentFor(state);
         if(index>=0&&s&&draft.binding===s.binding){
-          siteRevision(s,draft.note);
+          siteRevision(s,draft.note,draft.action);
           return;
         }
       }

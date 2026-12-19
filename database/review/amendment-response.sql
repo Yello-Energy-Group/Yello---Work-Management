@@ -15,6 +15,22 @@ alter table wm_endpoint.amendment_response enable row level security;
 revoke all on wm_endpoint.amendment_response from public,anon,authenticated,service_role,wm_preview_app;
 create trigger keep_amendment_response before update or delete on wm_endpoint.amendment_response
  for each row execute function wm_endpoint.preserve_bridge_source();
+alter table wm_endpoint.amendment_resolution add foreign key(step_id,response_sequence)
+ references wm_endpoint.amendment_response(step_id,sequence);
+create function wm_endpoint.guard_amendment_response() returns trigger
+ language plpgsql security invoker set search_path=pg_catalog,pg_temp as $guard$
+begin
+ perform 1 from wm_endpoint.root k join wm_endpoint.amendment_correction c on c.root_id=k.id
+   where c.step_id=new.step_id and c.rep=new.actor for update of k;
+ if not found or exists(select from wm_endpoint.amendment_resolution r where r.step_id=new.step_id)
+   or new.sequence<>(select count(*)+1 from wm_endpoint.amendment_response f where f.step_id=new.step_id)
+ then raise insufficient_privilege;end if;
+ return new;
+end$guard$;
+revoke all on function wm_endpoint.guard_amendment_response()
+ from public,anon,authenticated,service_role,wm_preview_app;
+create trigger guard_amendment_response before insert on wm_endpoint.amendment_response
+ for each row execute function wm_endpoint.guard_amendment_response();
 
 -- Project the same ordered history to both sides of this correction only.
 create function wm_endpoint.amendment_replies(k uuid) returns jsonb
@@ -25,6 +41,15 @@ create function wm_endpoint.amendment_replies(k uuid) returns jsonb
  where f.step_id=k and f.actor=c.rep
 $history$;
 revoke all on function wm_endpoint.amendment_replies(uuid)
+ from public,anon,authenticated,service_role,wm_preview_app;
+create function wm_endpoint.amendment_threads(b uuid) returns jsonb
+ language sql volatile security invoker set search_path=pg_catalog,pg_temp as $threads$
+ select coalesce(jsonb_agg(jsonb_build_object('id',c.step_id,'responses',wm_endpoint.amendment_replies(c.step_id))
+   order by t.revision),'[]'::jsonb)
+ from wm_endpoint.amendment_correction c join wm_endpoint.amendment_step t using(batch_id,step_id)
+ where c.batch_id=b
+$threads$;
+revoke all on function wm_endpoint.amendment_threads(uuid)
  from public,anon,authenticated,service_role,wm_preview_app;
 
 -- The server supplies its original native and provider session binding.
@@ -45,12 +70,12 @@ begin
  then raise insufficient_privilege;end if;
  -- Serialise against revocation, reassignment and a later signed version.
  perform 1 from wm_endpoint.root r where r.id=z and exists(
-   select from wm_endpoint.amendment_correction c where c.root_id=r.id and c.rep=x) for update;
+   select from wm_endpoint.amendment_open_correction c where c.root_id=r.id and c.rep=x) for update;
  if not found then raise insufficient_privilege;end if;
- select c.step_id,c.request,c.recorded_at,
+ select c.step_id,c.batch_id,c.request,c.recorded_at,
    least(t.expires_at,t.provider_expires_at,h.not_after,g.expires,b.ends_at,a.ends_at) as cutoff
  into strict target
- from wm_endpoint.amendment_correction c
+ from wm_endpoint.amendment_open_correction c
  join wm_endpoint.amendment_scope b on b.batch_id=c.batch_id and b.actor=c.actor and b.prior_event=c.prior_event
  join wm_endpoint.admin_order_scope a on a.id=b.scope_id and a.actor=b.actor and a.event_id=c.prior_event
  join wm_endpoint.member manager on manager.actor=a.actor and manager.active and manager.department='management'
@@ -76,7 +101,7 @@ begin
    and not exists(select from wm_endpoint.admin_final_scope f where f.event_id=c.prior_event)
    and not exists(select from wm_endpoint.job_fact j where j.root_id=z and j.verified
      and j.kind in ('booking','schedule','completion','signoff','release'))
- for share of c,b,a,manager,s,u,g,l,m,p,t,r,v,h;
+ for share of b,a,manager,s,u,g,l,m,p,t,r,v,h;
  if not exists(select from wm_endpoint.root k where k.id=z and k.owner_id=x) then
    perform 1 from wm_endpoint.record_grant j where j.root_id=z and j.actor=x and j.kind='referral' for share;
    if not found then raise insufficient_privilege;end if;
@@ -93,7 +118,8 @@ begin
    then raise insufficient_privilege;end if;
  end if;
  packet:=wm_endpoint.amendment_replies(target.step_id);
- if jsonb_array_length(packet)<>head or octet_length(packet::text)>262144 or target.cutoff<=clock_timestamp()
+ if jsonb_array_length(packet)<>head or octet_length(wm_endpoint.amendment_threads(target.batch_id)::text)>262144
+   or target.cutoff<=clock_timestamp()
  then raise insufficient_privilege;end if;
  return jsonb_build_object('step',target.step_id,'item','field-Site Type','request',target.request,
    'at',target.recorded_at,'responses',packet,'until',floor(extract(epoch from target.cutoff)*1000)::bigint);

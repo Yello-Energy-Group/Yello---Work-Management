@@ -9,6 +9,7 @@ const actions=new Map([
   ['review-start',[]],
   ['review-draft',['itemId','note']],
   ['correction-create',['itemId','request','confirmed','assignedTo']],
+  ['correction-resolve',['itemId','correctionId','responseSequence','resolution','confirmed']],
   ['review-answer',['itemId','state','note','cause','location','documentId','comparisons','referenceMethod']],
   ['review-finalise',[]],
   ['review-request-change',['itemId','value','reason']]
@@ -17,10 +18,13 @@ function validate(c,revision){
   const keys=actions.get(c?.action);
   check(keys&&c.revision===revision&&(revision===0)===(c.action==='review-start')&&
     Object.keys(c).every(k=>['action','revision',...keys].includes(k))&&
-    keys.every(k=>k==='comparisons'||!Object.hasOwn(c,k)||(k==='confirmed'?c[k]===true:typeof c[k]==='string')));
+    keys.every(k=>k==='comparisons'||!Object.hasOwn(c,k)||(k==='confirmed'?c[k]===true:
+      k==='responseSequence'?Number.isSafeInteger(c[k]):typeof c[k]==='string')));
   if(c.action==='review-draft')check(c.itemId==='field-Site Type'&&c.note==='Match removed; current review required.');
   if(c.action==='correction-create')check(c.itemId==='field-Site Type'&&c.confirmed===true&&c.assignedTo==='Rep'&&
     c.request&&c.request===c.request.trim()&&c.request.length<=1500);
+  if(c.action==='correction-resolve')check(c.itemId==='field-Site Type'&&c.confirmed===true&&c.correctionId&&
+    c.responseSequence>0&&c.resolution&&c.resolution===c.resolution.trim()&&c.resolution.length<=1500);
   if(c.comparisons!==undefined)check(Array.isArray(c.comparisons)&&c.comparisons.length<=10&&
     c.comparisons.every(v=>v&&Object.entries(v).every(([k,x])=>['documentId','location'].includes(k)&&typeof x==='string')));
   if(c.action==='review-request-change')check(['field-NMI','field-Site Type'].includes(c.itemId));
@@ -30,6 +34,20 @@ function validate(c,revision){
 function apply(record,actor,command,prior){
   validate(command,record.revision);
   const previous=activeReview(record),before=previous?.firstFindings?.[command.itemId];
+  if(command.action==='correction-resolve'){
+    // Only replay the assigned manager's committed decision. A resolution
+    // neither edits the signed field nor records a new assessment answer.
+    const correction=record.reviewCorrections?.at(-1);
+    check(prior&&previous&&!previous.finalizedAt&&correction&&openCorrection(correction)&&
+      correction.id===command.correctionId&&correction.itemId===command.itemId&&
+      correction.roundId===previous.id&&correction.by===actor&&correction.assignedTo==='Rep'&&
+      !previous.answers[command.itemId]);
+    updateCorrection(record,command,{role:'management',actor},()=>{});
+    const at=new Date(prior.recorded_at).toISOString();
+    correction.resolvedAt=correction.history.at(-1).at=at;
+    correction.responseSequence=command.responseSequence;
+    return [prior.step_id,at];
+  }
   check(!record.reviewCorrections?.some(c=>openCorrection(c)&&
     (c.itemId===command.itemId||['review-finalise','review-request-change'].includes(command.action))));
   if(command.action==='correction-create'||command.action==='review-draft'){

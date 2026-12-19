@@ -21,7 +21,7 @@ create table wm_endpoint.amendment_step(
  revision integer not null check(revision>0), step_id uuid not null unique,
  source_sha text not null check(source_sha ~ '^[a-f0-9]{64}$'),
  command jsonb not null check(jsonb_typeof(command)='object' and command->>'action' in
-   ('review-start','review-answer','review-draft','correction-create','review-finalise','review-request-change')),
+   ('review-start','review-answer','review-draft','correction-create','correction-resolve','review-finalise','review-request-change')),
  recorded_at timestamptz not null check(isfinite(recorded_at)),
  journal_no bigint generated always as identity unique,
  primary key(batch_id,revision)
@@ -31,20 +31,34 @@ revoke all on wm_endpoint.amendment_step from public,anon,authenticated,service_
 create trigger keep_amendment_step before update or delete on wm_endpoint.amendment_step
  for each row execute function wm_endpoint.preserve_bridge_source();
 -- One open Site Type request per order. Revoking a reviewer or assigning a
--- new batch cannot close it. Resolution requires a separate audited workflow.
+-- new batch cannot close it. Each resolution points back to its own request.
 create table wm_endpoint.amendment_correction(
- root_id uuid primary key references wm_endpoint.root(id),
+ root_id uuid not null references wm_endpoint.root(id),
  prior_event uuid not null references wm_endpoint.signed_order(event_id),
- batch_id uuid not null,step_id uuid not null unique references wm_endpoint.amendment_step(step_id),
+ batch_id uuid not null,step_id uuid primary key references wm_endpoint.amendment_step(step_id),
  scope_id uuid not null,actor uuid not null,rep uuid not null references wm_endpoint.member(actor),
  request text not null check(length(request) between 1 and 1500),recorded_at timestamptz not null,
  check(actor<>rep),
  foreign key(batch_id,scope_id,prior_event,actor) references wm_endpoint.amendment_scope(batch_id,scope_id,prior_event,actor)
 );
+create index amendment_correction_root on wm_endpoint.amendment_correction(root_id);
 alter table wm_endpoint.amendment_correction enable row level security;
 revoke all on wm_endpoint.amendment_correction from public,anon,authenticated,service_role,wm_preview_app;
 create trigger keep_amendment_correction before update or delete on wm_endpoint.amendment_correction
  for each row execute function wm_endpoint.preserve_bridge_source();
+create table wm_endpoint.amendment_resolution(
+ step_id uuid primary key references wm_endpoint.amendment_correction(step_id),
+ resolution_step uuid not null unique references wm_endpoint.amendment_step(step_id),
+ response_sequence integer not null check(response_sequence>0)
+);
+alter table wm_endpoint.amendment_resolution enable row level security;
+create trigger keep_amendment_resolution before update or delete on wm_endpoint.amendment_resolution
+ for each row execute function wm_endpoint.preserve_bridge_source();
+create view wm_endpoint.amendment_open_correction with (security_invoker=true,security_barrier=true) as
+ select c.* from wm_endpoint.amendment_correction c where not exists(
+   select from wm_endpoint.amendment_resolution r where r.step_id=c.step_id);
+revoke all on wm_endpoint.amendment_resolution,wm_endpoint.amendment_open_correction
+ from public,anon,authenticated,service_role,wm_preview_app;
 create table wm_endpoint.amendment_document(
  batch_id uuid primary key, revision integer not null, file_id uuid not null unique,
  pdf bytea not null check(octet_length(pdf) between 100 and 8388608 and substring(pdf from 1 for 5)=convert_to('%PDF-','UTF8')),
@@ -118,11 +132,11 @@ create trigger keep_amendment_receipt before update or delete on wm_endpoint.ame
 -- previously prepared batch or use a new check to close a Rep correction.
 create function wm_endpoint.amendment_blocked(k uuid,b uuid) returns boolean
  language sql volatile security invoker set search_path=pg_catalog,pg_temp as $blocked$
- select exists(select from wm_endpoint.amendment_correction c where c.root_id=k)
+ select exists(select from wm_endpoint.amendment_open_correction c where c.root_id=k)
  or exists(
   select from wm_endpoint.signed_order w join wm_endpoint.amendment_scope a on a.prior_event=w.event_id
   join wm_endpoint.amendment_step d using(batch_id)
-  where w.root_id=k and d.command->>'action'='review-draft' and not exists(
+  where w.root_id=k and d.command->>'action' in ('review-draft','correction-resolve') and not exists(
    select from wm_endpoint.amendment_scope f join wm_endpoint.amendment_step t using(batch_id)
    where f.prior_event=a.prior_event and (b is null or f.batch_id=b) and t.journal_no>d.journal_no
      and t.command->>'action'='review-answer' and t.command->>'itemId'='field-Site Type'
@@ -137,16 +151,18 @@ create function wm_endpoint.capture_amendment_step() returns trigger
  language plpgsql security invoker set search_path=pg_catalog,pg_temp as $capture$
 declare
  a record;previous jsonb;op text:=new.command->>'action';assignee uuid;expiry timestamptz;
+ original uuid;latest integer;
  whitespace constant text:=U&'\0009\000A\000B\000C\000D\0020\00A0\1680\2000\2001\2002\2003\2004\2005\2006\2007\2008\2009\200A\2028\2029\202F\205F\3000\FEFF';
 begin
  select s.*,w.root_id into strict a from wm_endpoint.amendment_scope s
  join wm_endpoint.signed_order w on w.event_id=s.prior_event
  join wm_endpoint.root r on r.id=w.root_id where s.batch_id=new.batch_id for update of r;
- if exists(select from wm_endpoint.amendment_correction c where c.root_id=a.root_id
-     and (c.batch_id<>new.batch_id or op<>'review-answer' or new.command->>'itemId'='field-Site Type'))
+ if exists(select from wm_endpoint.amendment_open_correction c where c.root_id=a.root_id
+     and (c.batch_id<>new.batch_id or (op<>'correction-resolve' and
+       (op<>'review-answer' or new.command->>'itemId'='field-Site Type'))))
    or (op in ('review-finalise','review-request-change') and wm_endpoint.amendment_blocked(a.root_id,new.batch_id))
  then raise insufficient_privilege;end if;
- if op not in ('review-draft','correction-create') then return null;end if;
+ if op not in ('review-draft','correction-create','correction-resolve') then return null;end if;
  if new.revision<2 or new.command->'revision' is distinct from to_jsonb(new.revision-1)
     or exists(select from wm_endpoint.amendment_step t where t.batch_id=a.batch_id
       and (t.revision>new.revision or t.command->>'action'='review-finalise'))
@@ -163,11 +179,11 @@ begin
        'note','Match removed; current review required.')
    then raise insufficient_privilege;end if;
  else
-   if (previous is not null and (previous->>'action'='review-draft'
+   if op='correction-create' and ((previous is not null and (previous->>'action' in ('review-draft','correction-resolve')
        or (previous->>'action'='review-answer' and previous->>'state'='Checked')) is not true)
      or jsonb_typeof(new.command->'request') is distinct from 'string'
      or new.command<>jsonb_build_object('action',op,'revision',new.revision-1,'itemId','field-Site Type',
-       'request',btrim(new.command->>'request',whitespace),'confirmed',true,'assignedTo','Rep')
+       'request',btrim(new.command->>'request',whitespace),'confirmed',true,'assignedTo','Rep'))
    then raise insufficient_privilege;end if;
    -- Assignment must cover both the original receipt and this request. Never
    -- infer ownership from a display name or mint a referral to make it fit.
@@ -187,8 +203,26 @@ begin
        and h.kind='referral' for share;
      if not found then raise insufficient_privilege;end if;
    end if;
-   insert into wm_endpoint.amendment_correction(root_id,prior_event,batch_id,step_id,scope_id,actor,rep,request,recorded_at)
-   values(a.root_id,a.prior_event,a.batch_id,new.step_id,a.scope_id,a.actor,assignee,new.command->>'request',new.recorded_at);
+   if op='correction-create' then
+     insert into wm_endpoint.amendment_correction(root_id,prior_event,batch_id,step_id,scope_id,actor,rep,request,recorded_at)
+     values(a.root_id,a.prior_event,a.batch_id,new.step_id,a.scope_id,a.actor,assignee,new.command->>'request',new.recorded_at);
+   else
+     -- The step RPC holds the same root lock as the reply RPC. Bind the
+     -- decision to the last contiguous reply from this request's rep.
+     select c.step_id,max(r.sequence) into original,latest
+     from wm_endpoint.amendment_open_correction c join wm_endpoint.amendment_response r using(step_id)
+     where c.root_id=a.root_id and c.prior_event=a.prior_event and c.batch_id=a.batch_id
+       and c.scope_id=a.scope_id and c.actor=a.actor and c.rep=assignee
+     group by c.step_id having count(*)=max(r.sequence) and bool_and(r.actor=c.rep);
+     if session_user<>'wm_preview_app' or original is null or previous->>'action' is distinct from 'correction-create'
+       or jsonb_typeof(new.command->'resolution') is distinct from 'string'
+       or length(new.command->>'resolution') not between 1 and 1500
+       or new.command<>jsonb_build_object('action',op,'revision',new.revision-1,'itemId','field-Site Type',
+         'correctionId',original,'responseSequence',latest,'resolution',btrim(new.command->>'resolution',whitespace),'confirmed',true)
+     then raise insufficient_privilege;end if;
+     insert into wm_endpoint.amendment_resolution(step_id,resolution_step,response_sequence)
+     values(original,new.step_id,latest);
+   end if;
  end if;
  -- bridge_withdraw cancels the matching pending confirmation in this transaction.
  update wm_endpoint.bridge_evidence set withdrawn_at=clock_timestamp() where root_id=a.root_id and withdrawn_at is null;

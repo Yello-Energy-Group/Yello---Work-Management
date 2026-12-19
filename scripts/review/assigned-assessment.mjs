@@ -26,17 +26,31 @@ export async function assignedAssessment({tx,args,scope,original,revision,correc
     const {record,stamp}=replayAssessment(source,args[1],p.steps);
     const round=activeReview(record);
     need(!round?.finalizedAt&&!record.changes.length);
-    const pending=(record.reviewCorrections??[]).filter(c=>c.status!=='Resolved');
+    const history=record.reviewCorrections??[],resolutions=[];
     const answer=round?.answers['field-Site Type'];
-    need(!pending.length||(pending.length===1&&pending[0].itemId==='field-Site Type'&&
-      pending[0].roundId===round?.id&&pending[0].assignedTo==='Rep'&&!answer));
-    need(Array.isArray(p.responses)&&(!p.responses.length||pending.length===1)&&p.responses.every((v,i)=>
-      keys(v,'at,response,sequence')&&v.sequence===i+1&&typeof v.at==='string'&&Number.isFinite(Date.parse(v.at))&&
-      typeof v.response==='string'&&v.response&&v.response===v.response.trim()&&[...v.response].length<=1500));
+    need(Array.isArray(p.threads)&&p.threads.length===history.length);
+    let pending=null,responses=[];
+    for(const [index,c] of history.entries()){
+      const thread=p.threads[index];
+      need(keys(thread,'id,responses')&&thread.id===c.id&&c.itemId==='field-Site Type'&&
+        c.roundId===round?.id&&c.assignedTo==='Rep'&&c.by===args[1]&&
+        Array.isArray(thread.responses)&&thread.responses.every((v,i)=>
+          keys(v,'at,response,sequence')&&v.sequence===i+1&&typeof v.at==='string'&&Number.isFinite(Date.parse(v.at))&&
+          typeof v.response==='string'&&v.response&&v.response===v.response.trim()&&[...v.response].length<=1500));
+      if(c.status==='Resolved'){
+        need(c.responseSequence===thread.responses.length&&c.resolvedBy===args[1]);
+        resolutions.push({request:c.request,at:c.resolvedAt,reason:c.resolution,responses:thread.responses});
+      }else{
+        need(!answer&&index===history.length-1);
+        pending=c;
+        responses=thread.responses;
+      }
+    }
     const binding=seal([...args,scope,original.sourceId,original.sourceVersion,revision,corrections.sequence,
-      p.batch,p.until,stamp,p.steps.length,p.steps.at(-1)?.step_id??null,'field-Site Type',source.fields['Site Type'],p.responses]);
-    return {stamp,binding,revision:record.revision,answered:Object.keys(round?.answers??{}).length,responses:p.responses,
-      site:pending.length?'Revision':answer?.state??null,revisionNote:pending[0]?.request??null};
+      p.batch,p.until,stamp,p.steps.length,p.steps.at(-1)?.step_id??null,'field-Site Type',source.fields['Site Type'],p.threads]);
+    return {stamp,binding,revision:record.revision,answered:Object.keys(round?.answers??{}).length,
+      responses,resolutions,correctionId:pending?.id,
+      site:pending?'Revision':answer?.state??null,revisionNote:pending?.request??null};
   };
   // An unsupported source must never take down ordinary Admin work. Withhold
   // the assessment controls. Failed saves must still abort the transaction.
@@ -47,7 +61,8 @@ export async function assignedAssessment({tx,args,scope,original,revision,correc
   if(!action)return current;
   need(action.binding===current.binding&&action.confirmed===true&&action.revision===current.revision);
   let command,site=null,answered=current.answered,revisionNote=null;
-  if(action.step!=='start')need(current.revision>0&&(current.site===null||current.site==='Checked'));
+  if(action.step!=='start')need(current.revision>0&&(action.step==='resolveSite'?
+    current.site==='Revision':current.site===null||current.site==='Checked'));
   if(action.step==='start'){
     need(keys(action,'binding,confirmed,revision,step')&&current.revision===0&&answered===0);
     command={action:'review-start',revision:0};
@@ -56,6 +71,11 @@ export async function assignedAssessment({tx,args,scope,original,revision,correc
     command={action:'review-draft',revision:current.revision,itemId:'field-Site Type',
       note:'Match removed; current review required.'};
     answered--;
+  }else if(action.step==='resolveSite'){
+    need(keys(action,'binding,confirmed,note,revision,step')&&typeof action.note==='string'&&
+      action.note.trim()&&action.note.length<=1500&&current.responses.length>0&&uuid(current.correctionId));
+    command={action:'correction-resolve',revision:current.revision,itemId:'field-Site Type',
+      correctionId:current.correctionId,responseSequence:current.responses.length,resolution:action.note.trim(),confirmed:true};
   }else if(action.step==='reviseSite'){
     need(keys(action,'binding,confirmed,note,revision,step')&&typeof action.note==='string'&&
       action.note.trim()&&action.note.length<=1500);
@@ -76,7 +96,8 @@ export async function assignedAssessment({tx,args,scope,original,revision,correc
   const after=await rpc(packet.batch,current.revision,current.stamp,JSON.stringify(command));
   need(after?.batch===packet.batch&&after.acceptedOn===packet.acceptedOn&&same(after.files,packet.files)&&
     after.steps.length===packet.steps.length+1&&same(after.steps.slice(0,-1),packet.steps)&&
-    same(after.steps.at(-1).command,command)&&same(after.responses,packet.responses));
+    same(after.steps.at(-1).command,command)&&same(after.threads,action.step==='reviseSite'?
+      [...packet.threads,{id:after.steps.at(-1).step_id,responses:[]}]:packet.threads));
   const saved=parse(after);
   need(saved.stamp===current.stamp&&saved.revision===current.revision+1&&
     saved.site===site&&saved.revisionNote===revisionNote&&saved.answered===answered);

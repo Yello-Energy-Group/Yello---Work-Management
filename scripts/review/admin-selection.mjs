@@ -203,7 +203,7 @@ export function bindAdminSelection({enabled=false,rpc,verify,unseal,exchange,db,
                revision:input.revision,corrections:c,progress:a,seal:sealAssessment,action:step?.assessment});
              if(result){
                input.assessment={binding:result.binding,revision:result.revision,site:result.site,
-                 revisionNote:result.revisionNote,responses:result.responses};
+                 revisionNote:result.revisionNote,responses:result.responses,resolutions:result.resolutions};
                input.amendment.revision=result.revision;
                input.amendment.answered=result.answered;
              }

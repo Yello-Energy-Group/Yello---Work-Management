@@ -79,4 +79,44 @@ begin
 end$projects$;
 revoke all on function wm_access.wm_staff_projects(text,uuid,uuid,uuid,integer,integer,bigint,text,uuid,boolean)
  from public,anon,authenticated,service_role,wm_preview_app;
+-- Previously released jobs never return to New Orders. Only current
+-- Systems staff with an exact job grant can see these withdrawals.
+create function wm_access.wm_staff_rechecks(n text,x uuid,y uuid,z uuid,sv integer)
+returns jsonb language plpgsql security definer set search_path=pg_catalog,pg_temp as $rechecks$
+declare cutoff timestamptz; records jsonb; av uuid;
+begin
+ if session_user<>'wm_preview_app' or n is null or n !~ '^[a-f0-9]{64}$'
+   or (z is null)<>(sv is null) or sv<1 then raise insufficient_privilege;end if;
+ select least(a.ends_at,t.expires_at,t.provider_expires_at,h.not_after),a.authority_version into cutoff,av
+ from wm_endpoint.bridge_authority a
+ join wm_endpoint.member m on m.actor=a.actor and m.active and m.department='management'
+ join wm_access.session t on t.user_id=x and t.id=n and t.provider_id=y and t.retired_at is null
+ join wm_access.reviewer g on g.user_id=x and g.active and g.role='management' and g.version=t.grant_version
+ join auth.sessions h on h.user_id=x and h.id=y
+ join auth.users u on u.id=x and u.deleted_at is null and u.email_confirmed_at is not null
+ where a.actor=x and a.designation='systems' and a.revoked_at is null and a.starts_at<=clock_timestamp()
+   and t.expires_at is not null and t.provider_expires_at is not null
+   and (u.banned_until is null or u.banned_until<=clock_timestamp())
+ for share of a,m,t,g,h,u;
+ if not found or cutoff is null or cutoff<=clock_timestamp() then raise insufficient_privilege;end if;
+ select coalesce(jsonb_agg(item order by returned desc,root_id),'[]'::jsonb) into records from (
+   select v.root_id,v.withdrawn_at returned,jsonb_build_object('id',v.root_id,'sourceVersion',v.source_version,
+      'orderVersion',1,'withdrawnAt',floor(extract(epoch from v.withdrawn_at)*1000)::bigint,
+      'clientName',w.snapshot->>'clientName','saleId',r.sale_id) item
+   from wm_endpoint.bridge_recheck v
+   join wm_endpoint.signed_order w using(root_id,source_version,order_version)
+   join wm_endpoint.root r on r.id=v.root_id
+   join wm_endpoint.record_grant j on j.root_id=v.root_id and j.actor=x and j.kind='staff'
+   where v.order_version=1 and (z is null or (v.root_id,v.source_version)=(z,sv))
+     and not exists(select from wm_endpoint.admin_final_scope f where f.event_id=w.event_id)
+     and not exists(select from unnest(array[r.sale_id::text,r.client_id::text]) as ids(ident)
+       where btrim(ident) ~* '^(QA-|HIST-TEST-|(YEG-|CID-)?0*900(0[0-9]{3}|100[0-9])$)')
+   for share of j
+ ) scoped;
+ if (z is not null and jsonb_array_length(records)<>1) or cutoff<=clock_timestamp()
+ then raise insufficient_privilege;end if;
+ return jsonb_build_object('records',records,'authority',av,'until',floor(extract(epoch from cutoff)*1000)::bigint);
+end$rechecks$;
+revoke all on function wm_access.wm_staff_rechecks(text,uuid,uuid,uuid,integer)
+ from public,anon,authenticated,service_role,wm_preview_app;
 commit;

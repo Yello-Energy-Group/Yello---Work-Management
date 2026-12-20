@@ -520,6 +520,17 @@ async function archivedRecords(route,view){
     return block;
   }
 }
+async function returnedReviews(host,view){
+  try{
+    const {records}=await request(view,'/api/systems-review/rechecks',{headers:{'X-WM-Systems':'1'}});
+    if(!valid(view)||!host.isConnected||!records.length)return;
+    host.replaceChildren(node('h3','Cross Bridge · Returned for review'),table([
+      ['Client Name',r=>link(r.clientName,routeHash('job-source',r,'check-order'))],
+      ['Status',()=> 'Recheck required'],['Sale ID',r=>r.saleId],
+      ['Signed revision',r=>r.sourceVersion],['Returned',r=>new Date(r.withdrawnAt).toLocaleString('en-AU',{timeZone:'Australia/Sydney'})]
+    ],records));
+  }catch{if(valid(view)&&host.isConnected)host.replaceChildren();}
+}
 function register(route,records,view) {
   const intake=route.area==='admin'&&protectedNative;
   const paged=pager(view);
@@ -2092,12 +2103,14 @@ async function assignedProjectReview(host,route,record,view){
 // assignment from the session's Management role or expose staff controls
 // from the read-only intake response alone.
 async function systemsPanel(host,route,r,view){
-  const path='/api/systems-review/'+r.id+'/'+r.sourceVersion+'/1';
+  const returned=route.section==='job-source';
+  const path='/api/systems-review/'+(returned?'recheck/':'')+r.id+'/'+r.sourceVersion+'/1';
   const headers={'X-WM-Systems':'1'};
   const selected=route.page.startsWith('check-')?route.page.slice(6):null;
   const open=()=>valid(view)&&host.isConnected;
   const unavailable=()=>host.replaceChildren(node('p','Systems review unavailable. Reopen the order to check access and current evidence.'),
-    link('Back to order',routeHash(route.section,r,'client')));
+    link('Back to order',routeHash(route.section,r,'client')),
+    ...(returned?[link('Back to register',routeHash('job-crossover-check'))]:[]));
   let data;
   try{data=await request(view,path,{headers});}
   catch{if(selected&&open())unavailable();return;}
@@ -2118,6 +2131,7 @@ async function systemsPanel(host,route,r,view){
       nav.append(choice);
     }
     host.replaceChildren(link('Back to order',routeHash(route.section,r,'client')),
+      ...(returned?[link('Back to register',routeHash('job-crossover-check'))]:[]),
       node('h2',r.signed.clientName),node('h3','Cross Bridge checks · '+data.progress+'%'),nav);
     if(!current&&maySubmit){
       const actions=node('div'),prompt=node('p','Check the current evidence before submitting this job to Projects.');
@@ -2140,13 +2154,13 @@ async function systemsPanel(host,route,r,view){
             actions.append(yes,cancel);
           }else if(operation==='cancel'&&result.operation==='cancel')render();
           else if(operation==='submit'&&result.operation==='submit'){
-            host.replaceChildren(node('p','Submitted to Projects.'),link('Back to register',routeHash(route.section)));
+            host.replaceChildren(node('p','Submitted to Projects.'),link('Back to register',routeHash('job-crossover-check')));
           }else throw Error();
         }catch{
           if(!open()||!actions.isConnected)return;
           prompt.textContent=operation==='submit'?'Submission could not be confirmed. Reopen the register to check the current status.':
             'Reopen the order to check current evidence and permission before submitting.';
-          actions.append(link('Back to register',routeHash(route.section)));
+          actions.append(link('Back to register',routeHash('job-crossover-check')));
         }
       };
       prepare.onclick=()=>send('prepare');
@@ -2203,10 +2217,12 @@ async function systemsPanel(host,route,r,view){
   render();
 }
 function order(route,r,protectedReadOnly,view,canAllocate=false,canCheck=false) {
-  const systems=protectedNative&&protectedReadOnly&&canCheck&&route.section==='job-crossover-check'&&
-    route.area==='admin'&&r.id===route.id&&route.version==='?sourceVersion='+r.sourceVersion+'&orderVersion=1'&&
+  const reviewRoute=route.section==='job-crossover-check'&&route.area==='admin'||
+    route.section==='job-source'&&route.area==='job-workspace'&&route.page?.startsWith('check-');
+  const systems=protectedNative&&protectedReadOnly&&canCheck&&reviewRoute&&
+    r.id===route.id&&route.version==='?sourceVersion='+r.sourceVersion+'&orderVersion=1'&&
     r.orderVersion===1&&r.releaseCurrent===false&&r.signed.kind==='Approved Submission'&&r.signed.outstanding?.length===0;
-  if(route.section==='job-crossover-check'&&route.page?.startsWith('check-')){
+  if(reviewRoute&&route.page?.startsWith('check-')){
     if(!systems)return node('p','Systems review unavailable.');
     const host=node('section');host.append(node('p','Checking current evidence…'));
     void systemsPanel(host,route,r,view);
@@ -2441,8 +2457,13 @@ async function mount(draft,previousReview){
       else if(route.area==='payments')content=payments(route,data,view,protectedReadOnly);
       else if(route.area==='activity')content=await activity(route,data,view,session.actor,draft,protectedReadOnly);
       else if(!route.id && route.area==='clients')content=salesScreen(route,data.records,view);
-      else if(route.id)content=route.section==='job-source'?order(route,data.job,protectedReadOnly):route.area==='job-workspace'?job(data.job,session.role,view,protectedReadOnly,session.jobInstructions===true):order(route,data.record,protectedReadOnly,view,session.role==='management'&&session.jobInstructions===true,session.role==='management'&&session.systemsReview===true);
-      else content=register(route,data.records||data.jobs,view);
+      else if(route.id)content=route.section==='job-source'?order(route,data.job,protectedReadOnly,view,false,session.role==='management'&&session.systemsReview===true):route.area==='job-workspace'?job(data.job,session.role,view,protectedReadOnly,session.jobInstructions===true):order(route,data.record,protectedReadOnly,view,session.role==='management'&&session.jobInstructions===true,session.role==='management'&&session.systemsReview===true);
+      else{
+        content=register(route,data.records||data.jobs,view);
+        if(route.section==='job-crossover-check'&&protectedReadOnly&&session.role==='management'&&session.systemsReview===true){
+          const returned=node('section');content.append(returned);void returnedReviews(returned,view);
+        }
+      }
     }
     if(!valid(view))return;
     const role=session.role,sections=menus[role],shortcuts=[];

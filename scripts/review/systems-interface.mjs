@@ -56,10 +56,12 @@ async function command(req){
 export function createSystemsInterface({db,rpc,readNative,key,projectsSubmit=false}){
   return async function systemsReview(req,native){
     try{
-      const path=/^\/api\/systems-review\/([a-f0-9-]{36})\/([1-9][0-9]{0,9})\/1$/.exec(req.url);
-      need(path&&uuid(path[1])&&Number(path[2])<=2147483647&&/^[a-f0-9]{64}$/.test(native)&&
+      const list=req.url==='/api/systems-review/rechecks',returned=req.url.startsWith('/api/systems-review/recheck/');
+      const path=/^\/api\/systems-review\/(?:recheck\/)?([a-f0-9-]{36})\/([1-9][0-9]{0,9})\/1$/.exec(req.url);
+      if(list||returned)need(projectsSubmit===true&&(!list||req.method==='GET'));
+      need((list||path&&uuid(path[1])&&Number(path[2])<=2147483647)&&/^[a-f0-9]{64}$/.test(native)&&
         req.headers['sec-fetch-site']==='same-origin'&&req.headers['x-wm-systems']==='1');
-      const root=path[1],sv=Number(path[2]),change=await command(req);
+      const root=list?null:path[1],sv=list?null:Number(path[2]),change=await command(req);
       let until=Infinity;
       const session=async()=>{
         const args=[native,bindingSurface,null],res=await rpc('read',args);
@@ -70,8 +72,34 @@ export function createSystemsInterface({db,rpc,readNative,key,projectsSubmit=fal
         return [native,b.userId,b.providerId,root,sv];
       };
       const args=await session();
-      const access=await readNative(native,{area:'admin',intake:true,id:root,version:{p_sv:sv,p_ov:1}});
-      const job=access.output.record;
+      const rechecks=async tx=>{
+        const result=await tx.rechecks(args);
+        need(uuid(result?.authority)&&Number.isSafeInteger(result.until)&&result.until>Date.now()&&Array.isArray(result.records));
+        until=Math.min(until,result.until);
+        const seen=new Set();
+        const records=result.records.map(({id,sourceVersion,orderVersion,withdrawnAt,saleId,clientName})=>{
+          need(uuid(id)&&!seen.has(id)&&Number.isSafeInteger(sourceVersion)&&sourceVersion>0&&orderVersion===1&&
+            Number.isSafeInteger(withdrawnAt)&&withdrawnAt>0&&Number.isFinite(new Date(withdrawnAt).getTime())&&
+            [saleId,clientName].every(s=>typeof s==='string'&&s.trim()&&s.length<=256));
+          seen.add(id);
+          return {id,sourceVersion,orderVersion,withdrawnAt,saleId,clientName};
+        });
+        return {authority:result.authority,records};
+      };
+      if(list){
+        const identity=await readNative(native,null);
+        need(identity.output.role==='management'&&identity.output.actor===args[1]);
+        until=Math.min(until,identity.until);
+        const records=await db.transaction(async tx=>{
+          const before=await rechecks(tx);
+          need(same(args,await session())&&same(before,await rechecks(tx))&&until>Date.now());
+          return before.records;
+        });
+        return {output:{records},until,finance:identity.finance};
+      }
+      const access=await readNative(native,{...(returned?{area:'job-workspace'}:{area:'admin',intake:true}),
+        id:root,version:{p_sv:sv,p_ov:1}});
+      const job=returned?access.output.job:access.output.record;
       need(job?.id===root&&job.sourceVersion===sv&&job.orderVersion===1&&job.releaseCurrent===false&&
         job.signed?.kind==='Approved Submission'&&Array.isArray(job.signed.outstanding)&&!job.signed.outstanding.length);
       until=Math.min(until,access.until);
@@ -80,6 +108,11 @@ export function createSystemsInterface({db,rpc,readNative,key,projectsSubmit=fal
         const read=()=>run([...args,null,null,projectsSubmit===true?'handover':'read',null]);
         const sign=r=>createHmac('sha256',key).update(JSON.stringify(['systems-v1',args,r])).digest('base64url');
         let row=await read();
+        if(returned){
+          const {authority,records}=await rechecks(tx);
+          need(records.length===1&&authority===row.authority&&records[0].id===root&&records[0].sourceVersion===sv&&
+            records[0].saleId===job.saleId&&records[0].clientName===job.signed.clientName);
+        }
         until=Math.min(until,row.until);
         if(change?.op){
           const {op,challenge}=change;

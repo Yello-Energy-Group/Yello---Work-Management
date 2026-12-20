@@ -32,7 +32,7 @@ COPY --chown=node:node scripts/review/admin-review.mjs scripts/review/admin-revi
 COPY --chown=node:node public/crossover-policy.js ./public/
 COPY --chown=node:node scripts/review/staff-inventory.mjs scripts/review/stock-evidence.mjs scripts/review/stock-register.mjs scripts/review/admin-order-store.mjs \
     scripts/review/bridge-intake.mjs scripts/review/bridge-accounts.mjs scripts/review/bridge-resolutions.mjs \
-    scripts/review/bridge-staff.mjs scripts/review/bridge-staff-events.mjs scripts/review/staff-bridge-input.mjs ./scripts/review/
+    scripts/review/bridge-staff.mjs scripts/review/bridge-staff-events.mjs scripts/review/staff-bridge-input.mjs scripts/review/staff-systems.mjs ./scripts/review/
 ENV PORT=8080
 EXPOSE 8080
 USER node

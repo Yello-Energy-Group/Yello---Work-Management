@@ -31,9 +31,21 @@ async function snapshot(tx,root,eventId){
   const {rows:[corrections]}=await tx.query('select count(*)::int as total from wm_endpoint.admin_correction_event where event_id=$1',[eventId]);
   const heads={...evidence.heads,corrections:corrections.total,adminRevision:input.revision,reservation:evidence.heads.reservation??null,
     stockHistory:digest(holds)};
-  const checks=bridgeColumns.slice(0,8).map(([k])=>[k,digest(sourceStamp(r,k))]);
+  const [signed]=r.saleSubmissions;
   const files=input.documents.map(f=>[f.id,f.sha256]);
-  const fingerprint=digest([root,eventId,input.sourceId,input.sourceVersion,1,heads,checks,files]);
+  // The public display stamp alone omits the submission detail, file bytes
+  // and verification IDs. Bind those dependencies to their owning checks.
+  const fileKeys=pattern=>r.documents.filter(f=>pattern.test(f.label)).map(f=>files.find(([id])=>id===f.id));
+  const dependencies={
+    order:[signed.client,signed.project,signed.inspectionChoices,fileKeys(/design|site legend|battery location/i)],
+    products:input.snapshot.products,pricing:heads.price,grid:[heads.gridHead,fileKeys(/^Grid |Voltage Rise|Single Line/)],
+    stc:[heads.stcHead,heads.instruction,fileKeys(/STC|BridgeSelect/)],inventory:heads.reservation,
+    documents:files,notes:signed.siteInstructions
+  };
+  heads.checks=Object.fromEntries(bridgeColumns.slice(0,8).map(([k])=>[k,digest([
+    eventId,input.sourceId,input.sourceVersion,heads.approval,heads.corrections,sourceStamp(r,k),dependencies[k]
+  ])]));
+  const fingerprint=digest([root,eventId,input.sourceId,input.sourceVersion,1,heads,files]);
   const {rows:[last]}=await tx.query(`select revision,fingerprint,heads from wm_endpoint.staff_bridge_input
     where event_id=$1 order by revision desc limit 1`,[eventId]);
   const {rows:[writer]}=await tx.query(`select revision from wm_endpoint.bridge_revision

@@ -5,6 +5,7 @@ import {AccessError,unavailable} from '../hosted-access-provider.mjs';
 import {bindingSurface} from '../native-active-reader.mjs';
 import {requireStockForAction} from './stock-evidence.mjs';
 import {readWorkStock} from './stock-register.mjs';
+import {verifySystemsSnapshot} from './staff-systems.mjs';
 
 export const bridgeSignature=['text','uuid','uuid','uuid','int4','int4','uuid','text','uuid','bool'];
 const uuid=v=>typeof v==='string'&&/^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(v);
@@ -68,11 +69,12 @@ export function createBridgeAction({rpc,unseal,verify,exchange,withStockTransact
           started=true;
           const key={root,eventId,sourceId,sourceVersion,orderVersion};
           const proof=await requireStockForAction(tx,key,{operation,stamp},readStock);
+          const revision=await verifySystemsSnapshot(tx,key,stamp);
           observe(until);
           const saved=await tx.bridge([...values]);
           if(!validBridgeReply(values,saved))throw unavailable();
           const current=await requireStockForAction(tx,key,{operation,stamp},readStock);
-          if(proof.reservation!==current.reservation)deny();
+          if(proof.reservation!==current.reservation||revision!==await verifySystemsSnapshot(tx,key,stamp))deny();
           observe(until);
           checked=saved;
           return saved;

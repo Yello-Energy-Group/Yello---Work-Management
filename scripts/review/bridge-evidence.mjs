@@ -200,6 +200,7 @@ export function bridgeWriter({admin,policy,loadCurrent,verifyEvent}){
         if(k==='stc')check(Date.parse(v.at)>=Date.parse(s.lockedAt));
         if(k==='pricing')check(Date.parse(v.at)>=Date.parse(c.accounts.at));
         add(k,v.by,v.at,{id:v.id,stamp:digest(v.stamp),...(k==='grid'?{grid}:{}),
+          ...(staff&&k==='stc'?{instructionId:s.instructionId}:{}),
           ...(k==='documents'?{files:r.documents.map(d=>file(d.id))}:{})});
       }
       check(new Set(keys.map(k=>c.systemsChecks[k].id)).size===8&&text(c.repCall.note));

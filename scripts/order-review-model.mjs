@@ -7,6 +7,14 @@ const present=v=>v!==undefined&&v!==null&&v!==''&&(!Array.isArray(v)||v.length>0
 function comparisonEvidence(r,item,body,checked){
   return (item.comparisons||[]).map((required,index)=>{
     const input=body.comparisons?.[index]||{},document=r.documents.find(d=>d.id===input.documentId&&d.bytes>0),location=text(input.location||'',200);
+    // A scoped saved instruction is a record reference, never a PDF page.
+    const stc=r.crossover?.stc;
+    if(checked&&item.id==='stc-electrician'&&stc?.instruction){
+      if(required.key!=='Authorised Job Instructions'||body.documentId!==stc.documentId||
+        input.documentId!==stc.instruction.id+':instruction'||location!=='Current Instructions')
+        throw Error('Review the current electrician instruction with the locked STC evidence.');
+      return {documentId:input.documentId,location};
+    }
     if(input.documentId&&(!document||!required.sources.includes(document.label)||(required.documentId&&document.id!==required.documentId)))throw Error('Select the correct comparison source for '+required.key+'.');
     if(checked&&(!document||!location||document.id===body.documentId))throw Error('Attach a separate comparison source and page/section reference for '+required.key+'.');
     return {documentId:document?.id||'',location};

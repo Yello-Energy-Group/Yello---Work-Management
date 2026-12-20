@@ -1,4 +1,5 @@
 import {createAdminReview} from './review/admin-review.mjs';
+import {createJobInstruction} from './review/job-instruction.mjs';
 import {createHash,randomBytes} from 'node:crypto';
 import {createHostedAccessProvider,unavailable} from './hosted-access-provider.mjs';
 import {validAccessResult} from './hosted-access-result.mjs';
@@ -17,7 +18,7 @@ const digest = value => {
 const denied = () => ({status:'denied'});
 const expired = () => ({status:'unauthenticated'});
 
-export function createCombinedProvider({auth,rpc,key,assignedInvoices,archiveTrial=false,adminTransport=null}={}){
+export function createCombinedProvider({auth,rpc,key,assignedInvoices,archiveTrial=false,adminTransport=null,jobInstructions=false}={}){
   if(typeof auth!=='function'||typeof rpc!=='function'||!Buffer.isBuffer(key)||key.length!==32||
     typeof assignedInvoices!=='boolean') throw unavailable();
   const lookupFinanceBinding=createFinanceLookup(rpc);
@@ -110,7 +111,10 @@ export function createCombinedProvider({auth,rpc,key,assignedInvoices,archiveTri
     return (archiveTrial?hostedHistory:createNativeActiveReader)(deps);
   };
   const native=createHostedAccessProvider({auth,rpc,key,nativeReader});
+  const jobInstruction=jobInstructions===true&&archiveTrial&&adminTransport&&
+    createJobInstruction({readNative:native.readNative,rpc,key,db:adminTransport.db});
   const nativeAccess=Object.freeze({version:'wm-native-active-v1',signIn:native.signIn,
+    ...(jobInstruction&&{jobInstruction}),
     signOut:native.signOut,readNative:native.readNative,assignedInvoices,archiveReads:archiveTrial,...(adminReview&&{adminReview})});
   return Object.freeze({...financeProvider,nativeAccess});
 }

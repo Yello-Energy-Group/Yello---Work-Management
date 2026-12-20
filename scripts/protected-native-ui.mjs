@@ -161,7 +161,11 @@ export function createProtectedNativeUi(capability,{financeEntry=false}={}){
           }
         }
         const archiveCapability=Object.keys(archives).length?{archives}:{};
-        return json(response,{...session,output:{actor,role,protectedReadOnly:true,...archiveCapability}});
+        return json(response,{...session,output:{actor,role,protectedReadOnly:true,...archiveCapability,
+          ...(role==='management'&&capability.jobInstruction?{jobInstructions:true}:{})}});
+      }
+      if(path?.startsWith('/api/job-instruction/')&&path===request.url&&capability.jobInstruction){
+        return json(response,await capability.jobInstruction(request,id));
       }
       if(get&&(path==='/api/payments'||path?.startsWith('/api/payments/'))){
         if(!assignedInvoices)throw new AccessError(503,'Assigned invoices are temporarily unavailable.');

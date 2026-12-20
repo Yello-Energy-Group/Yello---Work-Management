@@ -15,7 +15,7 @@ const keys=(o,list)=>o&&Object.keys(o).sort().join(',')===list;
 // Both issuing and consuming a page proof resolve the same private file.
 // Only accept a slot and page number with the proof for that rendered page.
 export function assessmentPageProof(input,item,file,page,seal){
-  if(item.itemId==='grid-approval')return null;
+  if(item.itemId==='grid-approval'||item.itemId==='stc-electrician')return null;
   const d=input.documents[file],doc=input.record.documents[file],rule=pageRule(item);
   if(!Number.isSafeInteger(file)||file<0||file>7||!Number.isSafeInteger(page)||page<1||page>500||
      !d||!doc||d.id!==doc.id||d.eventId!==input.eventId||doc.orderVersion!==1)return null;
@@ -39,7 +39,13 @@ export function stcComparisonProof(stc,item,page,seal){
      !Number.isSafeInteger(page)||page<1||page>500)return null;
   return seal(['stc-comparison',item.binding,stc.source,stc.lastId,stc.proof.id,stc.proof.digest,page]);
 }
-function matchReference(original,item,action,seal,grid,stc){
+function matchReference(original,item,action,seal,grid,stc,instruction){
+  if(item.itemId==='stc-electrician'){
+    need(instruction&&keys(action,'binding,confirmed,itemId,page,proof,revision,step')&&
+      typeof action.proof==='string'&&action.proof===stcComparisonProof(stc,item,action.page,seal));
+    return {documentId:stc.proof.id+':stc',location:'Page '+action.page,referenceMethod:'source-reference',
+      comparisons:[{documentId:instruction.id+':instruction',location:'Current Instructions'}]};
+  }
   if(stcItems.includes(item.itemId)){
     const site=item.itemId==='stc-site';
     need(keys(action,site?'billPage,billProof,binding,confirmed,file,itemId,page,proof,revision,signedPage,signedProof,step':
@@ -109,6 +115,7 @@ export async function assignedAssessment({tx,args,scope,original,revision,correc
       need(p.grid&&staffGrid.stage===6&&s?.lockedAt&&s.proof&&s.proof.id===d.id&&s.lastId===d.lock&&
         s.proof.digest===d.sha256&&s.proof.filename===d.filename&&s.reviewedPage===d.reviewedPage&&
         s.reference===d.reference&&same(s.evidence,d.evidence));
+      if(d.instruction)need(d.instruction.electrician===s.electrician&&d.instruction.other===s.other);
     }
     const source=amendmentSource(original,p);
     const {record,stamp}=replayAssessment(source,args[1],p.steps);
@@ -127,6 +134,7 @@ export async function assignedAssessment({tx,args,scope,original,revision,correc
       return {itemId,binding:seal(['signed-item',binding,itemId,value,item.unsoldReason??null]),state:round?.answers[itemId]?.state??null,
         ...(item.unsoldReason?{unsoldReason:item.unsoldReason}:{}),
         ...(itemId==='field-Strata Managed'?{strata:value}:{}),
+        ...(itemId==='stc-electrician'?{assignment:p.stc.instruction.other||p.stc.instruction.electrician}:{}),
         ...(itemId==='signed-status'?signatureDates(value):{}),
         ...(itemId==='mandatory-documents'?{files:mandatoryFiles(source,item)}:{}),
         revisionNote:null,responses:[],resolutions:[]};
@@ -174,6 +182,7 @@ export async function assignedAssessment({tx,args,scope,original,revision,correc
       note:'Match removed; current review required.'};
     answered--;
   }else if(step==='resolve'||step==='revise'){
+    need(itemId!=='stc-electrician');
     need(keys(action,'binding,confirmed,itemId,note,revision,step')&&typeof action.note==='string'&&
       action.note.trim()&&action.note.length<=1500);
     if(step==='resolve'){
@@ -192,7 +201,7 @@ export async function assignedAssessment({tx,args,scope,original,revision,correc
     need(step==='match'&&corrections.openCount===0&&item.state===null);
     state=matchState(item);
     answered++;
-    command={action:'review-answer',revision:current.revision,itemId,state,...matchReference(original,item,action,seal,staffGrid,staffStc)};
+    command={action:'review-answer',revision:current.revision,itemId,state,...matchReference(original,item,action,seal,staffGrid,staffStc,packet.stc?.instruction)};
     if(state==='Not Applicable')command.note=item.unsoldReason??unsoldReason;
   }
   const after=await rpc(packet.batch,current.revision,current.stamp,JSON.stringify(command));

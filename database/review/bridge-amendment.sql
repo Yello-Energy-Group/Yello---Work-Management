@@ -37,7 +37,7 @@ create function wm_endpoint.amendment_items() returns text[]
  select array['field-Legal Name','client-address','signed-status','field-Email 1','field-Contact 1','field-Site Type','field-System Type',
    'field-Phase Type','field-Roof Type','field-Height','field-NMI','field-Building Type','field-Strata Managed',
    'inspection-done','grid-approval','pv-design','battery-location','ev-location','pv-match','battery-match','racking-match','extra-product-match',
-   'stc-correct','stc-product','stc-client','stc-site',
+   'stc-correct','stc-electrician','stc-product','stc-client','stc-site',
    'price-Total Price','price-OFP Balance','price-Extra Balance','price-Deposit','final-balance',
    'extras-given','extras-match','mandatory-documents','field-Site Instructions / Rep Advice']
 $items$;
@@ -377,6 +377,37 @@ revoke all on function wm_endpoint.amendment_grid_match(jsonb,jsonb,integer)
  from public,anon,authenticated,service_role,wm_preview_app;
 -- Immutable replay identity only. A replacement upload, allocation change or
 -- missing current lock cannot fall back to a previous proof.
+-- Return only the independently issued instruction on this exact lock.
+-- An unbound, newer or tied instruction prevents use of an older assignment.
+create function wm_endpoint.locked_instruction(e uuid,locked uuid) returns jsonb
+ language plpgsql stable security invoker set search_path=pg_catalog,pg_temp as $instruction$
+declare result jsonb;
+begin
+ if to_regclass('wm_endpoint.instruction_electrician') is null then return null;end if;
+ select jsonb_build_object('id',j.id,'electrician',d.electrician,'other',d.other_name)
+ into strict result from wm_endpoint.staff_stc_event h
+ join wm_endpoint.first_direct_intake i on i.event_id=h.event_id
+ join wm_endpoint.instruction_electrician d on d.event_id=h.event_id
+ join wm_endpoint.instruction_scope s on s.id=d.scope_id and s.event_id=e and s.actor=d.actor
+ join wm_endpoint.job_fact j on j.id=d.fact_id and j.root_id=i.root_id
+   and j.source_version=i.source_version and j.order_version=i.order_version
+ where h.event_id=e and h.id=locked and h.operation='lockElectrician'
+   and h.electrician=d.electrician and h.other_name=d.other_name
+   and j.source_kind='workflow' and j.audience='management' and j.verified and j.kind='instruction'
+   and j.recorded_at=d.saved_at and d.saved_at>=s.starts_at and d.saved_at<s.ends_at
+   and d.saved_at<=statement_timestamp()
+   and j.description='Assigned electrician · '||case when d.electrician='Other' then d.other_name else d.electrician end
+   and not exists(select from wm_endpoint.instruction_revocation v where v.scope_id=s.id)
+   and not exists(select from wm_endpoint.staff_stc_event a where a.event_id=e
+     and a.actor=d.actor and a.sequence_no<=h.sequence_no)
+   and not exists(select from wm_endpoint.job_fact newer where newer.root_id=i.root_id
+     and newer.kind='instruction' and newer.id<>j.id and newer.recorded_at>=j.recorded_at)
+   and not exists(select from wm_endpoint.signed_order w where w.root_id=i.root_id and w.event_id<>e);
+ return result;
+exception when no_data_found or too_many_rows then return null;
+end$instruction$;
+revoke all on function wm_endpoint.locked_instruction(uuid,uuid) from public,anon,authenticated,service_role,wm_preview_app;
+
 create function wm_endpoint.amendment_stc_source(e uuid) returns jsonb
  language plpgsql stable security invoker set search_path=pg_catalog,pg_temp as $stc$
 declare result jsonb;
@@ -384,6 +415,7 @@ begin
  if to_regclass('wm_endpoint.staff_stc_event') is null then return 'null'::jsonb;end if;
  select jsonb_build_object('id',d.id,'lock',h.id,'filename',d.filename,'sha256',d.digest,
    'bytes',octet_length(d.body),'evidence',h.evidence,'reference',h.reference,'reviewedPage',h.reviewed_page)
+   ||jsonb_strip_nulls(jsonb_build_object('instruction',wm_endpoint.locked_instruction(e,h.id)))
  into strict result from wm_endpoint.staff_stc_event h
  join wm_endpoint.staff_stc_file d on d.event_id=h.event_id and d.id=h.proof_id
  join wm_endpoint.staff_stc_event p on p.event_id=h.event_id and p.id=d.id and p.operation='createSTC'
@@ -419,7 +451,14 @@ revoke all on function wm_endpoint.amendment_stc_source(uuid)
 
 create function wm_endpoint.amendment_stc_match(proof jsonb,original uuid,cmd jsonb,prior integer) returns boolean
  language sql immutable security invoker set search_path=pg_catalog,pg_temp as $compare$
- select (proof->>'id' is not null and cmd->>'itemId' in ('stc-correct','stc-product','stc-client','stc-site')
+ select (case when cmd->>'itemId'='stc-electrician' then
+   proof->>'id' is not null and proof#>>'{instruction,id}' is not null
+   and cmd->>'location' ~ '^Page ([1-9][0-9]?|[1-4][0-9]{2}|500)$'
+   and cmd=jsonb_build_object('action','review-answer','revision',prior,'itemId','stc-electrician','state','Checked',
+     'referenceMethod','source-reference','documentId',(proof->>'id')||':stc','location',cmd->>'location',
+     'comparisons',jsonb_build_array(jsonb_build_object('documentId',(proof#>>'{instruction,id}')||':instruction',
+        'location','Current Instructions')))
+ else proof->>'id' is not null and cmd->>'itemId' in ('stc-correct','stc-product','stc-client','stc-site')
    and cmd->>'location' ~ '^Page ([1-9][0-9]?|[1-4][0-9]{2}|500)$'
    and cmd#>>'{comparisons,0,location}' ~ '^Page ([1-9][0-9]?|[1-4][0-9]{2}|500)$'
    and (cmd->>'itemId'<>'stc-site' or cmd#>>'{comparisons,1,location}' ~ '^Page ([1-9][0-9]?|[1-4][0-9]{2}|500)$')
@@ -428,7 +467,7 @@ create function wm_endpoint.amendment_stc_match(proof jsonb,original uuid,cmd js
      'comparisons',jsonb_build_array(jsonb_build_object('documentId',original,'location',cmd#>>'{comparisons,0,location}'))
        ||case when cmd->>'itemId'='stc-site' then jsonb_build_array(jsonb_build_object(
          'documentId',original::text||':Electricity Bill','location',cmd#>>'{comparisons,1,location}'))
-         else '[]'::jsonb end)) is true
+         else '[]'::jsonb end) end) is true
 $compare$;
 revoke all on function wm_endpoint.amendment_stc_match(jsonb,uuid,jsonb,integer)
  from public,anon,authenticated,service_role,wm_preview_app;
@@ -638,7 +677,7 @@ create function wm_endpoint.amendment_blocked(k uuid,b uuid) returns boolean
   select from wm_endpoint.signed_order w join wm_endpoint.amendment_scope a on a.prior_event=w.event_id
   join wm_endpoint.amendment_step d using(batch_id)
   where w.root_id=k and (d.command->>'action' in ('review-draft','correction-resolve')
-    or (d.command->>'itemId' in ('stc-correct','stc-product','stc-client','stc-site') and d.command->>'state'='Checked'
+     or (d.command->>'itemId' in ('stc-correct','stc-electrician','stc-product','stc-client','stc-site') and d.command->>'state'='Checked'
       and not wm_endpoint.amendment_stc_match((select s.proof from current_stc s where s.event_id=w.event_id),
         w.source_id,d.command,d.revision-1))) and not exists(
    select from wm_endpoint.amendment_scope f join wm_endpoint.amendment_step t using(batch_id)
@@ -655,7 +694,7 @@ create function wm_endpoint.amendment_blocked(k uuid,b uuid) returns boolean
               w.source_id,t.command,t.revision-1)
        when t.command->>'itemId'='grid-approval'
        then wm_endpoint.amendment_grid_match(wm_endpoint.amendment_grid_source(w.event_id),t.command,t.revision-1)
-       when t.command->>'itemId' in ('stc-correct','stc-product','stc-client','stc-site')
+       when t.command->>'itemId' in ('stc-correct','stc-electrician','stc-product','stc-client','stc-site')
        then wm_endpoint.amendment_stc_match((select s.proof from current_stc s where s.event_id=w.event_id),
          w.source_id,t.command,t.revision-1)
        when t.command->>'itemId' in ('field-Legal Name','client-address','field-NMI','mandatory-documents','inspection-done')
@@ -696,7 +735,10 @@ begin
    and not wm_endpoint.amendment_strata_match(wm_endpoint.amendment_strata(a.prior_event,a.source_id),
      a.source_id,new.command,new.revision-1)
  then raise insufficient_privilege;end if;
- if item in ('stc-correct','stc-product','stc-client','stc-site') and op='review-answer' and new.command->>'state'='Checked'
+ if item='stc-electrician' and (op in ('correction-create','correction-resolve') or
+   (op='review-answer' and new.command->>'state' is distinct from 'Checked'))
+ then raise insufficient_privilege;end if;
+ if item in ('stc-correct','stc-electrician','stc-product','stc-client','stc-site') and op='review-answer' and new.command->>'state'='Checked'
    and (not wm_endpoint.amendment_stc_match(wm_endpoint.amendment_stc_source(a.prior_event),a.source_id,new.command,new.revision-1)
      or (item='stc-site' and not (wm_endpoint.amendment_support_sources(a.prior_event) ?& array['client-address','field-NMI']))
      or (item='stc-client' and not (wm_endpoint.amendment_support_sources(a.prior_event) ? 'field-Legal Name')))

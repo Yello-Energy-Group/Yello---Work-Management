@@ -108,7 +108,12 @@ export function amendmentSource(input,{acceptedOn,files,history,grid=null,stc=nu
   }
   if(stc!==null){
     const {id,lock,filename,bytes,sha256,evidence,reference,reviewedPage}=stc;
-    need(grid&&Object.keys(stc).sort().join(',')==='bytes,evidence,filename,id,lock,reference,reviewedPage,sha256'&&
+    const {instruction,...proof}=stc;
+    if(instruction!==undefined)need(instruction&&Object.keys(instruction).sort().join(',')==='electrician,id,other'&&
+      uuid(instruction.id)&&instruction.id!==id&&instruction.id!==lock&&
+      ['Matthew','Shane','Scott','Other'].includes(instruction.electrician)&&
+      (instruction.electrician==='Other'?text(instruction.other)&&instruction.other.length<=100:instruction.other===''));
+    need(grid&&Object.keys(proof).sort().join(',')==='bytes,evidence,filename,id,lock,reference,reviewedPage,sha256'&&
       uuid(id)&&uuid(lock)&&lock!==id&&text(reference)&&validStcEvidence(evidence)&&
       Number.isSafeInteger(reviewedPage)&&reviewedPage>0&&reviewedPage<=500&&
       typeof sha256==='string'&&/^[a-f0-9]{64}$/.test(sha256)&&!r.documents.some(d=>d.sha256===sha256)&&
@@ -116,7 +121,7 @@ export function amendmentSource(input,{acceptedOn,files,history,grid=null,stc=nu
     const documentId=id+':stc';
     r.documents.push({id:documentId,name:filename,bytes,sha256,orderVersion:1,label:'Other',
       type:/\.pdf$/i.test(filename)?'application/pdf':/\.png$/i.test(filename)?'image/png':'image/jpeg'});
-    r.crossover={stc:{...evidence,reference,documentId,lock,reviewedPage}};
+    r.crossover={stc:{...evidence,reference,documentId,lock,reviewedPage,...(instruction?{instruction}:{})}};
   }
   for(const [area,keys] of [
     ['client',['Preferred Name','Legal Name','Contact 1','Email 1','Location','Suburb','Postcode','Site Type']],

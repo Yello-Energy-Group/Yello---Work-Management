@@ -22,6 +22,7 @@ COPY --chown=node:node scripts/assigned-invoices.mjs scripts/hosted-access-app.m
 COPY --chown=node:node scripts/review/monday-history-detail.mjs ./scripts/review/
 COPY --chown=node:node public/admin-order-checklist.js public/sale-submission-policy.js ./public/
 COPY --chown=node:node scripts/admin-exchange.mjs ./scripts/
+COPY --chown=node:node scripts/review/job-instruction.mjs ./scripts/review/
 COPY --chown=node:node public/order-review-policy.js ./public/
 COPY --chown=node:node scripts/order-review-model.mjs scripts/review-corrections.mjs scripts/sale-submission.mjs ./scripts/
 COPY --chown=node:node scripts/review/assigned-assessment.mjs scripts/review/amendment-assessment.mjs scripts/review/amendment-source.mjs ./scripts/review/

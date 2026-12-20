@@ -10,7 +10,7 @@ do $guard$begin
  or not exists(select from pg_proc p
    where p.oid='wm_access.wm_amendment_progress(text,uuid,uuid,uuid,uuid,integer)'::regprocedure
    and p.proowner='postgres'::regrole and p.prosecdef and p.proconfig=array['search_path=pg_catalog, pg_temp']
-   and encode(sha256(convert_to(p.prosrc,'UTF8')),'hex')='5631b6dc38ada398c8b02a6e32e47a286fb739914381db8ef53ea5e935313a49')
+   and encode(sha256(convert_to(p.prosrc,'UTF8')),'hex')='2c361ef17b8492013c68a428aef8ea8493a6d1ff8b4d6118c97e2f2e157974f1')
  then raise exception 'Unexpected amendment progress service';end if;
 end$guard$;
 do $install$begin execute replace($src$
@@ -25,7 +25,7 @@ declare
  support_ids constant text[]:=array['field-Legal Name','client-address','field-NMI','inspection-done','pv-design','battery-location','mandatory-documents'];
  sources jsonb:='{}';strata text;grid jsonb:='null';grid_read jsonb;
  stc_read jsonb:='null';stc jsonb:='null';
- stc_ids constant text[]:=array['stc-correct','stc-product','stc-client','stc-site'];
+ stc_ids constant text[]:=array['stc-correct','stc-electrician','stc-product','stc-client','stc-site'];
  prices_ok boolean;extras_ok boolean;
  unsold jsonb;invalid_prompts text[];sold_prompts text[];
  equipment_ids constant text[]:=wm_endpoint.amendment_equipment_items();
@@ -133,6 +133,7 @@ begin
      -- comparison against this lock and its applicable signed sources.
      if stc<>'null'::jsonb and (
        field_id='stc-correct'
+       or (field_id='stc-electrician' and stc ? 'instruction')
        or (field_id='stc-product' and 'field-System Type'=any(available) and cardinality(sold_prompts)>0
          and cardinality(invalid_prompts)=0 and sold_prompts <@ available)
        or (field_id='stc-client' and available @> array['field-Legal Name','field-Email 1','field-Contact 1'])
@@ -190,7 +191,7 @@ begin
  then return 'null'::jsonb;end if;
  if exists(select from wm_endpoint.amendment_step k where k.batch_id=batch
      and k.command->>'itemId'=any(wm_endpoint.amendment_items())
-     and ((not (k.command->>'itemId'=any(available))
+     and ((k.command->>'itemId'<>'stc-electrician' and not (k.command->>'itemId'=any(available))
        and (k.command->>'action'='correction-create' or k.command->>'state'='Checked'
          or (k.command->>'itemId'=any(extras_ids||equipment_ids) and k.command->>'state'='Not Applicable')))
        or (k.command->>'itemId'='grid-approval' and k.command->>'state'='Checked'

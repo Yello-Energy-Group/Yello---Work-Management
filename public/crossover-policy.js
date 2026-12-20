@@ -162,7 +162,8 @@ export function checkEvidence(r,k){
     case 'products':return {System:o?.systemType,Products:o?.products};
     case 'pricing':return {Price:o?.price,Finance:o?.finance,Extras:o?.extras,Arrangements:c.extras};
     case 'grid':return {Number:w.gridNumber,Proof:(w.evidence||[]).filter(d=>d.label.startsWith('Grid ')),NMI:fields.NMI,Provider:fields['Grid Provider'],Application:w.grid,Approval:withGrid(r),Files:r.gridReview?.files?.filter(f=>f.group==='grid').map(f=>f.id)};
-    case 'stc':return {STC:w.stc?{reference:w.stc.reference,proof:w.stc.proof,lockedAt:w.stc.lockedAt,createdAt:w.stc.createdAt,lockedElectrician:w.stc.lockedElectrician}:c.stc};
+    case 'stc':return {STC:w.stc?{reference:w.stc.reference,proof:w.stc.proof,lockedAt:w.stc.lockedAt,createdAt:w.stc.createdAt,lockedElectrician:w.stc.lockedElectrician,
+      ...(w.stc.instructionId?{instructionId:w.stc.instructionId}:{})}:c.stc};
     case 'inventory':return {Inventory:c.inventory,Products:o?.products};
     case 'documents':return {Documents:files,Evidence:r.contractEvidence,Signature:fields['Signed Contract Status']};
     case 'notes':return {...pick(/notes|advice|instruction/i),Instructions:(w.notes||[]).filter(n=>n.board==='order'&&n.section==='Install Notes')};

@@ -105,7 +105,10 @@ export async function staffHandoffSources(tx,order){
   }
   add(h.proof_id,'STC supporting evidence',proof);
   const name=h.electrician==='Other'?h.other_name:h.electrician;
+  const [assignment]=await rows('select wm_endpoint.locked_instruction($1,$2) as current',[eventId,h.id]);
+  requireCurrent(assignment?.current?.id&&assignment.current.electrician===h.electrician&&assignment.current.other===h.other_name);
   w.stc={electrician:h.electrician,electricianName:name,reference:h.reference,proof:h.proof_id,
+    instructionId:assignment.current.id,
     evidence:h.evidence,reviewedPage:h.reviewed_page,createdAt:iso(proof.happened_at),
     lockedElectrician:name,lockedAt:iso(h.happened_at),lockedBy:h.actor};
   verifySignedProjection(input,base);

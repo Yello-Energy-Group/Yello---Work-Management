@@ -16,6 +16,7 @@ export async function startHostedWorkManagement(env,{disposable,financeFixture,t
   }else{
     provider=await loadHostedProvider(config,{
       WORK_CRM_ADMIN_REVIEW:env.WORK_CRM_ADMIN_REVIEW,
+      WORK_CRM_JOB_INSTRUCTION:env.WORK_CRM_JOB_INSTRUCTION,
       WORK_CRM_PROTECTED_READS:env.WORK_CRM_PROTECTED_READS,
       WORK_CRM_DB_HOST:env.WORK_CRM_DB_HOST,
       WORK_CRM_DB_PASSWORD:env.WORK_CRM_DB_PASSWORD,

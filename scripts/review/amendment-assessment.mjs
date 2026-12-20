@@ -36,7 +36,7 @@ const equipmentItems=new Map([
   ['ev-location','EV charger'],['extra-product-match','EV charger and cabinet']
 ]);
 const instructions='field-Site Instructions / Rep Advice';
-export const stcItems=Object.freeze(['stc-correct','stc-product','stc-client','stc-site']);
+export const stcItems=Object.freeze(['stc-correct','stc-electrician','stc-product','stc-client','stc-site']);
 const signedItems=['Email 1','Contact 1','Site Type','System Type','Phase Type','Roof Type','Height','Building Type']
   .map(key=>'field-'+key).concat(priceItems,unsoldExtras,productItems,'field-Strata Managed','ev-location','signed-status',instructions,'mandatory-documents','grid-approval',stcItems,...supporting.keys());
 const present=(v,max=300)=>typeof v==='string'&&supplied(v)&&[...v].length<=max&&
@@ -110,6 +110,9 @@ export function signedPageItems(source,original){
     if(item.id==='grid-approval')return !item.invalid&&source.gridReview?.files.length===1&&
       item.sources.length===1&&source.documents.some(d=>d.id===source.gridReview.files[0].id&&d.label===item.sources[0]);
     if(stcItems.includes(item.id)){
+      if(item.id==='stc-electrician')return !!source.crossover?.stc?.instruction&&
+        source.crossover.stc.documentId===source.documents.at(-1)?.id&&source.documents.at(-1).label==='Other'&&
+        item.comparisons.length===1&&item.comparisons[0].key==='Authorised Job Instructions';
       const site=item.id==='stc-site';
       if(source.crossover?.stc?.documentId!==source.documents.at(-1).id||
         item.sources.length!==1||item.sources[0]!=='Other'||source.documents.at(-1).label!=='Other'||
@@ -203,6 +206,14 @@ function validate(c,revision){
 
 function apply(record,actor,command,prior){
   validate(command,record.revision);
+  if(command.itemId==='stc-electrician'){
+    const s=record.crossover?.stc;
+    check(command.action==='review-draft'||(command.action==='review-answer'&&command.state==='Checked'&&
+      command.referenceMethod==='source-reference'&&s?.instruction&&command.documentId===s.documentId&&
+      /^Page ([1-9][0-9]?|[1-4][0-9]{2}|500)$/.test(command.location)&&command.comparisons?.length===1&&
+      command.comparisons[0].documentId===s.instruction.id+':instruction'&&
+      command.comparisons[0].location==='Current Instructions'&&Object.keys(command).length===8));
+  }
   if(command.action==='review-answer'&&command.itemId==='inspection-done'&&command.state!=='Needs Fix'){
     check(command.state==='Checked'&&typeof command.documentId==='string'&&command.documentId===inspectionFile(record)&&
       command.referenceMethod==='source-reference'&&/^Page ([1-9][0-9]?|[1-4][0-9]{2}|500)$/.test(command.location)&&
@@ -306,15 +317,18 @@ export function replayAssessment(original,actor,rows){
     if(step.command.itemId==='grid-approval'&&step.command.state==='Checked')
       check(r.gridReview&&step.command.documentId===r.gridReview.files[0].id);
     const c=step.command;
-    if(stcItems.includes(c.itemId)&&c.state==='Checked'&&c.documentId!==stc?.documentId){
+    if(stcItems.includes(c.itemId)&&c.state==='Checked'&&!currentStcReference(stc,c.itemId,c)){
       // Never substitute the replacement for a page the reviewer saw earlier.
       // Preserve the original finding for history and any subsequent undo.
       const round=activeReview(r),page=/^Page ([1-9][0-9]?|[1-4][0-9]{2}|500)$/;
       validate(c,r.revision);
       check(round&&!round.finalizedAt&&c.action==='review-answer'&&c.referenceMethod==='source-reference'&&
         /^[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}:stc$/.test(c.documentId)&&page.test(c.location)&&
-        c.comparisons?.length===(c.itemId==='stc-site'?2:1)&&c.comparisons[0].documentId===r.contractEvidence.documentId&&
-        c.comparisons.every(v=>page.test(v.location))&&
+        c.comparisons?.length===(c.itemId==='stc-site'?2:1)&&
+        (c.itemId==='stc-electrician'?
+          /^[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}:instruction$/.test(c.comparisons[0].documentId)&&
+            c.comparisons[0].location==='Current Instructions'&&Object.keys(c).length===8:
+          c.comparisons[0].documentId===r.contractEvidence.documentId&&c.comparisons.every(v=>page.test(v.location)))&&
         (c.itemId!=='stc-site'||c.comparisons[1].documentId===r.contractEvidence.documentId+':Electricity Bill'));
       const answer={state:c.state,documentId:c.documentId,location:c.location,referenceMethod:c.referenceMethod,
         comparisons:structuredClone(c.comparisons),at:new Date(step.recorded_at).toISOString(),by:actor,note:'',cause:''};
@@ -329,9 +343,13 @@ export function replayAssessment(original,actor,rows){
   for(const id of obsoleteStc(r))delete activeReview(r).answers[id];
   return {record:r,stamp};
 }
+function currentStcReference(stc,id,answer){
+  return stc&&answer.documentId===stc.documentId&&(id!=='stc-electrician'||
+    !!stc.instruction&&answer.comparisons?.[0]?.documentId===stc.instruction.id+':instruction');
+}
 function obsoleteStc(record){
   const answers=activeReview(record)?.answers;
-  return stcItems.filter(id=>answers?.[id]?.state==='Checked'&&answers[id].documentId!==record.crossover?.stc?.documentId);
+  return stcItems.filter(id=>answers?.[id]?.state==='Checked'&&!currentStcReference(record.crossover?.stc,id,answers[id]));
 }
 export async function assessment(tx,target,who,original,command,verifyFinding){
   const {rows}=await tx.query('select * from wm_endpoint.amendment_step where batch_id=$1 order by revision',[target.batchId]);

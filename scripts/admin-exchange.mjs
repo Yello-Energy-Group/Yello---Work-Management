@@ -3,6 +3,8 @@ import {staffResult} from './review/staff-grid.mjs';
 import {stcResult} from './review/staff-stc.mjs';
 const orderText='select wm_access.wm_admin_order($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14) as result';
 const spec={
+ jobInstruction:['wm_save_job_electrician','text,uuid,uuid,uuid,int4,uuid,uuid,text,text',
+  'plpgsql','off',1024,'a0044f0b42d165d0694e9b998fac90c54554e0b72cb66c8e0608239464232fe2'],
  amendmentStep:['wm_amendment_step','text,uuid,uuid,uuid,uuid,int4,uuid,int4,text,jsonb',
   'plpgsql','off',1048576,'2c828065055d1d8b35f1c293437a2724102390bee21e00e6812369c7dda61d08'],
  amendmentProgress:['wm_amendment_progress','text,uuid,uuid,uuid,uuid,int4',
@@ -38,7 +40,8 @@ function trusted([name,types,language,readonly,limit,hash]){
        and p.prorettype='jsonb'::regtype and not p.proretset
        and p.proconfig=array['search_path=pg_catalog, pg_temp']
      and encode(sha256(convert_to(p.prosrc,'UTF8')),'hex') in ('${hash}'${name==='wm_admin_order'?",'e90e52414cd7f98b37d7a0c66039bdb626e34631414dc14793dbaa131d2b4f93','dee8ce3b5dd6ea1c7d6909e2213a9a2edd12926ab8c6014a146e431d34938c5a'":
-       name==='wm_amendment_step'?",'6e7b6cf0a6e1ea6ac3de666ff864cbfb61586e99abc3ddb3a8ae5521cdd2de42'":
+       name==='wm_amendment_progress'?",'2c361ef17b8492013c68a428aef8ea8493a6d1ff8b4d6118c97e2f2e157974f1'":
+       name==='wm_amendment_step'?",'6e7b6cf0a6e1ea6ac3de666ff864cbfb61586e99abc3ddb3a8ae5521cdd2de42','669ac3216f8ebc25427c57d8f3d67aa81e9273c2f7ef55d08624c35c9707b326'":
        name==='wm_access_admin_document'?",'a855f1cf2b82014ec4fe80297524bd5470e4cff31024015256736fddf1f9cca2'":''})
        and has_function_privilege('wm_preview_app',p.oid,'EXECUTE')
        and p.proacl is not null and not exists(select from aclexplode(p.proacl) a where a.grantee<>p.proowner
@@ -97,6 +100,13 @@ export async function adminExchange(tx,name,values,requireTime){
    check(rows?.length===1&&Object.keys(rows[0]).length===(resolving?2:1)&&typeof rows[0].payload==='string'&&
      Buffer.byteLength(rows[0].payload,'utf8')<=spec[method][4]);
    const result=JSON.parse(rows[0].payload);
+   if(method==='jobInstruction'){
+     const uuid=v=>typeof v==='string'&&/^[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(v);
+     check(result&&Object.keys(result).sort().join(',')==='event,head,scope,until'&&
+       uuid(result.event)&&uuid(result.scope)&&(result.head===null||uuid(result.head))&&
+       (args[5]===null||args[5]===result.head)&&Number.isSafeInteger(result.until)&&result.until>Date.now());
+     return result;
+   }
    if(method==='amendmentStep'){
      if(result===null){check(args.slice(6).every(v=>v===null));return null;}
      check(result&&Object.keys(result).sort().join(',')==='acceptedOn,adminRevision,available,batch,event,files,grid,history,scope,stc,steps,strata,threads,until'&&
@@ -180,6 +190,7 @@ export async function adminExchange(tx,name,values,requireTime){
    return await values[0](Object.freeze({qaAccounts:args=>call(args,'qaAccounts'),qaGrid:args=>call(args,'qaGrid'),
     staffFinal:args=>call(args,'staffFinal'),staffGrid:args=>call(args,'staffGrid'),
     staffStc:args=>call(args,'staffStc'),
+    jobInstruction:args=>call(args,'jobInstruction'),
     staffAccounts:args=>call(args,'staffAccounts'),amendmentProgress:args=>call(args,'amendmentProgress'),
     amendmentStep:args=>call(args,'amendmentStep'),
     final:args=>call(args,'final'),corrections:args=>call(args,'corrections'),exceptions:args=>call(args,'exceptions'),query:async(sql,args)=>{

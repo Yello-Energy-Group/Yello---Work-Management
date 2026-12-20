@@ -15,7 +15,8 @@ export async function loadHostedProvider(config,settings){
     config.origin==='https://yello-work-management-git-patrick-han-ba116d-yello-energy-group.vercel.app';
   const adminTransport=archiveTrial&&settings.WORK_CRM_ADMIN_REVIEW==='enabled'
     ?createAdminTransport(databaseConfig(settings,config.projectRef,false),{enabled:true}):null;
-  const provider=createCombinedProvider({auth,rpc,key:config.sessionKey,assignedInvoices:true,archiveTrial,adminTransport});
+  const provider=createCombinedProvider({auth,rpc,key:config.sessionKey,assignedInvoices:true,archiveTrial,adminTransport,
+    jobInstructions:!!adminTransport&&settings.WORK_CRM_JOB_INSTRUCTION==='enabled'});
   if(!Object.hasOwn(provider,'nativeAccess')||provider.nativeAccess?.version!=='wm-native-active-v1'||
     provider.nativeAccess.archiveReads!==archiveTrial)throw Error('Incomplete protected Work Management provider.');
   return provider;

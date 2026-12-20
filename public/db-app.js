@@ -1396,7 +1396,7 @@ async function assignedProjectReview(host,route,record,view){
   const assessmentFields=['Email 1','Contact 1','Site Type','System Type','Phase Type','Roof Type','Height','NMI','Building Type','Strata Managed'];
   const productFields=new Map([['pv-match','PV Match'],['battery-match','Battery Match'],
     ['racking-match','Racking Match'],['extra-product-match','Extra Product Match']]);
-  const stcFields=new Map([['stc-correct','STC Correct'],['stc-product','STC Product Correct'],
+  const stcFields=new Map([['stc-correct','STC Correct'],['stc-electrician','STC Electrician Correct'],['stc-product','STC Product Correct'],
     ['stc-client','STC Client Details Correct'],['stc-site','STC Site Details Correct']]);
   const priceFields=new Map([['price-Total Price','Total Price'],['price-OFP Balance','OFP Balance'],
     ['price-Extra Balance','Extra Balance'],['price-Deposit','Deposit'],['final-balance','Balance Price Correct']]);
@@ -1545,6 +1545,8 @@ async function assignedProjectReview(host,route,record,view){
     if(stcFields.has(item.itemId)){
       const s=stcFor(data);
       if(!s?.lockedAt)return null;
+      if(item.itemId==='stc-electrician')return stcFact(item.assignment,100)&&item.assignment===(s.other||s.electrician)?
+        'Current Instructions · '+item.assignment+' · Locked STC · '+(s.other||s.electrician):null;
       if(item.itemId==='stc-product')return signedProducts(data,item);
       if(item.itemId==='stc-client'||item.itemId==='stc-site'){
         const site=item.itemId==='stc-site';
@@ -1612,6 +1614,7 @@ async function assignedProjectReview(host,route,record,view){
   }
   function validFinding(item,revision){
     const keys=item?.itemId==='signed-status'?'binding,itemId,resolutions,responses,revisionNote,signedOn,state,submittedOn':
+      item?.itemId==='stc-electrician'?'assignment,binding,itemId,resolutions,responses,revisionNote,state':
       item?.itemId===strataId?'binding,itemId,resolutions,responses,revisionNote,state,strata':
       item?.itemId==='mandatory-documents'?'binding,files,itemId,resolutions,responses,revisionNote,state':
       item&&exclusions.has(item.itemId)&&Object.hasOwn(item,'unsoldReason')?
@@ -1645,6 +1648,12 @@ async function assignedProjectReview(host,route,record,view){
     return s;
   }
   function matchEvidence(item){
+    if(item.itemId==='stc-electrician'){
+      const ref=stcComparison,s=stcFor(state),proof=ref?.proofs.get(item.itemId);
+      return s?.lockedAt&&ref?.image.isConnected&&ref.assessment===state.assessment&&ref.stc===s&&
+        ref.file===s.proof&&assessmentToken(proof)&&signedValue(state,item)?
+        {page:ref.page,proof}:null;
+    }
     if(item.itemId==='grid-approval'){
       if(!letter?.image.isConnected||letter.assessment!==state.assessment||letter.grid!==staffFor(state)||
          !letter.grid.files.includes(letter.file)||letter.file.kind!=='approval'||!assessmentToken(letter.proof))return null;
@@ -1776,6 +1785,8 @@ async function assignedProjectReview(host,route,record,view){
     const s=assessmentFor(state);
     if(!s)return;
     const visible=s.items.filter(item=>signedValue(state,item)!==null);
+    if(stcFor(state)?.lockedAt&&!visible.some(item=>item.itemId==='stc-electrician'))
+      group.append(node('p','STC Electrician Correct needs a matching, independently saved assignment in Current Instructions.'));
     if(!visible.length)return;
     if(visible.some(item=>priceFields.has(item.itemId)))group.append(node('p','Compare the amounts with the signed contract. The signed values stay unchanged.'));
     if(s.revision===0){
@@ -1802,7 +1813,7 @@ async function assignedProjectReview(host,route,record,view){
     const locked=revision.checked||item.state==='Needs Fix';
     const evidence=matchEvidence(item);
     matched.disabled=locked||(!matched.checked&&(state.corrections.openCount>0||!evidence));
-    revision.disabled=locked;
+    revision.disabled=locked||item.itemId==='stc-electrician';
     matched.onchange=()=>{
       const checked=matched.checked;
       matched.checked=matchedState(item.state);
@@ -1825,6 +1836,11 @@ async function assignedProjectReview(host,route,record,view){
         const update=()=>{
           const current=matchEvidence(item);
           matched.disabled=!current;
+          if(item.itemId==='stc-electrician'){
+            hint.textContent=current?' Verify the electrician on STC page '+current.page+' against Current Instructions.':
+              ' Open the locked STC evidence. Resolve assignment differences in Job Management.';
+            return;
+          }
           const signedPage=site?(shown?.comparison?.refs.has(item.itemId)?shown.comparison.page:null):
             shown?.file===0&&assessmentToken(shown.assessmentProofs?.get(item.itemId))?shown.page:null;
           const bill=site&&shown&&state.files[shown.file].label==='Electricity Bill'&&shown.assessmentProofs?.has(item.itemId);
@@ -2112,10 +2128,44 @@ function order(route,r,protectedReadOnly,view) {
   if(protectedNative&&protectedReadOnly&&page==='client')void assignedProjectReview(block,route,r,view);
   return block;
 }
-function job(r,role,view,protectedReadOnly) {
+async function instructionForm(host,r,view){
+  const path='/api/job-instruction/'+r.id+'/'+r.sourceVersion+'/1';
+  const headers={'X-WM-Instruction':'1'};
+  let binding;
+  try{({binding}=await request(view,path,{headers}));}catch{return;}
+  if(!valid(view)||!host.isConnected||!assessmentKey(binding))return;
+  function assessmentKey(v){return typeof v==='string'&&/^[\w-]{43}$/.test(v);}
+  const form=node('form'),label=node('label','Assigned electrician '),select=node('select');
+  const custom=node('label','Electrician name '),other=node('input');
+  const submit=node('button','Save instructions','sales-button'),status=node('p');
+  status.setAttribute('role','status');
+  select.required=true;
+  for(const value of ['','Matthew','Shane','Scott','Other']){
+    const option=node('option',value||'Select electrician');option.value=value;select.append(option);
+  }
+  custom.hidden=true;other.maxLength=100;
+  select.onchange=()=>{custom.hidden=select.value!=='Other';other.required=!custom.hidden;other.value='';};
+  label.append(select);custom.append(other);
+  form.append(label,custom,node('p','Saving replaces the current assignment and requires a new STC comparison. Previous instructions stay in history.'),submit,status);
+  form.onsubmit=async event=>{
+    event.preventDefault();
+    if(!valid(view)||!form.isConnected||submit.disabled||!select.value)return;
+    submit.disabled=select.disabled=other.disabled=true;
+    const body=JSON.stringify({binding,choice:select.value,other:custom.hidden?'':other.value.trim()});
+    status.textContent='Saving instructions…';
+    try{
+      const saved=await request(view,path,{method:'POST',headers:{...headers,'Content-Type':'application/json'},body});
+      if(saved.saved!==true)throw Error();
+      if(valid(view)&&form.isConnected)await mount();
+    }catch{if(valid(view)&&form.isConnected)status.textContent='Save could not be confirmed. Reopen the job to check the current instruction.';}
+  };
+  host.append(form);
+}
+function job(r,role,view,protectedReadOnly,jobInstructions=false) {
   const block=node('section');block.append(link('Back to eligible jobs','#job-management'),node('h2',r.signed.clientName),
     details([['Job status',r.jobStatus],['Sale ID',r.saleId],['Source version',r.sourceVersion],['Order version',r.orderVersion],['Assigned Rep',r.assignedRep||'Unassigned'],['Signing rep',r.signed.signingRep],['Current release',r.releaseCurrent?'Verified':'Unavailable'],['Scheduling',recordedScheduling(r)],['Booking','Unavailable']]));
-  block.append(node('p','Posting team messages, changing instructions and final sign-off are unavailable.'));
+  const mayCheck=protectedNative&&protectedReadOnly&&role==='management'&&jobInstructions&&r.orderVersion===1&&r.releaseCurrent===false;
+  block.append(node('p',mayCheck?'Posting team messages and final sign-off are unavailable.':'Posting team messages, changing instructions and final sign-off are unavailable.'));
   const progress=recordedJobProgress(r);
   if(progress.length){
     block.append(node('h3','Recorded evidence for this signed version'),details(progress));
@@ -2124,10 +2174,16 @@ function job(r,role,view,protectedReadOnly) {
   const newest=(a,b)=>Date.parse(b.at)-Date.parse(a.at)||String(b.id).localeCompare(String(a.id));
   const facts=[...r.jobFacts].sort(newest);
   const instructions=facts.filter(f=>f.kind==='instruction');
+  const current=instructions.filter(f=>f.sourceVersion===r.sourceVersion&&f.orderVersion===r.orderVersion);
+  const latest=current[0]&&(!current[1]||Date.parse(current[0].at)>Date.parse(current[1].at))?current[0]:null;
   const describe=f=>node('p',[formatCrmDate(f.at),f.signer,f.description].filter(Boolean).join(' | '));
-  block.append(node('h3','Current instructions'),instructions.length?describe(instructions[0]):node('p','No current instructions recorded.'));
-  if(instructions.length>1){
-    const history=node('details');history.append(node('summary','Previous instructions'),...instructions.slice(1).map(describe));block.append(history);
+  block.append(node('h3','Current instructions'),latest?describe(latest):node('p',current.length?'Conflicting instructions. Review the history.':'No current instructions recorded.'));
+  if(mayCheck){
+    const control=node('div');block.append(control);
+    void instructionForm(control,r,view);
+  }
+  if(instructions.length>Number(!!latest)){
+    const history=node('details');history.append(node('summary','Previous instructions'),...instructions.filter(f=>f!==latest).map(describe));block.append(history);
   }
   const events=[...r.events,...facts.map(f=>({...f,root:r.id,person:f.signer||f.kind,text:f.description||f.kind,communication:f.kind==='conversation'}))].sort(newest);
   const section=role==='projects'?'job-source':role==='rep'?(protectedReadOnly?'job-source':'assigned-records'):'sales-management';
@@ -2245,7 +2301,7 @@ async function mount(draft,previousReview){
       else if(route.area==='payments')content=payments(route,data,view,protectedReadOnly);
       else if(route.area==='activity')content=await activity(route,data,view,session.actor,draft,protectedReadOnly);
       else if(!route.id && route.area==='clients')content=salesScreen(route,data.records,view);
-      else if(route.id)content=route.section==='job-source'?order(route,data.job,protectedReadOnly):route.area==='job-workspace'?job(data.job,session.role,view,protectedReadOnly):order(route,data.record,protectedReadOnly,view);
+      else if(route.id)content=route.section==='job-source'?order(route,data.job,protectedReadOnly):route.area==='job-workspace'?job(data.job,session.role,view,protectedReadOnly,session.jobInstructions===true):order(route,data.record,protectedReadOnly,view);
       else content=register(route,data.records||data.jobs,view);
     }
     if(!valid(view))return;

@@ -125,7 +125,7 @@ begin
  snapshot:=src.snapshot;
  for step in select * from wm_endpoint.amendment_step k where k.batch_id=batch order by k.revision loop
    cmd:=step.command;item:=cmd->>'itemId';
-   if item in ('stc-correct','stc-product','stc-client','stc-site') then
+   if item in ('stc-correct','stc-electrician','stc-product','stc-client','stc-site') then
      stc_last:=stc_last||jsonb_build_object(item,cmd);
    end if;
    if step.revision<>head+1 or cmd->'revision' is distinct from to_jsonb(head)

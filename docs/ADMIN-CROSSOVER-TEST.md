@@ -182,6 +182,8 @@ Admin, Accounts and Systems use the same signed field mapping. For direct orders
 4. Keep `database/review/cross-bridge-release.sql` offline until the owning workflows save and verify Grid, STC, inventory, Accounts, corrections, outstanding resolutions, Systems checks and the final call. Call the evidence writer inside the same root-locked transaction as each source change. Only the initial accepted revision is supported. A changed source must invalidate readiness before scheduling.
 5. Only after those bindings are verified, connect the protected same-origin confirmation action to the server session and the scoped database function. Require an explicit YES. Retry the original challenge after a lost acknowledgement. Confirm exactly one release in Projects. No historical pilot or simulated event qualifies.
 
+The offline Projects function refuses preparation and submission for both reserved number blocks (9,000,000–9,000,999 and 9,001,000–9,001,009) on either original Sale or Client ID. This includes direct staff pilot receipts without any QA final designation. Expiry and reassignment never clear this exclusion. Cancellation still requires the existing authority and exact challenge. The private storage installation omits this function. Keep release off until the separate activation review.
+
 Offline verification used an in-memory PostgreSQL-compatible database, fictional uploads and simulated authentication. It covered saved checks and approval replay, file changes, revocation, mismatched sessions, expired confirmation and retry. A real eligible order and staff sign-off remain required.
 
 ## Protected service dependencies

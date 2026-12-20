@@ -146,7 +146,15 @@ begin
     or confirmed is distinct from (operation='submit') then raise insufficient_privilege; end if;
  perform 1 from wm_endpoint.root where id=z for update;
  if not found then raise insufficient_privilege; end if;
- if operation<>'cancel' then perform wm_endpoint.require_non_qa_order(z); end if;
+ if operation<>'cancel' then
+   -- Staff pilots can have a normal receipt without a QA final designation.
+   -- The original root survives expiry, reassignment and signed amendments.
+   if exists(select from wm_endpoint.root r
+       cross join lateral unnest(array[r.sale_id::text,r.client_id::text]) as ids(ident)
+       where r.id=z and btrim(ident) ~* '^(QA-|HIST-TEST-|(YEG-|CID-)?0*900(0[0-9]{3}|100[0-9])$)')
+   then raise insufficient_privilege;end if;
+   perform wm_endpoint.require_non_qa_order(z);
+ end if;
  select * into a from wm_endpoint.bridge_authority where actor=x and revoked_at is null and starts_at<=clock_timestamp() and ends_at>clock_timestamp() for share;
  if not found then raise insufficient_privilege; end if;
  select * into e from wm_endpoint.bridge_evidence

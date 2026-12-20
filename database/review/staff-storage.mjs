@@ -13,7 +13,7 @@ function checked(name, digest) {
 }
 
 export function staffStorage() {
-  const source = checked('cross-bridge-release','49c15a8efcc5b04bb852c119e5ea9754b7a6733c7b201845ce88a8d3a4b6ce5b');
+  const source = checked('cross-bridge-release','4b0ff112c978ac26e2d90151666c84d66c3fc58c18dae585536ef097789b04ce');
   // Retain withdrawal and historical QA exclusions. Leave the existing
   // authority table untouched and omit both the recheck view and release RPC.
   const storage = source.split('-- Returned reviews remain separate')[0]

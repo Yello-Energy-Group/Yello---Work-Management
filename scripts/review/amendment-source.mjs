@@ -3,6 +3,7 @@
 import {validSourceDate} from '../order-review-model.mjs';
 import {salesSystemTypes} from '../../public/sales-management-policy.js';
 import {supplied} from '../../public/sale-submission-policy.js';
+import {validStcEvidence} from './staff-stc.mjs';
 
 function need(ok){if(!ok)throw Error('Original review source unavailable');}
 const uuid=v=>typeof v==='string'&&/^[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(v);
@@ -52,7 +53,7 @@ function submissionHistory(history,sourceId,sourceVersion){
   });
 }
 
-export function amendmentSource(input,{acceptedOn,files,history,grid=null}){
+export function amendmentSource(input,{acceptedOn,files,history,grid=null,stc=null}){
   const {sourceId,eventId,sourceVersion,snapshot,documents}=input;
   const r=structuredClone(input.record);
   need(validSourceDate(acceptedOn)&&uuid(sourceId)&&uuid(eventId)&&Number.isSafeInteger(sourceVersion)&&sourceVersion>0&&
@@ -92,6 +93,18 @@ export function amendmentSource(input,{acceptedOn,files,history,grid=null}){
     r.documents.push(letter);
     r.gridReview={fields:{'Grid Status':'Grid Approved','Grid Provider':provider,NMI:nmi,
       'Approval Number':number,'Approval Date':approvalDate},files:[{...letter,group:'grid'}]};
+  }
+  if(stc!==null){
+    const {id,lock,filename,bytes,sha256,evidence,reference,reviewedPage}=stc;
+    need(grid&&Object.keys(stc).sort().join(',')==='bytes,evidence,filename,id,lock,reference,reviewedPage,sha256'&&
+      uuid(id)&&uuid(lock)&&lock!==id&&text(reference)&&validStcEvidence(evidence)&&
+      Number.isSafeInteger(reviewedPage)&&reviewedPage>0&&reviewedPage<=500&&
+      typeof sha256==='string'&&/^[a-f0-9]{64}$/.test(sha256)&&!r.documents.some(d=>d.sha256===sha256)&&
+      Number.isSafeInteger(bytes)&&bytes>=100&&bytes<=3145728&&text(filename)&&/\.(pdf|png|jpe?g)$/i.test(filename));
+    const documentId=id+':stc';
+    r.documents.push({id:documentId,name:filename,bytes,sha256,orderVersion:1,label:'Other',
+      type:/\.pdf$/i.test(filename)?'application/pdf':/\.png$/i.test(filename)?'image/png':'image/jpeg'});
+    r.crossover={stc:{...evidence,reference,documentId,lock,reviewedPage}};
   }
   for(const [area,keys] of [
     ['client',['Preferred Name','Legal Name','Contact 1','Email 1','Location','Suburb','Postcode','Site Type']],

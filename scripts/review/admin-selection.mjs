@@ -198,7 +198,7 @@ export function bindAdminSelection({enabled=false,rpc,verify,unseal,exchange,db,
              revision>=answered+Number(finalized)+proposed+Number(answered>0));
            input.amendment={revision,answered,finalized,proposed,stage};
            if(stage==='assessment'&&!finalized&&tx.amendmentStep&&sealAssessment){
-             const result=await assignedAssessment({tx,args,scope:selection.scopeId,staffGrid:input.staffGrid,
+             const result=await assignedAssessment({tx,args,scope:selection.scopeId,staffGrid:input.staffGrid,staffStc:input.staffStc,
                original:projectSignedRow(signedSource,pinned.row.contractDepositCents),
                revision:input.revision,corrections:c,progress:a,seal:sealAssessment,action:step?.assessment});
              if(result){

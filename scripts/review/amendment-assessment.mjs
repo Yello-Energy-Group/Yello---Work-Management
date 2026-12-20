@@ -21,8 +21,9 @@ export const supportingRule=id=>supporting.get(id);
 export const priceItems=Object.freeze(['price-Total Price','price-OFP Balance','price-Extra Balance','price-Deposit','final-balance']);
 const productItems=['pv-match','battery-match','racking-match','extra-product-match'];
 const instructions='field-Site Instructions / Rep Advice';
+export const stcItems=Object.freeze(['stc-correct','stc-product','stc-client','stc-site']);
 const signedItems=['Email 1','Contact 1','Site Type','System Type','Phase Type','Roof Type','Height','Building Type']
-  .map(key=>'field-'+key).concat(priceItems,productItems,'signed-status',instructions,'mandatory-documents','grid-approval',...supporting.keys());
+  .map(key=>'field-'+key).concat(priceItems,productItems,'signed-status',instructions,'mandatory-documents','grid-approval',stcItems,...supporting.keys());
 const present=(v,max=300)=>typeof v==='string'&&supplied(v)&&[...v].length<=max&&
   !/^(?:unknown|n\/a|not applicable|unavailable|-|—)$/i.test(v.trim());
 
@@ -56,8 +57,18 @@ export function signedPageItems(source,original){
   try{amounts=signedPrices(original);}catch{amounts=null;}
   return reviewItems(source).filter(item=>{
     if(item.id==='grid-approval')return !item.invalid&&source.gridReview?.files.length===1&&
-      source.gridReview.files[0].id===source.documents.at(-1).id&&item.sources.length===1&&
-      item.sources[0]===source.documents.at(-1).label;
+      item.sources.length===1&&source.documents.some(d=>d.id===source.gridReview.files[0].id&&d.label===item.sources[0]);
+    if(stcItems.includes(item.id)){
+      const site=item.id==='stc-site';
+      if(source.crossover?.stc?.documentId!==source.documents.at(-1).id||
+        item.sources.length!==1||item.sources[0]!=='Other'||source.documents.at(-1).label!=='Other'||
+        item.comparisons.length!==(site?2:1)||item.comparisons[0].sources[0]!=='Signed Contract')return false;
+      if(item.id==='stc-product')return item.value.length>0&&item.value.every(completeProduct);
+      if(site&&(item.comparisons[1].sources[0]!=='Electricity Bill'||item.value.NMI!==original.snapshot.nmi||
+        item.value.Location!==original.snapshot.location||!source.documents.some(d=>
+          d.label==='Electricity Bill'&&d.id===original.sourceId+':Electricity Bill')))return false;
+      return Object.values(item.value).every(v=>present(v));
+    }
     if(item.id==='mandatory-documents')return mandatoryFiles(source,item)!==null;
     const rule=supportingRule(item.id);
     if(rule){
@@ -201,18 +212,44 @@ export function replayAssessment(original,actor,rows){
   const r=structuredClone(original);
   // Keep the journal anchored to the original Sales evidence even when Grid
   // arrives later. The immutable Work event and file are checked separately.
-  const base=r.gridReview?{...r,gridReview:undefined,documents:r.documents.slice(0,-1)}:r;
-  if(r.gridReview)check(r.documents.at(-1)?.label==='Grid + Meter File'&&
-    r.gridReview.files.length===1&&r.gridReview.files[0].id===r.documents.at(-1).id);
+  const stc=r.crossover?.stc;
+  if(stc)check(r.gridReview&&r.documents.at(-1)?.label==='Other'&&stc.documentId===r.documents.at(-1).id);
+  const letter=r.documents.at(stc?-2:-1);
+  if(r.gridReview)check(letter?.label==='Grid + Meter File'&&
+    r.gridReview.files.length===1&&r.gridReview.files[0].id===letter.id);
+  const base=r.gridReview?{...r,gridReview:undefined,crossover:undefined,documents:r.documents.slice(0,stc?-2:-1)}:r;
   const stamp=createHash('sha256').update(JSON.stringify([reviewSignature(base),base.documents,reviewItems(base)])).digest('hex');
   for(const step of rows){
     check(step.revision===r.revision+1&&step.source_sha===stamp);
     if(step.command.itemId==='grid-approval'&&step.command.state==='Checked')
       check(r.gridReview&&step.command.documentId===r.gridReview.files[0].id);
-    apply(r,actor,step.command,step);
+    const c=step.command;
+    if(stcItems.includes(c.itemId)&&c.state==='Checked'&&c.documentId!==stc?.documentId){
+      // Never substitute the replacement for a page the reviewer saw earlier.
+      // Preserve the original finding for history and any subsequent undo.
+      const round=activeReview(r),page=/^Page ([1-9][0-9]?|[1-4][0-9]{2}|500)$/;
+      validate(c,r.revision);
+      check(round&&!round.finalizedAt&&c.action==='review-answer'&&c.referenceMethod==='source-reference'&&
+        /^[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}:stc$/.test(c.documentId)&&page.test(c.location)&&
+        c.comparisons?.length===(c.itemId==='stc-site'?2:1)&&c.comparisons[0].documentId===r.contractEvidence.documentId&&
+        c.comparisons.every(v=>page.test(v.location))&&
+        (c.itemId!=='stc-site'||c.comparisons[1].documentId===r.contractEvidence.documentId+':Electricity Bill'));
+      const answer={state:c.state,documentId:c.documentId,location:c.location,referenceMethod:c.referenceMethod,
+        comparisons:structuredClone(c.comparisons),at:new Date(step.recorded_at).toISOString(),by:actor,note:'',cause:''};
+      round.firstFindings[c.itemId]??=structuredClone(answer);
+      round.answers[c.itemId]=answer;
+    }else{
+      if(c.action==='review-finalise')check(!obsoleteStc(r).length);
+      apply(r,actor,c,step);
+    }
     r.revision++;
   }
+  for(const id of obsoleteStc(r))delete activeReview(r).answers[id];
   return {record:r,stamp};
+}
+function obsoleteStc(record){
+  const answers=activeReview(record)?.answers;
+  return stcItems.filter(id=>answers?.[id]?.state==='Checked'&&answers[id].documentId!==record.crossover?.stc?.documentId);
 }
 export async function assessment(tx,target,who,original,command,verifyFinding){
   const {rows}=await tx.query('select * from wm_endpoint.amendment_step where batch_id=$1 order by revision',[target.batchId]);

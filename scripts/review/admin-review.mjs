@@ -5,7 +5,7 @@ import {renderDocument} from '../hosted-document.mjs';
 import * as admin from '../../public/admin-order-checklist.js';
 import {updateAdmin} from './admin-review-action.mjs';
 import {bindAdminSelection} from './admin-selection.mjs';
-import {assessmentPageProof,approvalPageProof} from './assigned-assessment.mjs';
+import {assessmentPageProof,approvalPageProof,stcComparisonProof} from './assigned-assessment.mjs';
 import {adminDocumentPage} from './preview-admin-document.mjs';
 import {inspectUpload} from './staff-grid.mjs';
 import {inspectStc,stcPageProof} from './staff-stc.mjs';
@@ -87,9 +87,10 @@ export function createAdminReview(deps,transport,key){
         const stc=action.operation==='staffStcFile',staff=stc||action.operation==='staffGridFile';
         const document=stc?input.staffStcFile:staff?input.staffGridFile:input.gridFile;
         const {source,content,digest}=document,kind=stc?document.id:document.kind;
-        const approvalItem=v=>staff&&!stc&&kind==='approval'&&v.assessment?.revision>0
-          ?v.assessment.items.find(i=>i.itemId==='grid-approval'&&i.state===null):null;
-        const item=approvalItem(input);
+        const comparisonItems=v=>staff&&v.assessment?.revision>0&&
+          (stc?v.staffStc?.lockedAt&&v.staffStc.proof?.id===kind:kind==='approval')
+          ?v.assessment.items.filter(i=>i.state===null&&(stc||i.itemId==='grid-approval')):[];
+        const items=comparisonItems(input),assessmentProofs=[];
         let assessmentProof=null,lockProof=null;
         // Reuse the normal one-page renderer and its concurrency, byte and digest checks.
         const expected={native,actor,provider,root,event:input.eventId,submission:input.sourceId,assignment,
@@ -102,8 +103,15 @@ export function createAdminReview(deps,transport,key){
               current?.source===source&&fresh.input.eventId===input.eventId&&fresh.until>Date.now()&&
               (stc?[current.proof,current.correction].some(d=>d?.id===kind&&d.digest===digest):
                 current.files.some(d=>d.kind===kind&&d.digest===digest)));
-            if(item&&approvalItem(fresh.input)?.binding===item.binding)
-              assessmentProof=approvalPageProof(current,item,action.page,sealAssessment);
+            const freshItems=comparisonItems(fresh.input);
+            for(const item of items){
+              const {itemId,binding}=item;
+              if(!freshItems.some(i=>i.itemId===itemId&&i.binding===binding))continue;
+              if(stc){
+                const proof=stcComparisonProof(current,item,action.page,sealAssessment);
+                if(proof)assessmentProofs.push({itemId,proof});
+              }else assessmentProof=approvalPageProof(current,item,action.page,sealAssessment);
+            }
             if(stc&&current.proof?.id===kind&&!current.lockedAt&&fresh.input.revision===input.revision&&
               fresh.input.corrections.sequence===input.corrections.sequence)
               lockProof=stcPageProof([native,actor,provider,root,input.eventId],assignment,fresh.input,source,action.page,sealAssessment);
@@ -113,7 +121,8 @@ export function createAdminReview(deps,transport,key){
         const rendered=await adminDocumentPage({read,renderDocument},expected,staff?action.page:1);
         if(staff){
           const {page,pages,image}=rendered;
-          return {output:{page,pages,image,...(assessmentProof?{assessmentProof}:{}),...(lockProof?{lockProof}:{})},until,finance:false};
+          return {output:{page,pages,image,...(assessmentProof?{assessmentProof}:{}),
+            ...(assessmentProofs.length?{assessmentProofs}:{}),...(lockProof?{lockProof}:{})},until,finance:false};
         }
         requireReview(rendered.pages===1);
         return {output:{page:1,pages:1,image:rendered.image,proof:gridProof(input,kind,source)},until,finance:false};

@@ -37,6 +37,7 @@ create function wm_endpoint.amendment_items() returns text[]
  select array['field-Legal Name','client-address','signed-status','field-Email 1','field-Contact 1','field-Site Type','field-System Type',
    'field-Phase Type','field-Roof Type','field-Height','field-NMI','field-Building Type',
    'grid-approval','pv-design','battery-location','pv-match','battery-match','racking-match','extra-product-match',
+   'stc-correct','stc-product','stc-client','stc-site',
    'price-Total Price','price-OFP Balance','price-Extra Balance','price-Deposit','final-balance',
    'mandatory-documents','field-Site Instructions / Rep Advice']
 $items$;
@@ -304,21 +305,88 @@ create function wm_endpoint.amendment_grid_match(grid jsonb,cmd jsonb,prior inte
 $letter$;
 revoke all on function wm_endpoint.amendment_grid_match(jsonb,jsonb,integer)
  from public,anon,authenticated,service_role,wm_preview_app;
+-- Immutable replay identity only. A replacement upload, allocation change or
+-- missing current lock cannot fall back to a previous proof.
+create function wm_endpoint.amendment_stc_source(e uuid) returns jsonb
+ language plpgsql stable security invoker set search_path=pg_catalog,pg_temp as $stc$
+declare result jsonb;
+begin
+ if to_regclass('wm_endpoint.staff_stc_event') is null then return 'null'::jsonb;end if;
+ select jsonb_build_object('id',d.id,'lock',h.id,'filename',d.filename,'sha256',d.digest,
+   'bytes',octet_length(d.body),'evidence',h.evidence,'reference',h.reference,'reviewedPage',h.reviewed_page)
+ into strict result from wm_endpoint.staff_stc_event h
+ join wm_endpoint.staff_stc_file d on d.event_id=h.event_id and d.id=h.proof_id
+ join wm_endpoint.staff_stc_event p on p.event_id=h.event_id and p.id=d.id and p.operation='createSTC'
+   and p.sequence_no=h.sequence_no-1 and p.approval=h.approval and p.grid_head=h.grid_head
+   and p.electrician=h.electrician and p.other_name=h.other_name and p.reference=h.reference
+   and p.correction_id is not distinct from h.correction_id and p.evidence=h.evidence
+ join wm_endpoint.staff_grid_event g on g.event_id=h.event_id and g.id=h.grid_head and g.sequence_no=6
+   and g.approval=h.approval and g.happened_at<=p.happened_at
+ join wm_endpoint.staff_grid_event a on a.event_id=g.event_id and a.operation='approval' and a.approval=g.approval
+ join wm_endpoint.bridge_sales_documents b on b.event_id=h.event_id
+ where h.event_id=e and h.operation='lockElectrician' and h.reviewed_page between 1 and 500
+   and not exists(select from wm_endpoint.staff_stc_event later where later.event_id=e and later.sequence_no>h.sequence_no)
+   and a.id::text=wm_endpoint.amendment_grid_source(e)->>'id'
+   and p.happened_at<=h.happened_at and h.evidence->>'platform'='Bridgeselect'
+   and h.evidence->>'kind' in ('export','screenshot')
+   and h.evidence->>'creator' ~ '[^[:space:]]' and h.evidence->>'owner' ~ '[^[:space:]]'
+   and (h.evidence->>'completedAt')::timestamptz<=p.happened_at
+   and not exists(select from wm_endpoint.staff_stc_event t join wm_endpoint.staff_stc_scope s on s.id=t.scope_id
+     where t.id in (p.id,h.id) and (t.happened_at<date_trunc('milliseconds',s.starts_at) or t.happened_at>=s.ends_at
+       or exists(select from wm_endpoint.staff_stc_revocation v where v.scope_id=s.id and v.revoked_at<=t.happened_at)))
+   and d.digest=encode(sha256(d.body),'hex') and d.digest<>b.contract_sha256
+   and not exists(select from jsonb_each_text(b.supporting) x where x.value=d.digest)
+   and not exists(select from wm_endpoint.staff_grid_file x where x.event_id=e and x.digest=d.digest)
+   and p.payload_digest=encode(sha256(convert_to(jsonb_build_object('reference',p.reference,'evidence',p.evidence,
+     'file',jsonb_build_object('filename',d.filename,'content',replace(encode(d.body,'base64'),chr(10),'')))::text,'UTF8')),'hex')
+   and h.payload_digest=encode(sha256(convert_to(jsonb_build_object('page',h.reviewed_page,
+     'proofId',d.id,'digest',d.digest)::text,'UTF8')),'hex');
+ return result;
+exception when no_data_found or too_many_rows or data_exception then return 'null'::jsonb;
+end$stc$;
+revoke all on function wm_endpoint.amendment_stc_source(uuid)
+ from public,anon,authenticated,service_role,wm_preview_app;
+
+create function wm_endpoint.amendment_stc_match(proof jsonb,original uuid,cmd jsonb,prior integer) returns boolean
+ language sql immutable security invoker set search_path=pg_catalog,pg_temp as $compare$
+ select (proof->>'id' is not null and cmd->>'itemId' in ('stc-correct','stc-product','stc-client','stc-site')
+   and cmd->>'location' ~ '^Page ([1-9][0-9]?|[1-4][0-9]{2}|500)$'
+   and cmd#>>'{comparisons,0,location}' ~ '^Page ([1-9][0-9]?|[1-4][0-9]{2}|500)$'
+   and (cmd->>'itemId'<>'stc-site' or cmd#>>'{comparisons,1,location}' ~ '^Page ([1-9][0-9]?|[1-4][0-9]{2}|500)$')
+   and cmd=jsonb_build_object('action','review-answer','revision',prior,'itemId',cmd->>'itemId','state','Checked',
+     'referenceMethod','source-reference','documentId',(proof->>'id')||':stc','location',cmd->>'location',
+     'comparisons',jsonb_build_array(jsonb_build_object('documentId',original,'location',cmd#>>'{comparisons,0,location}'))
+       ||case when cmd->>'itemId'='stc-site' then jsonb_build_array(jsonb_build_object(
+         'documentId',original::text||':Electricity Bill','location',cmd#>>'{comparisons,1,location}'))
+         else '[]'::jsonb end)) is true
+$compare$;
+revoke all on function wm_endpoint.amendment_stc_match(jsonb,uuid,jsonb,integer)
+ from public,anon,authenticated,service_role,wm_preview_app;
 -- Only a fresh check on the same item can clear its hold. Never recycle a
 -- previously prepared batch or use a new check to close a Rep correction.
 create function wm_endpoint.amendment_blocked(k uuid,b uuid) returns boolean
  language sql volatile security invoker set search_path=pg_catalog,pg_temp as $blocked$
+ with current_stc as materialized (
+   select w.event_id,wm_endpoint.amendment_stc_source(w.event_id) as proof
+   from wm_endpoint.signed_order w where w.root_id=k
+ )
  select exists(select from wm_endpoint.amendment_open_correction c where c.root_id=k)
  or exists(
   select from wm_endpoint.signed_order w join wm_endpoint.amendment_scope a on a.prior_event=w.event_id
   join wm_endpoint.amendment_step d using(batch_id)
-  where w.root_id=k and d.command->>'action' in ('review-draft','correction-resolve') and not exists(
+  where w.root_id=k and (d.command->>'action' in ('review-draft','correction-resolve')
+    or (d.command->>'itemId' in ('stc-correct','stc-product','stc-client','stc-site') and d.command->>'state'='Checked'
+      and not wm_endpoint.amendment_stc_match((select s.proof from current_stc s where s.event_id=w.event_id),
+        w.source_id,d.command,d.revision-1))) and not exists(
    select from wm_endpoint.amendment_scope f join wm_endpoint.amendment_step t using(batch_id)
    where f.prior_event=a.prior_event and (b is null or f.batch_id=b) and t.journal_no>d.journal_no
      and t.command->>'action'='review-answer' and t.command->>'itemId'=d.command->>'itemId'
      and t.command->>'state'='Checked' and t.command->>'referenceMethod'='source-reference'
      and case when t.command->>'itemId'='grid-approval'
        then wm_endpoint.amendment_grid_match(wm_endpoint.amendment_grid_source(w.event_id),t.command,t.revision-1)
+       when t.command->>'itemId' in ('stc-correct','stc-product','stc-client','stc-site')
+       then wm_endpoint.amendment_stc_match((select s.proof from current_stc s where s.event_id=w.event_id),
+         w.source_id,t.command,t.revision-1)
        when t.command->>'itemId' in ('field-Legal Name','client-address','field-NMI','pv-design','battery-location','mandatory-documents')
        then wm_endpoint.amendment_support_match(wm_endpoint.amendment_support_sources(w.event_id),
               w.source_id,t.command,t.revision-1)
@@ -335,12 +403,17 @@ declare
  original uuid;latest integer;item text:=new.command->>'itemId';
  whitespace constant text:=U&'\0009\000A\000B\000C\000D\0020\00A0\1680\2000\2001\2002\2003\2004\2005\2006\2007\2008\2009\200A\2028\2029\202F\205F\3000\FEFF';
 begin
- select s.*,w.root_id into strict a from wm_endpoint.amendment_scope s
+ select s.*,w.root_id,w.source_id into strict a from wm_endpoint.amendment_scope s
  join wm_endpoint.signed_order w on w.event_id=s.prior_event
  join wm_endpoint.root r on r.id=w.root_id where s.batch_id=new.batch_id for update of r;
  if exists(select from wm_endpoint.amendment_open_correction c where c.root_id=a.root_id
      and (c.batch_id<>new.batch_id or (op<>'correction-resolve' and c.item_id=item)))
    or (op in ('review-finalise','review-request-change') and wm_endpoint.amendment_blocked(a.root_id,new.batch_id))
+ then raise insufficient_privilege;end if;
+ if item in ('stc-correct','stc-product','stc-client','stc-site') and op='review-answer' and new.command->>'state'='Checked'
+   and (not wm_endpoint.amendment_stc_match(wm_endpoint.amendment_stc_source(a.prior_event),a.source_id,new.command,new.revision-1)
+     or (item='stc-site' and not (wm_endpoint.amendment_support_sources(a.prior_event) ?& array['client-address','field-NMI']))
+     or (item='stc-client' and not (wm_endpoint.amendment_support_sources(a.prior_event) ? 'field-Legal Name')))
  then raise insufficient_privilege;end if;
  if op not in ('review-draft','correction-create','correction-resolve') then return null;end if;
  if (item=any(wm_endpoint.amendment_items())) is not true

@@ -2,7 +2,7 @@
 import {isDeepStrictEqual as same} from 'node:util';
 import {activeReview} from '../../public/order-review-policy.js';
 import {amendmentSource} from './amendment-source.mjs';
-import {mandatoryFiles,priceItems,replayAssessment,signatureDates,signedPageItems,supportingRule} from './amendment-assessment.mjs';
+import {mandatoryFiles,priceItems,replayAssessment,signatureDates,signedPageItems,stcItems,supportingRule} from './amendment-assessment.mjs';
 
 const need=ok=>{if(!ok)throw Error('Amendment assessment unavailable');};
 const uuid=v=>typeof v==='string'&&/^[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(v);
@@ -19,6 +19,8 @@ export function assessmentPageProof(input,item,file,page,seal){
     if(!item.files.includes(file)||d.id!==(file===0?input.sourceId:input.sourceId+':'+doc.label))return null;
   }else if(file===0){
     if(d.id!==input.sourceId||doc.label!=='Signed Contract'||(rule&&!rule.compareSigned))return null;
+  }else if(item.itemId==='stc-site'){
+    if(doc.label!=='Electricity Bill'||d.id!==input.sourceId+':Electricity Bill')return null;
   }else if(!rule?.labels.includes(doc.label)||d.id!==input.sourceId+':'+doc.label)return null;
   return seal(['assessment-page',item.binding,file,d.id,d.sha256,page]);
 }
@@ -28,7 +30,26 @@ export function approvalPageProof(grid,item,page,seal){
     !Number.isSafeInteger(page)||page<1||page>500)return null;
   return seal(['grid-approval-page',item.binding,grid.source,grid.history[3].id,file.digest,page]);
 }
-function matchReference(original,item,action,seal,grid){
+export function stcComparisonProof(stc,item,page,seal){
+  if(!stc?.lockedAt||!stc.proof||!stcItems.includes(item?.itemId)||item.state!==null||
+     !Number.isSafeInteger(page)||page<1||page>500)return null;
+  return seal(['stc-comparison',item.binding,stc.source,stc.lastId,stc.proof.id,stc.proof.digest,page]);
+}
+function matchReference(original,item,action,seal,grid,stc){
+  if(stcItems.includes(item.itemId)){
+    const site=item.itemId==='stc-site';
+    need(keys(action,site?'billPage,billProof,binding,confirmed,file,itemId,page,proof,revision,signedPage,signedProof,step':
+      'binding,confirmed,itemId,page,proof,revision,signedPage,signedProof,step')&&
+      typeof action.proof==='string'&&action.proof===stcComparisonProof(stc,item,action.page,seal)&&
+      typeof action.signedProof==='string'&&action.signedProof===assessmentPageProof(original,item,0,action.signedPage,seal));
+    const comparisons=[{documentId:original.sourceId,location:'Page '+action.signedPage}];
+    if(site){
+      need(action.file>0&&typeof action.billProof==='string'&&
+        action.billProof===assessmentPageProof(original,item,action.file,action.billPage,seal));
+      comparisons.push({documentId:original.documents[action.file].id,location:'Page '+action.billPage});
+    }
+    return {documentId:stc.proof.id+':stc',location:'Page '+action.page,referenceMethod:'source-reference',comparisons};
+  }
   if(item.itemId==='grid-approval'){
     need(keys(action,'binding,confirmed,itemId,page,proof,revision,step')&&typeof action.proof==='string'&&
       action.proof===approvalPageProof(grid,item,action.page,seal));
@@ -59,7 +80,7 @@ function matchReference(original,item,action,seal,grid){
 
 // The authenticated caller holds the Admin transaction and original order
 // lock. A saved assessment and the ordinary six Admin checks are independent.
-export async function assignedAssessment({tx,args,scope,original,revision,corrections,progress,seal,action,staffGrid}){
+export async function assignedAssessment({tx,args,scope,original,revision,corrections,progress,seal,action,staffGrid,staffStc}){
   need(progress.scope===scope&&progress.event===args[4]&&progress.adminRevision===revision&&
     progress.stage==='assessment'&&!progress.finalized&&corrections.verified&&
     original.eventId===args[4]&&original.documents[0]?.id===original.sourceId);
@@ -77,6 +98,12 @@ export async function assignedAssessment({tx,args,scope,original,revision,correc
         g.sha256===letter.digest&&g.filename===letter.filename&&g.number===staffGrid.number&&
         g.approvalDate===staffGrid.approvalDate&&g.nmi===staffGrid.nmi&&g.provider===staffGrid.provider);
     }
+    if(p.stc!==null){
+      const s=staffStc,d=p.stc;
+      need(p.grid&&staffGrid.stage===6&&s?.lockedAt&&s.proof&&s.proof.id===d.id&&s.lastId===d.lock&&
+        s.proof.digest===d.sha256&&s.proof.filename===d.filename&&s.reviewedPage===d.reviewedPage&&
+        s.reference===d.reference&&same(s.evidence,d.evidence));
+    }
     const source=amendmentSource(original,p);
     const {record,stamp}=replayAssessment(source,args[1],p.steps);
     const round=activeReview(record);
@@ -87,7 +114,7 @@ export async function assignedAssessment({tx,args,scope,original,revision,correc
       (!p.available.some(id=>priceItems.includes(id))||priceItems.every(id=>p.available.includes(id)))&&
       same(p.available,supported.filter(item=>p.available.includes(item.id)).map(item=>item.id)));
     const binding=seal([...args,scope,original.sourceId,original.sourceVersion,revision,corrections.sequence,
-      p.batch,p.until,stamp,p.steps.length,p.steps.at(-1)?.step_id??null,p.available,p.threads,p.grid]);
+      p.batch,p.until,stamp,p.steps.length,p.steps.at(-1)?.step_id??null,p.available,p.threads,p.grid,p.stc]);
     const items=supported.filter(item=>p.available.includes(item.id)).map(item=>{
       const {id:itemId,value}=item;
       return {itemId,binding:seal(['signed-item',binding,itemId,value]),state:round?.answers[itemId]?.state??null,
@@ -156,10 +183,10 @@ export async function assignedAssessment({tx,args,scope,original,revision,correc
     need(step==='match'&&corrections.openCount===0&&item.state===null);
     state='Checked';
     answered++;
-    command={action:'review-answer',revision:current.revision,itemId,state,...matchReference(original,item,action,seal,staffGrid)};
+    command={action:'review-answer',revision:current.revision,itemId,state,...matchReference(original,item,action,seal,staffGrid,staffStc)};
   }
   const after=await rpc(packet.batch,current.revision,current.stamp,JSON.stringify(command));
-  need(after?.batch===packet.batch&&after.acceptedOn===packet.acceptedOn&&same(after.grid,packet.grid)&&
+  need(after?.batch===packet.batch&&after.acceptedOn===packet.acceptedOn&&same(after.grid,packet.grid)&&same(after.stc,packet.stc)&&
     same(after.files,packet.files)&&same(after.history,packet.history)&&
     after.steps.length===packet.steps.length+1&&same(after.steps.slice(0,-1),packet.steps)&&
     same(after.available,packet.available)&&same(after.steps.at(-1).command,command)&&same(after.threads,step==='revise'?

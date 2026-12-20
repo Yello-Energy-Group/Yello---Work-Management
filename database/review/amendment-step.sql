@@ -10,7 +10,7 @@ do $guard$begin
  or not exists(select from pg_proc p
    where p.oid='wm_access.wm_amendment_progress(text,uuid,uuid,uuid,uuid,integer)'::regprocedure
    and p.proowner='postgres'::regrole and p.prosecdef and p.proconfig=array['search_path=pg_catalog, pg_temp']
-   and encode(sha256(convert_to(p.prosrc,'UTF8')),'hex')='4a0077e70cd225e09d9ec4834e7d868a27b7026735206ded8b65519b89afd139')
+   and encode(sha256(convert_to(p.prosrc,'UTF8')),'hex')='3850c3494906e63740bf74968d421bb6a756c47bea886837b92222435b27c685')
  then raise exception 'Unexpected amendment progress service';end if;
 end$guard$;
 do $install$begin execute replace($src$
@@ -24,6 +24,8 @@ declare
  available text[]:='{}';item text:=cmd->>'itemId';field_id text;val jsonb;
  support_ids constant text[]:=array['field-Legal Name','client-address','field-NMI','pv-design','battery-location','mandatory-documents'];
  sources jsonb:='{}';grid jsonb:='null';grid_read jsonb;
+ stc_read jsonb:='null';stc jsonb:='null';
+ stc_ids constant text[]:=array['stc-correct','stc-product','stc-client','stc-site'];
  terms jsonb;prices_ok boolean:=false;
  product jsonb;category text;prompt text;flag text;capacity text;system_type text;
  groups_seen text[]:='{}';invalid_prompts text[]:='{}';sold_prompts text[]:='{}';
@@ -114,6 +116,10 @@ begin
      then raise insufficient_privilege;end if;
    end if;
  end if;
+ if grid<>'null'::jsonb and grid_read->'stage'='6'::jsonb then
+   stc_read:=wm_endpoint.amendment_stc_read(n,x,y,z,e,rev);
+   stc:=coalesce(stc_read->'metadata','null'::jsonb);
+ end if;
  -- Only the complete signed no-extras terms qualify for these five checks.
  -- ofpCents is the distinct OFP price. A deposit term proves no receipt.
  terms:=src.price_details;
@@ -177,6 +183,18 @@ begin
  end if;
  -- Match the signed-row projection and supplied() without returning contact values.
  foreach field_id in array wm_endpoint.amendment_items() loop
+   if field_id=any(stc_ids) then
+     -- Eligibility does not award a match. Each prompt needs its own
+     -- comparison against this lock and its applicable signed sources.
+     if stc<>'null'::jsonb and (
+       field_id='stc-correct'
+       or (field_id='stc-product' and 'field-System Type'=any(available) and cardinality(sold_prompts)>0
+         and cardinality(invalid_prompts)=0 and sold_prompts <@ available)
+       or (field_id='stc-client' and available @> array['field-Legal Name','field-Email 1','field-Contact 1'])
+       or (field_id='stc-site' and available @> array['client-address','field-Site Type','field-Phase Type','field-NMI']))
+     then available:=array_append(available,field_id);end if;
+     continue;
+   end if;
    if field_id='grid-approval' then
      if grid<>'null'::jsonb then available:=array_append(available,field_id);end if;
      continue;
@@ -237,7 +255,7 @@ begin
    if head=0 then
      if cmd<>jsonb_build_object('action','review-start','revision',0) then raise insufficient_privilege;end if;
    elsif (item=any(available)) is not true and
-     (item=any(price_ids) or item=any(product_ids)
+     (item=any(stc_ids) or item=any(price_ids) or item=any(product_ids)
        or item in ('grid-approval','pv-design','battery-location','signed-status','field-Site Instructions / Rep Advice')
        or cmd->>'action' is distinct from 'review-answer' or cmd->>'state' is distinct from 'Needs Fix') then
      raise insufficient_privilege;
@@ -264,6 +282,9 @@ begin
        or jsonb_typeof(cmd->'note') is distinct from 'string' or btrim(cmd->>'note',whitespace)=''
        or length(cmd->>'note')>2000
      then raise insufficient_privilege;end if;
+   elsif cmd->>'state'='Checked' and item=any(stc_ids) then
+     if not wm_endpoint.amendment_stc_match(stc,src.source_id,cmd,head)
+     then raise insufficient_privilege;end if;
    elsif cmd->>'state'='Checked' and item='grid-approval' then
      if not wm_endpoint.amendment_grid_match(grid,cmd,head) then raise insufficient_privilege;end if;
    elsif cmd->>'state'='Checked' and item=any(support_ids) then
@@ -289,7 +310,7 @@ begin
  threads:=wm_endpoint.amendment_threads(batch);
  packet:=jsonb_build_object('event',e,'scope',scope_key,'batch',batch,'adminRevision',rev,'until',progress->'until',
    'acceptedOn',to_char(src.accepted_on,'YYYY-MM-DD'),'files',files,'steps',steps,
-   'history',wm_endpoint.amendment_history(z,e),'available',available,'grid',grid);
+   'history',wm_endpoint.amendment_history(z,e),'available',available,'grid',grid,'stc',stc);
  -- Reserve a reply, resolution and fresh check for each pending item.
  select count(*),count(*) filter(where not exists(
    select from wm_endpoint.amendment_response f where f.step_id=c.step_id))
@@ -307,6 +328,8 @@ begin
    then raise insufficient_privilege;end if;
  end if;
  later:=wm_access.wm_amendment_progress(n,x,y,z,e,rev);
+ if stc<>'null'::jsonb and stc_read is distinct from wm_endpoint.amendment_stc_read(n,x,y,z,e,rev)
+ then raise insufficient_privilege;end if;
  if later->'event' is distinct from progress->'event' or later->'scope' is distinct from progress->'scope'
    or later->'adminRevision' is distinct from progress->'adminRevision'
    or later->'revision' is distinct from to_jsonb(head) or later->'until' is distinct from progress->'until'

@@ -4,9 +4,9 @@ import {stcResult} from './review/staff-stc.mjs';
 const orderText='select wm_access.wm_admin_order($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14) as result';
 const spec={
  amendmentStep:['wm_amendment_step','text,uuid,uuid,uuid,uuid,int4,uuid,int4,text,jsonb',
-  'plpgsql','off',1048576,'9a0e13642cf3726ba81bc575feaf5bedda9b832b89209bfb0d9f77c53bc38ed5'],
+  'plpgsql','off',1048576,'c390c38e334cec87aa3f27a9bac25d22fe94a14625ce183b0ba11166408fc69e'],
  amendmentProgress:['wm_amendment_progress','text,uuid,uuid,uuid,uuid,int4',
-  'plpgsql','off',1024,'4a0077e70cd225e09d9ec4834e7d868a27b7026735206ded8b65519b89afd139'],
+  'plpgsql','off',1024,'3850c3494906e63740bf74968d421bb6a756c47bea886837b92222435b27c685'],
  staffAccounts:['wm_staff_accounts','text,uuid,uuid,uuid,uuid,int4,text,text,uuid,uuid,text',
   'plpgsql','off',1024,'34171377d465b1430ff030acb7723f32477b583dc18760f3ff5bf033cdbd3cee'],
  staffStc:['wm_staff_stc','text,uuid,uuid,uuid,uuid,int4,text,text,uuid,jsonb',
@@ -96,7 +96,7 @@ export async function adminExchange(tx,name,values,requireTime){
    const result=JSON.parse(rows[0].payload);
    if(method==='amendmentStep'){
      if(result===null){check(args.slice(6).every(v=>v===null));return null;}
-     check(result&&Object.keys(result).sort().join(',')==='acceptedOn,adminRevision,available,batch,event,files,grid,history,scope,steps,threads,until'&&
+     check(result&&Object.keys(result).sort().join(',')==='acceptedOn,adminRevision,available,batch,event,files,grid,history,scope,stc,steps,threads,until'&&
        result.event===args[4]&&result.adminRevision===args[5]&&Number.isSafeInteger(result.until)&&result.until>Date.now()&&
        Array.isArray(result.steps)&&result.steps.length<=256&&Array.isArray(result.files)&&result.files.length<=8&&
        (args[6]===null||result.batch===args[6]&&result.steps.length===args[7]+1));

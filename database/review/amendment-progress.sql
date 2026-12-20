@@ -3,6 +3,34 @@
 begin;
 set local search_path=pg_catalog,pg_temp;
 set local lock_timeout='2s';
+-- Keep the original session and both separate reader permissions. The STC
+-- reader revalidates the current Grid stage, Admin order and live scopes.
+create function wm_endpoint.amendment_stc_read(n text,x uuid,y uuid,z uuid,e uuid,rev integer) returns jsonb
+ language plpgsql security invoker set search_path=pg_catalog,pg_temp as $read$
+declare current_stc jsonb;proof jsonb;
+begin
+ if session_user<>'wm_preview_app' or (select count(*) from pg_proc p where
+    p.proowner='postgres'::regrole and p.prosecdef and p.proconfig=array['search_path=pg_catalog, pg_temp']
+    and has_function_privilege(session_user,p.oid,'execute')
+    and (p.oid,encode(sha256(convert_to(p.prosrc,'UTF8')),'hex')) in (
+      (to_regprocedure('wm_access.wm_staff_stc(text,uuid,uuid,uuid,uuid,integer,text,text,uuid,jsonb)'),
+       '0ca789937529243b446364c506e8f5f568c2fe1a1d4e36bc7976f63ff676072a'),
+      (to_regprocedure('wm_access.wm_staff_grid(text,uuid,uuid,uuid,uuid,integer,text,text,uuid,jsonb)'),
+       '691ef1511081b63149025575a7749daa050472371bd775d767994f5b373a3555')))<>2
+ then return 'null'::jsonb;end if;
+ current_stc:=wm_access.wm_staff_stc(n,x,y,z,e,rev,'read',null,null,null);
+ if current_stc->>'lockedAt' is null then return 'null'::jsonb;end if;
+ proof:=wm_endpoint.amendment_stc_source(e);
+ if (current_stc->>'source' ~ '^[a-f0-9]{64}$' and current_stc->'lastId'=proof->'lock'
+   and current_stc->'reference'=proof->'reference' and current_stc->'evidence'=proof->'evidence'
+   and current_stc->'reviewedPage'=proof->'reviewedPage'
+   and current_stc->'proof'=jsonb_build_object('id',proof->'id','filename',proof->'filename','digest',proof->'sha256'))
+   is not true then return 'null'::jsonb;end if;
+ return jsonb_build_object('source',current_stc->'source','metadata',proof);
+exception when insufficient_privilege then return 'null'::jsonb;
+end$read$;
+revoke all on function wm_endpoint.amendment_stc_read(text,uuid,uuid,uuid,uuid,integer)
+ from public,anon,authenticated,service_role,wm_preview_app;
 do $install$begin execute replace($src$
 create function wm_access.wm_amendment_progress(n text,x uuid,y uuid,z uuid,e uuid,rev integer)
 returns jsonb language plpgsql security definer set search_path=pg_catalog,pg_temp as $fn$
@@ -11,6 +39,7 @@ declare
  scope_key uuid;batch uuid;cutoff timestamptz;start_id uuid;baseline text;
  head integer:=0;finalized boolean:=false;stage text:='assessment';
  matched text[]:='{}';pending jsonb:='{}';
+ stc_last jsonb:='{}';stc_read jsonb;
  answers text[]:='{}';targets text[]:='{}';edits uuid[]:='{}';snapshot jsonb;
  cmd jsonb;item text;proof jsonb;acceptance jsonb;proposed_value text;proposals text[]:='{}';
  -- Match String.trim() in the signed review model, including pasted whitespace.
@@ -96,6 +125,9 @@ begin
  snapshot:=src.snapshot;
  for step in select * from wm_endpoint.amendment_step k where k.batch_id=batch order by k.revision loop
    cmd:=step.command;item:=cmd->>'itemId';
+   if item in ('stc-correct','stc-product','stc-client','stc-site') then
+     stc_last:=stc_last||jsonb_build_object(item,cmd);
+   end if;
    if step.revision<>head+1 or cmd->'revision' is distinct from to_jsonb(head)
      or (head>0 and step.source_sha is distinct from baseline)
      or (head=0) is distinct from (cmd->>'action'='review-start')
@@ -153,6 +185,19 @@ begin
    end case;
    head:=step.revision;
  end loop;
+ -- Replay the complete journal before removing a superseded match. Earlier
+ -- undo and resolution steps remain valid historical transitions.
+ if stc_last<>'{}'::jsonb then
+   stc_read:=wm_endpoint.amendment_stc_read(n,x,y,z,e,rev);
+   if stc_read='null'::jsonb then return 'null'::jsonb;end if;
+   for item,cmd in select key,value from jsonb_each(stc_last) loop
+     if cmd->>'state'='Checked' and not wm_endpoint.amendment_stc_match(
+       stc_read->'metadata',src.source_id,cmd,(cmd->>'revision')::integer) then
+       if finalized then return 'null'::jsonb;end if;
+       answers:=array_remove(answers,item);
+     end if;
+   end loop;
+ end if;
  if pending is distinct from (select coalesce(jsonb_object_agg(c.item_id,c.step_id),'{}'::jsonb)
        from wm_endpoint.amendment_open_correction c where c.root_id=z)
    or (finalized and wm_endpoint.amendment_blocked(z,batch))

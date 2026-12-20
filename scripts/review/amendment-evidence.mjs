@@ -19,8 +19,8 @@ export async function originalAssessment(tx,order){
     from sales_intake.support_review where submission=$1`,[sourceId]);
   check(same(input.snapshot,order.snapshot));
   const {rows:[timeline]}=await tx.query(`select wm_endpoint.amendment_history($1,$2) as history,
-    wm_endpoint.amendment_grid_source($2) as grid`,[root,eventId]);
-  return amendmentSource(input,{acceptedOn:order.original_date,files,history:timeline.history,grid:timeline.grid});
+    wm_endpoint.amendment_grid_source($2) as grid,wm_endpoint.amendment_stc_source($2) as stc`,[root,eventId]);
+  return amendmentSource(input,{acceptedOn:order.original_date,files,...timeline});
 }
 
 // Save the final round, evidence references and exact changes. Do not persist

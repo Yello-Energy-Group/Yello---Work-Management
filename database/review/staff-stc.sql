@@ -7,7 +7,7 @@ do $guard$begin
  if current_user<>'postgres' or (select system_identifier::text from pg_control_system()) is distinct from '7707768362984748398'
  or not exists(select from pg_proc p where p.oid='wm_access.wm_staff_grid(text,uuid,uuid,uuid,uuid,integer,text,text,uuid,jsonb)'::regprocedure
    and p.proowner='postgres'::regrole and p.prosecdef and p.proconfig=array['search_path=pg_catalog, pg_temp']
-   and encode(sha256(convert_to(p.prosrc,'UTF8')),'hex')='53d524785427a4e104d8d009ee85ef486521976b73d6b173f67690378ae7a997')
+   and encode(sha256(convert_to(p.prosrc,'UTF8')),'hex')='691ef1511081b63149025575a7749daa050472371bd775d767994f5b373a3555')
  or not exists(select from pg_trigger where tgrelid='wm_endpoint.bridge_evidence'::regclass
    and tgname='bridge_withdraw' and tgenabled='O' and tgfoid='wm_endpoint.withdraw_bridge()'::regprocedure)
  then raise exception 'Unexpected staff Grid or crossover baseline';end if;

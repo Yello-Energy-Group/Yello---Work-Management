@@ -20,7 +20,7 @@ export const priceItems=Object.freeze(['price-Total Price','price-OFP Balance','
 const productItems=['pv-match','battery-match','racking-match','extra-product-match'];
 const instructions='field-Site Instructions / Rep Advice';
 const signedItems=['Email 1','Contact 1','Site Type','System Type','Phase Type','Roof Type','Height','Building Type']
-  .map(key=>'field-'+key).concat(priceItems,productItems,'signed-status',instructions,'mandatory-documents',...supporting.keys());
+  .map(key=>'field-'+key).concat(priceItems,productItems,'signed-status',instructions,'mandatory-documents','grid-approval',...supporting.keys());
 const present=(v,max=300)=>typeof v==='string'&&supplied(v)&&[...v].length<=max&&
   !/^(?:unknown|n\/a|not applicable|unavailable|-|—)$/i.test(v.trim());
 
@@ -53,6 +53,9 @@ export function signedPageItems(source,original){
   let amounts;
   try{amounts=signedPrices(original);}catch{amounts=null;}
   return reviewItems(source).filter(item=>{
+    if(item.id==='grid-approval')return !item.invalid&&source.gridReview?.files.length===1&&
+      source.gridReview.files[0].id===source.documents.at(-1).id&&item.sources.length===1&&
+      item.sources[0]===source.documents.at(-1).label;
     if(item.id==='mandatory-documents')return mandatoryFiles(source,item)!==null;
     const rule=supportingRule(item.id);
     if(rule){
@@ -185,9 +188,16 @@ function apply(record,actor,command,prior){
 
 export function replayAssessment(original,actor,rows){
   const r=structuredClone(original);
-  const stamp=createHash('sha256').update(JSON.stringify([reviewSignature(r),r.documents,reviewItems(r)])).digest('hex');
+  // Keep the journal anchored to the original Sales evidence even when Grid
+  // arrives later. The immutable Work event and file are checked separately.
+  const base=r.gridReview?{...r,gridReview:undefined,documents:r.documents.slice(0,-1)}:r;
+  if(r.gridReview)check(r.documents.at(-1)?.label==='Grid + Meter File'&&
+    r.gridReview.files.length===1&&r.gridReview.files[0].id===r.documents.at(-1).id);
+  const stamp=createHash('sha256').update(JSON.stringify([reviewSignature(base),base.documents,reviewItems(base)])).digest('hex');
   for(const step of rows){
     check(step.revision===r.revision+1&&step.source_sha===stamp);
+    if(step.command.itemId==='grid-approval'&&step.command.state==='Checked')
+      check(r.gridReview&&step.command.documentId===r.gridReview.files[0].id);
     apply(r,actor,step.command,step);
     r.revision++;
   }

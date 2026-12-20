@@ -11,6 +11,7 @@ const keys=(o,list)=>o&&Object.keys(o).sort().join(',')===list;
 // Both issuing and consuming a page proof resolve the same private file.
 // Only accept a slot and page number with the proof for that rendered page.
 export function assessmentPageProof(input,item,file,page,seal){
+  if(item.itemId==='grid-approval')return null;
   const d=input.documents[file],doc=input.record.documents[file],rule=supportingRule(item.itemId);
   if(!Number.isSafeInteger(file)||file<0||file>7||!Number.isSafeInteger(page)||page<1||page>500||
      !d||!doc||d.id!==doc.id||d.eventId!==input.eventId||doc.orderVersion!==1)return null;
@@ -21,7 +22,18 @@ export function assessmentPageProof(input,item,file,page,seal){
   }else if(!rule?.labels.includes(doc.label)||d.id!==input.sourceId+':'+doc.label)return null;
   return seal(['assessment-page',item.binding,file,d.id,d.sha256,page]);
 }
-function matchReference(original,item,action,seal){
+export function approvalPageProof(grid,item,page,seal){
+  const file=grid?.files.find(f=>f.kind==='approval');
+  if(!file||item?.itemId!=='grid-approval'||item.state!==null||grid.history[3]?.operation!=='approval'||
+    !Number.isSafeInteger(page)||page<1||page>500)return null;
+  return seal(['grid-approval-page',item.binding,grid.source,grid.history[3].id,file.digest,page]);
+}
+function matchReference(original,item,action,seal,grid){
+  if(item.itemId==='grid-approval'){
+    need(keys(action,'binding,confirmed,itemId,page,proof,revision,step')&&typeof action.proof==='string'&&
+      action.proof===approvalPageProof(grid,item,action.page,seal));
+    return {documentId:grid.history[3].id+':approval',location:'Page '+action.page,referenceMethod:'source-reference'};
+  }
   if(item.itemId==='mandatory-documents'){
     need(keys(action,'binding,confirmed,itemId,pages,revision,step')&&Array.isArray(action.pages)&&
       action.pages.length===item.files.length);
@@ -47,7 +59,7 @@ function matchReference(original,item,action,seal){
 
 // The authenticated caller holds the Admin transaction and original order
 // lock. A saved assessment and the ordinary six Admin checks are independent.
-export async function assignedAssessment({tx,args,scope,original,revision,corrections,progress,seal,action}){
+export async function assignedAssessment({tx,args,scope,original,revision,corrections,progress,seal,action,staffGrid}){
   need(progress.scope===scope&&progress.event===args[4]&&progress.adminRevision===revision&&
     progress.stage==='assessment'&&!progress.finalized&&corrections.verified&&
     original.eventId===args[4]&&original.documents[0]?.id===original.sourceId);
@@ -59,6 +71,12 @@ export async function assignedAssessment({tx,args,scope,original,revision,correc
       p.until===progress.until&&p.until>Date.now()&&Array.isArray(p.steps)&&
       p.steps.every(s=>uuid(s.step_id)&&Number.isFinite(Date.parse(s.recorded_at)))&&
       new Set(p.steps.map(s=>s.step_id)).size===p.steps.length);
+    if(p.grid!==null){
+      const letter=staffGrid?.files.find(f=>f.kind==='approval'),g=p.grid;
+      need(letter&&staffGrid.history[3]?.operation==='approval'&&g.id===staffGrid.history[3].id&&
+        g.sha256===letter.digest&&g.filename===letter.filename&&g.number===staffGrid.number&&
+        g.approvalDate===staffGrid.approvalDate&&g.nmi===staffGrid.nmi&&g.provider===staffGrid.provider);
+    }
     const source=amendmentSource(original,p);
     const {record,stamp}=replayAssessment(source,args[1],p.steps);
     const round=activeReview(record);
@@ -69,7 +87,7 @@ export async function assignedAssessment({tx,args,scope,original,revision,correc
       (!p.available.some(id=>priceItems.includes(id))||priceItems.every(id=>p.available.includes(id)))&&
       same(p.available,supported.filter(item=>p.available.includes(item.id)).map(item=>item.id)));
     const binding=seal([...args,scope,original.sourceId,original.sourceVersion,revision,corrections.sequence,
-      p.batch,p.until,stamp,p.steps.length,p.steps.at(-1)?.step_id??null,p.available,p.threads]);
+      p.batch,p.until,stamp,p.steps.length,p.steps.at(-1)?.step_id??null,p.available,p.threads,p.grid]);
     const items=supported.filter(item=>p.available.includes(item.id)).map(item=>{
       const {id:itemId,value}=item;
       return {itemId,binding:seal(['signed-item',binding,itemId,value]),state:round?.answers[itemId]?.state??null,
@@ -138,10 +156,11 @@ export async function assignedAssessment({tx,args,scope,original,revision,correc
     need(step==='match'&&corrections.openCount===0&&item.state===null);
     state='Checked';
     answered++;
-    command={action:'review-answer',revision:current.revision,itemId,state,...matchReference(original,item,action,seal)};
+    command={action:'review-answer',revision:current.revision,itemId,state,...matchReference(original,item,action,seal,staffGrid)};
   }
   const after=await rpc(packet.batch,current.revision,current.stamp,JSON.stringify(command));
-  need(after?.batch===packet.batch&&after.acceptedOn===packet.acceptedOn&&same(after.files,packet.files)&&same(after.history,packet.history)&&
+  need(after?.batch===packet.batch&&after.acceptedOn===packet.acceptedOn&&same(after.grid,packet.grid)&&
+    same(after.files,packet.files)&&same(after.history,packet.history)&&
     after.steps.length===packet.steps.length+1&&same(after.steps.slice(0,-1),packet.steps)&&
     same(after.available,packet.available)&&same(after.steps.at(-1).command,command)&&same(after.threads,step==='revise'?
       [...packet.threads,{id:after.steps.at(-1).step_id,responses:[]}]:packet.threads));

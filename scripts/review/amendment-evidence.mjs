@@ -18,8 +18,9 @@ export async function originalAssessment(tx,order){
     union all select submission::text||':'||label,octet_length(content),encode(sha256(content),'hex')
     from sales_intake.support_review where submission=$1`,[sourceId]);
   check(same(input.snapshot,order.snapshot));
-  const {rows:[timeline]}=await tx.query('select wm_endpoint.amendment_history($1,$2) as history',[root,eventId]);
-  return amendmentSource(input,{acceptedOn:order.original_date,files,history:timeline.history});
+  const {rows:[timeline]}=await tx.query(`select wm_endpoint.amendment_history($1,$2) as history,
+    wm_endpoint.amendment_grid_source($2) as grid`,[root,eventId]);
+  return amendmentSource(input,{acceptedOn:order.original_date,files,history:timeline.history,grid:timeline.grid});
 }
 
 // Save the final round, evidence references and exact changes. Do not persist

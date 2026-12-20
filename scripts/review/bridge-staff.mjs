@@ -6,6 +6,7 @@ import {updateAdmin} from '../admin-actions.mjs';
 import {signedAdminInput,verifySignedProjection} from './bridge-intake.mjs';
 import {verifyCorrections} from './bridge-resolutions.mjs';
 import {readStaffPrice} from './bridge-accounts.mjs';
+import {validSourceDate} from '../order-review-model.mjs';
 
 const requireCurrent=ok=>{if(!ok)throw Error('Current staff evidence unavailable');};
 const iso=ts=>new Date(ts).toISOString();
@@ -51,18 +52,19 @@ export async function staffHandoffSources(tx,order){
       and not exists(select from wm_endpoint.staff_final_revocation v where v.scope_id=f.scope_id)
     for share of f`,[eventId,approval,root,sourceId,sourceVersion]);
   requireCurrent(assigned.length===1);
-  const events=await rows(`select id,sequence_no,operation,actor,happened_at,work_type,australia,approval_number
+  const events=await rows(`select id,sequence_no,operation,actor,happened_at,work_type,australia,approval_number,
+      to_char(approval_date,'YYYY-MM-DD') approval_date
     from wm_endpoint.staff_grid_event where event_id=$1 and approval=$2 order by sequence_no`,[eventId,approval]);
   requireCurrent(events.length===6&&events.every((e,i)=>e.sequence_no===i+1)&&
     events.slice(0,2).map(e=>e.operation).sort().join()==='welcomeEmail,welcomeSms'&&
     events.slice(4).map(e=>e.operation).sort().join()==='noticeEmail,noticeSms');
   const [,,applied,approved,,notice]=events;
   requireCurrent(applied.operation==='application'&&approved.operation==='approval'&&approved.approval_number&&
-    ['Standard','Complex'].includes(applied.work_type));
+    validSourceDate(approved.approval_date)&&['Standard','Complex'].includes(applied.work_type));
   const w=r.adminWork;
   w.evidence=[];
   w.grid={applicationId:applied.id,approvalId:approved.id,approvalType:applied.work_type,australia:applied.australia,
-    gridApplied:iso(applied.happened_at),gridApproved:iso(approved.happened_at)};
+    gridApplied:iso(applied.happened_at),gridApproved:approved.approval_date,approvalRecordedAt:iso(approved.happened_at)};
   w.gridNumber=approved.approval_number;
   w.gridNotice={actor:notice.actor,at:iso(notice.happened_at)};
   r.fields.NMI=input.snapshot.nmi;

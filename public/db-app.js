@@ -684,6 +684,7 @@ async function assignedProjectReview(host,route,record,view){
   const path='/api/admin-review/'+route.id+'/'+record.sourceVersion+'/1';
   const group=node('section'),headers={'X-WM-Admin-Review':'1'};
   let state,selected=0,shown=null,gridPage=null,busy=false;
+  let letter=null,updateLetterMatch=null;
   const read=(suffix='',body)=>request(view,path+suffix,body?
     {method:'POST',headers:{...headers,'Content-Type':'application/json'},body:JSON.stringify(body)}:{headers});
   function current(data){
@@ -744,6 +745,9 @@ async function assignedProjectReview(host,route,record,view){
     vrc:'Voltage Rise Calculation (VRC)',legend:'Site Legend',sld:'Single Line Diagram (SLD)'};
   const stepOptions=index=>staffSteps[[0,0,1,2,3,3][index]]??[];
   const nextSteps=g=>stepOptions(g.stage).filter(step=>!g.history.some(h=>h.operation===step));
+  const approvalNumber=v=>typeof v==='string'&&v===v.trim()&&/^[a-z0-9][a-z0-9 ./_-]{0,79}$/i.test(v);
+  const sydneyDay=()=>new Intl.DateTimeFormat('sv-SE',{timeZone:'Australia/Sydney',year:'numeric',month:'2-digit',day:'2-digit'}).format();
+  const approvalDay=v=>signedDay(v)&&v<=sydneyDay();
   function staffFor(data){
     const g=data.staffGrid;
     if(!data.approved||data.finalApproval?.staff!==true||data.grid!=null||!g||
@@ -756,7 +760,9 @@ async function assignedProjectReview(host,route,record,view){
        !Array.isArray(g.files)||g.files.some(f=>!Object.hasOwn(fileNames,f?.kind)||
          typeof f.filename!=='string'||!f.filename||typeof f.digest!=='string'||!/^[a-f0-9]{64}$/.test(f.digest))||
        new Set(g.files.map(f=>f.kind)).size!==g.files.length||
-       ![null,'Standard','Complex'].includes(g.workType)||(g.number!==null&&typeof g.number!=='string'))return null;
+       ![null,'Standard','Complex'].includes(g.workType)||
+       (g.stage<4?g.number!==null||g.approvalDate!==null:!approvalNumber(g.number)||!approvalDay(g.approvalDate))||
+       g.files.some(f=>f.kind==='approval')!==(g.stage>=4))return null;
     return g;
   }
   const electricians=['Matthew','Shane','Scott','Other'];
@@ -781,6 +787,7 @@ async function assignedProjectReview(host,route,record,view){
       state.corrections.history.findLast(e=>e.item===item)?.operation==='raise';
   }
   function unavailable(){
+    letter=updateLetterMatch=null;
     state=shown=gridPage=null;
     if(route.reviewPosition){delete route.reviewPosition.current;delete route.reviewPosition.draft;delete route.reviewPosition.staffDraft;}
     if(valid(view))group.replaceChildren(node('p','Review unavailable. Refresh to check the saved order.'));
@@ -832,7 +839,9 @@ async function assignedProjectReview(host,route,record,view){
         delete route.reviewPosition.staffDraft;
       }else if(staff){
         const g=staffFor(next);
+        const expected=action.step==='approval'?action.payload:state.staffGrid;
         if(!g||next.revision!==revision||g.stage!==state.staffGrid.stage+1||g.history.at(-1)?.id!==action.id||
+           g.number!==expected.number||g.approvalDate!==expected.approvalDate||
            g.history.at(-1).operation!==action.step||state.staffGrid.history.some((h,i)=>g.history[i].id!==h.id))throw Error();
         delete route.reviewPosition.staffDraft;
       }else if(simulation){
@@ -1042,7 +1051,7 @@ async function assignedProjectReview(host,route,record,view){
     const previous=position.staffDraft,stc=stcFor(state);
     if(!previous||previous.source!==g.source||previous.stage!==g.stage||previous.revision!==state.revision||
        previous.stcSource!==stc?.source||previous.stcSequence!==stc?.sequence){
-      position.staffDraft={revision:state.revision,source:g.source,stage:g.stage,files:{},workType:'',number:'',australia:false,
+      position.staffDraft={revision:state.revision,source:g.source,stage:g.stage,files:{},workType:'',number:'',approvalDate:'',australia:false,
         stcSource:stc?.source,stcSequence:stc?.sequence,electrician:stc?.electrician??'',other:stc?.other??'',reference:stc?.reference??''};
       if(previous)anchor.append(node('p','The order changed. Check the current details and select the evidence again.'));
     }
@@ -1051,11 +1060,11 @@ async function assignedProjectReview(host,route,record,view){
     anchor.append(node('h4','Welcome and Grid · Staff review'),
       node('p','Record messages already sent outside the CRM. This page sends nothing and does not verify delivery.'),
       details([['Grid Status',statuses[g.stage]],['Work Type',g.workType],['Approval Number',g.number],
-        ['NMI',g.nmi],['Grid Provider',g.provider]]));
+        ['NMI',g.nmi],['Grid Provider',g.provider],['Grid Approval Date',g.approvalDate&&formatCrmDate(g.approvalDate)]]));
     for(const h of g.history)anchor.append(node('p',staffNames[h.operation]+' · Recorded '+formatCrmDate(h.at)));
     async function viewFile(file,page){
       if(!active()||busy)return;
-      busy=true;viewer.replaceChildren(node('p','Opening document…'));
+      busy=true;letter=null;updateLetterMatch?.();viewer.replaceChildren(node('p','Opening document…'));
       try{
         const isStc=stc&&(file===stc.proof||file===stc.correction);
         const data=await read('',isStc?{operation:'staffStcFile',revision:state.revision,source:stc.source,id:file.id,page}:
@@ -1070,7 +1079,13 @@ async function assignedProjectReview(host,route,record,view){
         viewer.replaceChildren(node('p',file.filename+' · Page '+page+' of '+data.pages));
         if(page>1)viewer.append(button('Previous page',()=>viewFile(file,page-1)));
         if(page<data.pages)viewer.append(button('Next page',()=>viewFile(file,page+1)));
-        viewer.append(button(isStc?'Close STC evidence':'Close Grid evidence',()=>viewer.replaceChildren()),image);
+        viewer.append(button(isStc?'Close STC evidence':'Close Grid evidence',()=>{
+          viewer.replaceChildren();letter=null;updateLetterMatch?.();
+        }),image);
+        if(!isStc&&file.kind==='approval'&&updateLetterMatch&&assessmentToken(data.assessmentProof)){
+          letter={page,proof:data.assessmentProof,image,file,grid:g,assessment:state.assessment};
+          updateLetterMatch();
+        }
       }catch{if(active())unavailable();}
       finally{busy=false;}
     }
@@ -1160,6 +1175,9 @@ async function assignedProjectReview(host,route,record,view){
     }else if(approval){
       const label=node('label','Approval Number '),number=node('input');number.maxLength=80;number.value=draft.number;
       number.oninput=()=>{draft.number=number.value;};label.append(number);form.append(label);
+      const dateLabel=node('label','Grid Approval Date (from letter) '),date=node('input');
+      date.type='date';date.required=true;date.max=sydneyDay();date.value=draft.approvalDate;
+      date.oninput=()=>{draft.approvalDate=date.value;};dateLabel.append(date);form.append(dateLabel);
     }
     if(application||approval)form.append(node('p','PDF, JPG or PNG · Up to 3 MiB in total.'),attachments(fileKinds()));
     function review(step){
@@ -1167,14 +1185,17 @@ async function assignedProjectReview(host,route,record,view){
       if(application&&!draft.workType){message.textContent='Choose the work type.';return;}
       if(application&&endeavour&&!draft.australia){message.textContent='Confirm lodgement from Australia for Endeavour.';return;}
       const number=draft.number.trim();
-      if(approval&&!/^[a-z0-9][a-z0-9 ./_-]{0,79}$/i.test(number)){
+      if(approval&&!approvalNumber(number)){
         message.textContent='Enter the approval number starting with a letter or digit. Use only letters, digits, spaces, dots, slashes, underscores or hyphens.';return;
       }
-      const payload=application?{workType:draft.workType,australia:draft.australia}:approval?{number}:{};
+      if(approval&&!approvalDay(draft.approvalDate)){
+        message.textContent='Enter the date on the Grid Approval Letter, no later than today in Sydney.';return;
+      }
+      const payload=application?{workType:draft.workType,australia:draft.australia}:approval?{number,approvalDate:draft.approvalDate}:{};
       confirmStep(step,payload,fileKinds(),[node('strong','Review status change'),
         node('p',statuses[g.stage]+' → '+statuses[g.stage+1]),
         node('p',application?'Record submitted application · '+payload.workType+(payload.australia?' · Lodged from Australia':''):
-          approval?'Confirm Grid approval · '+number:'Record '+staffNames[step]+' as already sent outside the CRM?')]);
+          approval?'Confirm Grid approval · '+number+' · '+formatCrmDate(payload.approvalDate):'Record '+staffNames[step]+' as already sent outside the CRM?')]);
     }
     function confirmStep(step,payload,kinds,rows){
       if(!active()||busy||form.disabled)return;
@@ -1293,7 +1314,8 @@ async function assignedProjectReview(host,route,record,view){
   const instructions='Site Instructions / Rep Advice';
   const assessmentLabels=new Map([['field-Legal Name','Legal Name'],['client-address','Location, Suburb, Postcode'],
     ['signed-status','Contract Signed'],...assessmentFields.map(field=>['field-'+field,field]),
-    ...productFields,...priceFields,['mandatory-documents','Mandatory Document Match'],['field-'+instructions,instructions]]);
+    ['grid-approval','Grid Approval Done'],...productFields,...priceFields,
+    ['mandatory-documents','Mandatory Document Match'],['field-'+instructions,instructions]]);
   const assessmentIds=[...assessmentLabels.keys()];
   const fieldLabel=item=>assessmentLabels.get(item.itemId);
   const signedText=(value,max=300)=>typeof value==='string'&&value.trim()&&[...value].length<=max&&
@@ -1386,6 +1408,13 @@ async function assignedProjectReview(host,route,record,view){
     return labels;
   }
   function signedValue(data,item){
+    if(item.itemId==='grid-approval'){
+      const g=staffFor(data);
+      if(!g||g.stage<4||g.provider!==record.signed?.gridProvider||g.nmi!==record.signed?.nmi||
+         !/^\d{10}$/.test(g.nmi)||new Set(g.nmi).size<2)return null;
+      return 'Grid Approval Date '+formatCrmDate(g.approvalDate)+' · Approval Number '+g.number+
+        ' · Grid Provider '+g.provider+' · NMI '+g.nmi;
+    }
     if(item.itemId==='mandatory-documents')return mandatoryDocuments(data,item)?.join(' · ')??null;
     if(priceFields.has(item.itemId))return signedPriceValue(data,item);
     if(productFields.has(item.itemId))return signedProducts(data,item);
@@ -1446,6 +1475,11 @@ async function assignedProjectReview(host,route,record,view){
     return s;
   }
   function matchEvidence(item){
+    if(item.itemId==='grid-approval'){
+      if(!letter?.image.isConnected||letter.assessment!==state.assessment||letter.grid!==staffFor(state)||
+         !letter.grid.files.includes(letter.file)||letter.file.kind!=='approval'||!assessmentToken(letter.proof))return null;
+      return {page:letter.page,proof:letter.proof};
+    }
     const proof=shown?.assessmentProofs?.get(item.itemId);
     if(!assessmentToken(proof))return null;
     const {page,file,comparison}=shown,label=state.files[file].label;
@@ -1478,7 +1512,8 @@ async function assignedProjectReview(host,route,record,view){
     let expected=null;
     if(step==='match'){
       const evidence=matchEvidence(item);
-      if(item.state!==null||state.corrections.openCount!==0||!evidence||!shown.image.isConnected)return;
+      if(item.state!==null||state.corrections.openCount!==0||!evidence||
+         (item.itemId!=='grid-approval'&&!shown?.image.isConnected))return;
       Object.assign(assessment,evidence);expected='Checked';
     }else if(step==='revise'||resolving){
       if(!assessmentNote(note)||note.length>1500)return;
@@ -1487,7 +1522,7 @@ async function assignedProjectReview(host,route,record,view){
     busy=true;
     const revision=state.revision;
     const answered=state.amendment.answered+Number(expected==='Checked')-Number(item?.state==='Checked');
-    shown=gridPage=null;
+    shown=gridPage=letter=updateLetterMatch=null;
     group.replaceChildren(node('p','Saving assessment…'));
     try{
       const next=current(await read('',{operation:'amendmentStep',revision,assessment}));
@@ -1562,7 +1597,7 @@ async function assignedProjectReview(host,route,record,view){
     if(state.corrections.openCount&&visible.some(item=>item.state===null))
       group.append(node('p','Resolve open Admin corrections before matching.'));
     else if(visible.some(item=>item.state===null&&!comparisonItems.has(item.itemId)&&
-      item.itemId!=='field-NMI'&&item.itemId!=='mandatory-documents'))
+      item.itemId!=='field-NMI'&&item.itemId!=='mandatory-documents'&&item.itemId!=='grid-approval'))
       group.append(node('p',shown?.file===0&&shown.assessmentProofs?.size?
         'Compare the signed values with contract page '+shown.page+'.':'Open the original signed contract to match signed values.'));
     for(const item of visible)assessmentRow(s,item);
@@ -1593,7 +1628,16 @@ async function assignedProjectReview(host,route,record,view){
     row.append(matchLabel,revLabel);
     if(item.state==='Needs Fix')row.append(node('span',' Needs Fix · Read only'));
     else if(item.state===null&&!state.corrections.openCount){
-      if(item.itemId==='mandatory-documents'){
+      if(item.itemId==='grid-approval'){
+        const hint=node('small');
+        updateLetterMatch=()=>{
+          const current=matchEvidence(item);
+          matched.disabled=!current;
+          hint.textContent=current?' Compare the details with Grid Approval Letter page '+current.page+'.':
+            ' Open the Grid Approval Letter to compare the details.';
+        };
+        updateLetterMatch();row.append(hint);
+      }else if(item.itemId==='mandatory-documents'){
         const outstanding=item.files.filter(file=>!shown?.requiredPages?.refs.has(file)).map(file=>state.files[file].label);
         row.append(node('small',' Check the client, site, version and legibility of each file. '+
           (outstanding.length?'Still to view · '+outstanding.join(', '):evidence?
@@ -1649,6 +1693,7 @@ async function assignedProjectReview(host,route,record,view){
     group.append(list);
   }
   function draw(){
+    letter=updateLetterMatch=null;
     const check=state.checks[selected],confirmed=state.checks.filter(c=>c.confirmed).length;
     const accounts=accountsFor(state);
     // Keep only navigation coordinates for this page's next access check.

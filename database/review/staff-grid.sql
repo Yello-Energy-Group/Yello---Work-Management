@@ -39,12 +39,15 @@ create table wm_endpoint.staff_grid_event(
  check((sequence_no in (1,2) and operation in ('welcomeEmail','welcomeSms'))
    or (sequence_no=3 and operation='application') or (sequence_no=4 and operation='approval')
    or (sequence_no in (5,6) and operation in ('noticeEmail','noticeSms'))),
- work_type text check(work_type in ('Standard','Complex')),australia boolean,approval_number text,
+ work_type text check(work_type in ('Standard','Complex')),australia boolean,approval_number text,approval_date date,
  check((operation='application')=(work_type is not null) and (operation='application')=(australia is not null)
     and (operation='approval')=(approval_number is not null)),
  source text not null check(source ~ '^[a-f0-9]{64}$'),
  payload_digest text not null check(payload_digest ~ '^[a-f0-9]{64}$'),
  happened_at timestamptz not null default date_trunc('milliseconds',clock_timestamp()),
+ check((operation='approval')=(approval_date is not null)
+   and (approval_date is null or (isfinite(approval_date) and approval_date between date '0001-01-01'
+     and (happened_at at time zone 'Australia/Sydney')::date))),
  session_digest text not null check(session_digest ~ '^[a-f0-9]{64}$')
 );
 create table wm_endpoint.staff_grid_file(
@@ -79,7 +82,7 @@ create function wm_access.wm_staff_grid(n text,x uuid,y uuid,z uuid,e uuid,rev i
 declare
  a jsonb;c jsonb;s jsonb;q wm_endpoint.staff_grid_scope;ev wm_endpoint.staff_grid_event;
  final_scope uuid;proof text;stamp text;chain text;input_hash text;stage integer:=0;replay boolean:=false;
- result jsonb;history jsonb:='[]';files jsonb;type_value text;number_value text;
+ result jsonb;history jsonb:='[]';files jsonb;type_value text;number_value text;letter_date date;
  file_item jsonb;wanted text[];label text;bytes bytea;total integer:=0;
 begin
  if session_user<>'wm_preview_app' or op is null or rev is null or rev<0
@@ -163,6 +166,7 @@ begin
    stage:=stage+1;
    type_value:=coalesce(ev.work_type,type_value);
    number_value:=coalesce(ev.approval_number,number_value);
+   letter_date:=coalesce(ev.approval_date,letter_date);
    chain:=encode(sha256(convert_to(jsonb_build_array(stamp,ev.id,ev.operation,ev.payload_digest)::text,'UTF8')),'hex');
  end loop;
  stamp:=encode(sha256(convert_to(jsonb_build_array(chain,q.id,x)::text,'UTF8')),'hex');
@@ -179,21 +183,29 @@ begin
      type_value:=payload->>'workType';
      wanted:=case when type_value='Complex' then array['application','vrc','legend','sld'] else array['application'] end;
    elsif op='approval' then
-     if stage<>3 or payload-array['number','files']<>'{}'::jsonb
+     -- Date printed on the approval letter. Never infer it from the upload time.
+     if stage<>3 or payload-array['number','approvalDate','files']<>'{}'::jsonb
+       or jsonb_typeof(payload->'approvalDate') is distinct from 'string'
+       or payload->>'approvalDate' !~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}$'
        or jsonb_typeof(payload->'number') is distinct from 'string'
        or payload->>'number' !~ '^[A-Za-z0-9][A-Za-z0-9 ./_-]{0,79}$'
        or payload->>'number'<>btrim(payload->>'number')
      then raise insufficient_privilege;end if;
      number_value:=payload->>'number';
+     letter_date:=(payload->>'approvalDate')::date;
+     if to_char(letter_date,'YYYY-MM-DD')<>payload->>'approvalDate'
+       or letter_date>(clock_timestamp() at time zone 'Australia/Sydney')::date
+     then raise insufficient_privilege;end if;
      wanted:=array['approval'];
    elsif payload<>'{}'::jsonb or (op in ('welcomeEmail','welcomeSms') and stage not in (0,1))
      or (op in ('noticeEmail','noticeSms') and stage not in (4,5))
    then raise insufficient_privilege;end if;
    stage:=stage+1;
    insert into wm_endpoint.staff_grid_event(id,scope_id,event_id,approval,actor,sequence_no,operation,
-     work_type,australia,approval_number,source,payload_digest,session_digest)
+     work_type,australia,approval_number,approval_date,source,payload_digest,session_digest)
    values(request_id,q.id,e,q.approval,x,stage,op,payload->>'workType',(payload->>'australia')::boolean,
-     payload->>'number',stamp,input_hash,encode(sha256(convert_to(jsonb_build_array(n,x,y)::text,'UTF8')),'hex'))
+     payload->>'number',case when op='approval' then letter_date end,stamp,input_hash,
+     encode(sha256(convert_to(jsonb_build_array(n,x,y)::text,'UTF8')),'hex'))
    returning * into ev;
    if wanted is not null then
      if jsonb_typeof(payload->'files') is distinct from 'array' or jsonb_array_length(payload->'files')<>cardinality(wanted)
@@ -240,7 +252,8 @@ begin
    if jsonb_array_length(files)<>(case when stage<3 then 0 when type_value='Complex' then 4 else 1 end)
       +(case when stage>=4 then 1 else 0 end) then raise insufficient_privilege;end if;
    result:=jsonb_build_object('source',stamp,'stage',stage,'history',history,'files',files,
-     'number',number_value,'workType',type_value,'provider',s->>'gridProvider','nmi',s->>'nmi');
+     'number',number_value,'approvalDate',to_char(letter_date,'YYYY-MM-DD'),
+     'workType',type_value,'provider',s->>'gridProvider','nmi',s->>'nmi');
  end if;
  if c is distinct from wm_access.wm_admin_corrections(n,x,y,z,e,rev,null,'list',null,null,false)
    or a is distinct from wm_access.wm_admin_order(n,x,y,z,e,'open',null,null,null,null,null,null,null,false)
@@ -260,7 +273,7 @@ do $verify$begin
  if not exists(select from pg_proc p where p.oid='wm_access.wm_staff_grid(text,uuid,uuid,uuid,uuid,integer,text,text,uuid,jsonb)'::regprocedure
    and p.proowner='postgres'::regrole and p.prosecdef and p.proconfig=array['search_path=pg_catalog, pg_temp']
    and p.proacl is not null and not exists(select from aclexplode(p.proacl) a where a.grantee<>p.proowner)
-   and encode(sha256(convert_to(p.prosrc,'UTF8')),'hex')='53d524785427a4e104d8d009ee85ef486521976b73d6b173f67690378ae7a997')
+   and encode(sha256(convert_to(p.prosrc,'UTF8')),'hex')='691ef1511081b63149025575a7749daa050472371bd775d767994f5b373a3555')
  or exists(select from pg_roles r cross join unnest(array['wm_endpoint.staff_grid_scope','wm_endpoint.staff_grid_revocation',
        'wm_endpoint.staff_grid_file','wm_endpoint.staff_grid_event']) t(name) where r.rolname in('anon','authenticated','service_role','wm_preview_app')
      and has_table_privilege(r.oid,t.name,'select,insert,update,delete,truncate'))

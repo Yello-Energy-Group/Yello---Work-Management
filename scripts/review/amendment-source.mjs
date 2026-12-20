@@ -52,7 +52,7 @@ function submissionHistory(history,sourceId,sourceVersion){
   });
 }
 
-export function amendmentSource(input,{acceptedOn,files,history}){
+export function amendmentSource(input,{acceptedOn,files,history,grid=null}){
   const {sourceId,eventId,sourceVersion,snapshot,documents}=input;
   const r=structuredClone(input.record);
   need(validSourceDate(acceptedOn)&&uuid(sourceId)&&uuid(eventId)&&Number.isSafeInteger(sourceVersion)&&sourceVersion>0&&
@@ -79,6 +79,20 @@ export function amendmentSource(input,{acceptedOn,files,history}){
   }
   need(r.documents.some(d=>d.label==='Signed Contract'));
   submission.documents=r.documents.map(({id,label,name})=>({id,label,name}));
+  // The later Grid letter belongs to Work. Keep the original Sales file list intact.
+  if(grid!==null){
+    const {id,filename,sha256,bytes,number,approvalDate,nmi,provider}=grid;
+    need(Object.keys(grid).sort().join(',')==='approvalDate,bytes,filename,id,nmi,number,provider,sha256'&&
+      uuid(id)&&typeof sha256==='string'&&/^[0-9a-f]{64}$/.test(sha256)&&
+      Number.isSafeInteger(bytes)&&bytes>=100&&bytes<=3145728&&text(filename)&&/\.(pdf|png|jpe?g)$/i.test(filename)&&
+      text(number)&&validSourceDate(approvalDate)&&text(provider)&&provider===snapshot.gridProvider&&
+      nmi===snapshot.nmi&&typeof nmi==='string'&&/^[0-9]{10}$/.test(nmi));
+    const letter={id:id+':approval',name:filename,bytes,sha256,orderVersion:1,label:'Grid + Meter File',
+      type:/\.pdf$/i.test(filename)?'application/pdf':/\.png$/i.test(filename)?'image/png':'image/jpeg'};
+    r.documents.push(letter);
+    r.gridReview={fields:{'Grid Status':'Grid Approved','Grid Provider':provider,NMI:nmi,
+      'Approval Number':number,'Approval Date':approvalDate},files:[{...letter,group:'grid'}]};
+  }
   for(const [area,keys] of [
     ['client',['Preferred Name','Legal Name','Contact 1','Email 1','Location','Suburb','Postcode','Site Type']],
     ['project',['System Type','Connection Type','Building Type','Phase Type','Roof Type','Height','Site Visit Notes','Remote Visit Notes']],

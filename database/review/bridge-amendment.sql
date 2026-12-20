@@ -36,7 +36,7 @@ create function wm_endpoint.amendment_items() returns text[]
  language sql immutable security invoker set search_path=pg_catalog,pg_temp as $items$
  select array['field-Legal Name','client-address','signed-status','field-Email 1','field-Contact 1','field-Site Type','field-System Type',
    'field-Phase Type','field-Roof Type','field-Height','field-NMI','field-Building Type',
-   'pv-match','battery-match','racking-match','extra-product-match',
+   'grid-approval','pv-match','battery-match','racking-match','extra-product-match',
    'price-Total Price','price-OFP Balance','price-Extra Balance','price-Deposit','final-balance',
    'mandatory-documents','field-Site Instructions / Rep Advice']
 $items$;
@@ -238,6 +238,53 @@ create function wm_endpoint.amendment_support_match(sources jsonb,original uuid,
 $match$;
 revoke all on function wm_endpoint.amendment_support_match(jsonb,uuid,jsonb,integer)
  from public,anon,authenticated,service_role,wm_preview_app;
+-- Replay evidence only. This helper grants no access to a reviewer. The
+-- assigned packet separately requires the actor's current staff Grid read.
+create function wm_endpoint.amendment_grid_source(e uuid) returns jsonb
+ language plpgsql stable security invoker set search_path=pg_catalog,pg_temp as $grid$
+declare result jsonb;
+begin
+ if to_regclass('wm_endpoint.staff_grid_event') is null then return 'null'::jsonb;end if;
+ select jsonb_build_object('id',h.id,'sha256',f.digest,'bytes',octet_length(f.body),'filename',f.filename,
+   'number',h.approval_number,'approvalDate',to_char(h.approval_date,'YYYY-MM-DD'),
+   'nmi',w.snapshot->>'nmi','provider',w.snapshot->>'gridProvider')
+ into strict result from wm_endpoint.first_direct_intake i
+ join wm_endpoint.signed_order w on w.event_id=i.event_id and w.root_id=i.root_id and w.source_id=i.source_id
+   and w.source_version=i.source_version and w.order_version=i.order_version
+ join wm_endpoint.staff_grid_event h on h.event_id=w.event_id and h.sequence_no=4 and h.operation='approval'
+ join wm_endpoint.staff_grid_file f on f.event_id=h.event_id and f.request_id=h.id and f.kind='approval'
+ join wm_endpoint.staff_grid_scope g on g.id=h.scope_id and g.actor=h.actor and g.event_id=h.event_id
+   and g.approval=h.approval and h.happened_at>=date_trunc('milliseconds',g.starts_at) and h.happened_at<g.ends_at
+ join wm_endpoint.admin_order_event a on a.event_id=h.event_id and a.action_id=h.approval and a.operation='approve'
+ join wm_endpoint.staff_final_scope s on s.scope_id=a.scope_id and s.event_id=a.event_id and s.actor=a.actor
+   and s.evidence_digest=a.evidence_digest and a.happened_at>=date_trunc('milliseconds',s.starts_at) and a.happened_at<s.ends_at
+ where i.event_id=e and i.approval_path='direct' and i.order_version=1 and h.happened_at>=a.happened_at
+   and not exists(select from wm_endpoint.staff_final_revocation r where r.scope_id=s.scope_id)
+   and not exists(select from wm_endpoint.staff_grid_revocation r where r.scope_id=g.id and r.revoked_at<=h.happened_at)
+   and not exists(select from wm_endpoint.admin_order_event later where later.event_id=e and later.revision>a.revision)
+   and not exists(select from wm_endpoint.admin_final_scope t where t.event_id=e)
+   and jsonb_typeof(w.snapshot->'nmi')='string' and w.snapshot->>'nmi' ~ '^[0-9]{10}$'
+   and w.snapshot->>'gridProvider' in ('Ausgrid','Endeavour','Endeavour Energy','Essential','Essential Energy')
+   and h.approval_number ~ '^[A-Za-z0-9][A-Za-z0-9 ./_-]{0,79}$' and h.approval_number=btrim(h.approval_number)
+   and isfinite(h.approval_date) and h.approval_date<=(h.happened_at at time zone 'Australia/Sydney')::date
+   and f.digest=encode(sha256(f.body),'hex')
+   and h.payload_digest=encode(sha256(convert_to(jsonb_build_object('number',h.approval_number,
+     'approvalDate',to_char(h.approval_date,'YYYY-MM-DD'),'files',jsonb_build_array(jsonb_build_object(
+       'kind','approval','filename',f.filename,'content',replace(encode(f.body,'base64'),chr(10),''))))::text,'UTF8')),'hex');
+ return result;
+exception when no_data_found or too_many_rows then return 'null'::jsonb;
+end$grid$;
+revoke all on function wm_endpoint.amendment_grid_source(uuid)
+ from public,anon,authenticated,service_role,wm_preview_app;
+create function wm_endpoint.amendment_grid_match(grid jsonb,cmd jsonb,prior integer) returns boolean
+ language sql immutable security invoker set search_path=pg_catalog,pg_temp as $letter$
+ select (grid->>'id' is not null and cmd->>'location' ~ '^Page ([1-9][0-9]?|[1-4][0-9]{2}|500)$'
+   and cmd=jsonb_build_object('action','review-answer','revision',prior,'itemId','grid-approval',
+      'state','Checked','documentId',(grid->>'id')||':approval','location',cmd->>'location',
+      'referenceMethod','source-reference')) is true
+$letter$;
+revoke all on function wm_endpoint.amendment_grid_match(jsonb,jsonb,integer)
+ from public,anon,authenticated,service_role,wm_preview_app;
 -- Only a fresh check on the same item can clear its hold. Never recycle a
 -- previously prepared batch or use a new check to close a Rep correction.
 create function wm_endpoint.amendment_blocked(k uuid,b uuid) returns boolean
@@ -251,7 +298,9 @@ create function wm_endpoint.amendment_blocked(k uuid,b uuid) returns boolean
    where f.prior_event=a.prior_event and (b is null or f.batch_id=b) and t.journal_no>d.journal_no
      and t.command->>'action'='review-answer' and t.command->>'itemId'=d.command->>'itemId'
      and t.command->>'state'='Checked' and t.command->>'referenceMethod'='source-reference'
-     and case when t.command->>'itemId' in ('field-Legal Name','client-address','field-NMI','mandatory-documents')
+     and case when t.command->>'itemId'='grid-approval'
+       then wm_endpoint.amendment_grid_match(wm_endpoint.amendment_grid_source(w.event_id),t.command,t.revision-1)
+       when t.command->>'itemId' in ('field-Legal Name','client-address','field-NMI','mandatory-documents')
        then wm_endpoint.amendment_support_match(wm_endpoint.amendment_support_sources(w.event_id),
               w.source_id,t.command,t.revision-1)
        else t.command->>'documentId'=w.source_id::text

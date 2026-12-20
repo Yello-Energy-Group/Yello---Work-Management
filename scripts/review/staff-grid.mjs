@@ -3,6 +3,7 @@
 import {isDeepStrictEqual as same} from 'node:util';
 import {createHash} from 'node:crypto';
 import {renderDocument} from '../hosted-document.mjs';
+import {validSourceDate} from '../order-review-model.mjs';
 const need=ok=>{if(!ok)throw Error('Grid evidence unavailable');};
 const keys=(v,list)=>v!==null&&typeof v==='object'&&!Array.isArray(v)&&same(Object.keys(v).sort(),list?list.split(','):[]);
 const sha=v=>typeof v==='string'&&/^[a-f0-9]{64}$/.test(v);
@@ -26,14 +27,14 @@ export function staffResult(r,args){
       r.kind===JSON.parse(args[9]).kind&&typeof r.content==='string'&&r.content.length<=4194304);
     return r;
   }
-  need(keys(r,'files,history,nmi,number,provider,source,stage,workType')&&
+  need(keys(r,'approvalDate,files,history,nmi,number,provider,source,stage,workType')&&
     typeof r.nmi==='string'&&/^[0-9]{10}$/.test(r.nmi)&&typeof r.provider==='string'&&r.provider.trim()&&
     Number.isInteger(r.stage)&&r.stage>=0&&r.stage<=6&&Array.isArray(r.history)&&r.history.length===r.stage&&
     r.history.every((h,i)=>keys(h,'at,id,operation')&&uuid(h.id)&&steps[i].includes(h.operation)&&
       typeof h.at==='string'&&Number.isFinite(Date.parse(h.at)))&&
     new Set(r.history.map(h=>h.id)).size===r.stage&&new Set(r.history.map(h=>h.operation)).size===r.stage&&
     (r.stage<3?r.workType===null:['Standard','Complex'].includes(r.workType))&&
-    (r.stage<4?r.number===null:number(r.number)));
+    (r.stage<4?r.number===null&&r.approvalDate===null:number(r.number)&&validSourceDate(r.approvalDate)));
   const required=r.stage<3?[]:fileKinds(r.workType);
   if(r.stage>=4)required.push('approval');
   need(Array.isArray(r.files)&&r.files.length===required.length&&
@@ -55,7 +56,7 @@ function validate(a){
   if(!['application','approval'].includes(a.step)){need(keys(p,''));return;}
   if(a.step==='application')need(keys(p,'australia,files,workType')&&typeof p.australia==='boolean'&&
       ['Standard','Complex'].includes(p.workType));
-  else need(keys(p,'files,number')&&number(p.number));
+  else need(keys(p,'approvalDate,files,number')&&number(p.number)&&validSourceDate(p.approvalDate));
   const required=a.step==='application'?fileKinds(p.workType):['approval'];
   need(Array.isArray(p.files)&&p.files.length===required.length&&required.every(k=>p.files.some(f=>
     keys(f,'content,filename,kind')&&f.kind===k&&filename(f.filename)&&typeof f.content==='string'&&
@@ -121,7 +122,8 @@ export async function assignedGrid(tx,args,input,action){
     const digest=createHash('sha256').update(file.content,'base64').digest('hex');
     need(saved.files.some(f=>f.kind===file.kind&&f.digest===digest&&f.filename===file.filename));
   }
-  if(step==='approval')need(saved.number===payload.number);
+  if(step==='approval')need(saved.number===payload.number&&saved.approvalDate===payload.approvalDate);
+  else need(saved.number===current.number&&saved.approvalDate===current.approvalDate);
   if(step==='application')need(saved.workType===payload.workType);
   input.staffGrid=await read();
   need(same(input.staffGrid,saved));

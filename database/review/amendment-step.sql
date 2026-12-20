@@ -23,7 +23,7 @@ declare
  files jsonb;steps jsonb;packet jsonb;file_count integer;cmd jsonb:=command;threads jsonb;
  available text[]:='{}';item text:=cmd->>'itemId';field_id text;val jsonb;
  support_ids constant text[]:=array['field-Legal Name','client-address','field-NMI','mandatory-documents'];
- sources jsonb:='{}';
+ sources jsonb:='{}';grid jsonb:='null';grid_read jsonb;
  terms jsonb;prices_ok boolean:=false;
  product jsonb;category text;prompt text;flag text;capacity text;system_type text;
  groups_seen text[]:='{}';invalid_prompts text[]:='{}';sold_prompts text[]:='{}';
@@ -94,6 +94,26 @@ begin
  if src.supporting ?| array['Identification','Electricity Bill'] then
    sources:=wm_endpoint.amendment_support_sources(e);
  end if;
+ -- Grid evidence stays outside the original signed-document set and stamp.
+ -- A definer's ability to call Grid must never substitute for the separate
+ -- server permission and the original reviewer's current Grid assignment.
+ if exists(select from pg_proc r where r.oid=to_regprocedure(
+      'wm_access.wm_staff_grid(text,uuid,uuid,uuid,uuid,integer,text,text,uuid,jsonb)')
+      and r.proowner='postgres'::regrole and r.prosecdef and r.proconfig=array['search_path=pg_catalog, pg_temp']
+      and has_function_privilege(session_user,r.oid,'execute')
+      and encode(sha256(convert_to(r.prosrc,'UTF8')),'hex')='691ef1511081b63149025575a7749daa050472371bd775d767994f5b373a3555')
+ then
+   grid_read:=wm_access.wm_staff_grid(n,x,y,z,e,rev,'read',null,null,null);
+   if (grid_read->>'stage')::integer>=4 then
+     grid:=wm_endpoint.amendment_grid_source(e);
+     if (grid_read#>>'{history,3,operation}'='approval' and grid_read#>'{history,3,id}'=grid->'id'
+       and grid_read->'number'=grid->'number' and grid_read->'approvalDate'=grid->'approvalDate'
+       and grid_read->'provider'=grid->'provider' and grid_read->'nmi'=grid->'nmi'
+       and grid_read->'files' @> jsonb_build_array(jsonb_build_object(
+         'kind','approval','filename',grid->'filename','digest',grid->'sha256'))) is not true
+     then raise insufficient_privilege;end if;
+   end if;
+ end if;
  -- Only the complete signed no-extras terms qualify for these five checks.
  -- ofpCents is the distinct OFP price. A deposit term proves no receipt.
  terms:=src.price_details;
@@ -157,6 +177,10 @@ begin
  end if;
  -- Match the signed-row projection and supplied() without returning contact values.
  foreach field_id in array wm_endpoint.amendment_items() loop
+   if field_id='grid-approval' then
+     if grid<>'null'::jsonb then available:=array_append(available,field_id);end if;
+     continue;
+   end if;
    if field_id=any(support_ids) then
      if sources ? field_id then available:=array_append(available,field_id);end if;
      continue;
@@ -188,10 +212,18 @@ begin
         'PV + Battery','PV + EV','Battery + EV','Cabinet + PV','Cabinet + EV','PV + Battery + EV','Cabinet + PV + EV'))
    then available:=array_append(available,field_id);end if;
  end loop;
+ -- Losing the separate Grid assignment hides this assessment, while
+ -- leaving the independently authorised Admin order readable.
+ if opening and grid='null'::jsonb and exists(select from wm_endpoint.amendment_step k
+      where k.batch_id=batch and k.command->>'itemId'='grid-approval' and
+      (k.command->>'state'='Checked' or k.command->>'action'='correction-create'))
+ then return 'null'::jsonb;end if;
  if exists(select from wm_endpoint.amendment_step k where k.batch_id=batch
      and k.command->>'itemId'=any(wm_endpoint.amendment_items())
      and ((not (k.command->>'itemId'=any(available))
        and (k.command->>'action'='correction-create' or k.command->>'state'='Checked'))
+       or (k.command->>'itemId'='grid-approval' and k.command->>'state'='Checked'
+         and not wm_endpoint.amendment_grid_match(grid,k.command,k.revision-1))
        or (k.command->>'itemId'=any(support_ids) and k.command->>'state'='Checked'
          and not wm_endpoint.amendment_support_match(sources,src.source_id,k.command,k.revision-1))))
  then raise insufficient_privilege;end if;
@@ -205,7 +237,7 @@ begin
    if head=0 then
      if cmd<>jsonb_build_object('action','review-start','revision',0) then raise insufficient_privilege;end if;
    elsif (item=any(available)) is not true and
-     (item=any(price_ids) or item=any(product_ids) or item in ('signed-status','field-Site Instructions / Rep Advice')
+     (item=any(price_ids) or item=any(product_ids) or item in ('grid-approval','signed-status','field-Site Instructions / Rep Advice')
        or cmd->>'action' is distinct from 'review-answer' or cmd->>'state' is distinct from 'Needs Fix') then
      raise insufficient_privilege;
    elsif cmd->>'action'='review-draft' then
@@ -231,6 +263,8 @@ begin
        or jsonb_typeof(cmd->'note') is distinct from 'string' or btrim(cmd->>'note',whitespace)=''
        or length(cmd->>'note')>2000
      then raise insufficient_privilege;end if;
+   elsif cmd->>'state'='Checked' and item='grid-approval' then
+     if not wm_endpoint.amendment_grid_match(grid,cmd,head) then raise insufficient_privilege;end if;
    elsif cmd->>'state'='Checked' and item=any(support_ids) then
      if not wm_endpoint.amendment_support_match(sources,src.source_id,cmd,head)
      then raise insufficient_privilege;end if;
@@ -254,7 +288,7 @@ begin
  threads:=wm_endpoint.amendment_threads(batch);
  packet:=jsonb_build_object('event',e,'scope',scope_key,'batch',batch,'adminRevision',rev,'until',progress->'until',
    'acceptedOn',to_char(src.accepted_on,'YYYY-MM-DD'),'files',files,'steps',steps,
-   'history',wm_endpoint.amendment_history(z,e),'available',available);
+   'history',wm_endpoint.amendment_history(z,e),'available',available,'grid',grid);
  -- Reserve a reply, resolution and fresh check for each pending item.
  select count(*),count(*) filter(where not exists(
    select from wm_endpoint.amendment_response f where f.step_id=c.step_id))
@@ -266,6 +300,11 @@ begin
  packet:=packet||jsonb_build_object('threads',threads);
  -- The progress reader validates item IDs and journal transitions again after
  -- insertion. Any mismatch rolls the step back with the enclosing transaction.
+ if grid<>'null'::jsonb then
+   if grid_read is distinct from wm_access.wm_staff_grid(n,x,y,z,e,rev,'read',null,null,null)
+     or grid is distinct from wm_endpoint.amendment_grid_source(e)
+   then raise insufficient_privilege;end if;
+ end if;
  later:=wm_access.wm_amendment_progress(n,x,y,z,e,rev);
  if later->'event' is distinct from progress->'event' or later->'scope' is distinct from progress->'scope'
    or later->'adminRevision' is distinct from progress->'adminRevision'

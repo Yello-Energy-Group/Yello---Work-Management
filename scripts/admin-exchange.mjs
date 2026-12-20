@@ -4,7 +4,7 @@ import {stcResult} from './review/staff-stc.mjs';
 const orderText='select wm_access.wm_admin_order($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14) as result';
 const spec={
  amendmentStep:['wm_amendment_step','text,uuid,uuid,uuid,uuid,int4,uuid,int4,text,jsonb',
-  'plpgsql','off',1048576,'24182e97349df47f86cf50536babf6071037ef9c9ddc5891926bca93ba15fb8f'],
+  'plpgsql','off',1048576,'5e5019e5e7bc3f0c0ac3781ebe9251a1cbab4c80996168f7015d625b9ac536d6'],
  amendmentProgress:['wm_amendment_progress','text,uuid,uuid,uuid,uuid,int4',
   'plpgsql','off',1024,'4a0077e70cd225e09d9ec4834e7d868a27b7026735206ded8b65519b89afd139'],
  staffAccounts:['wm_staff_accounts','text,uuid,uuid,uuid,uuid,int4,text,text,uuid,uuid,text',
@@ -14,7 +14,7 @@ const spec={
  staffFinal:['wm_staff_final','text,uuid,uuid,uuid,uuid,int4,int4,bool',
   'plpgsql','off',2048,'19f1f25d6ce7a031aa84ce37591f43a8d893389eba9cb997270186afb537afde'],
  staffGrid:['wm_staff_grid','text,uuid,uuid,uuid,uuid,int4,text,text,uuid,jsonb',
-  'plpgsql','off',4300000,'53d524785427a4e104d8d009ee85ef486521976b73d6b173f67690378ae7a997'],
+  'plpgsql','off',4300000,'691ef1511081b63149025575a7749daa050472371bd775d767994f5b373a3555'],
  qaGrid:['wm_qa_grid','text,uuid,uuid,uuid,uuid,int4,text,text,uuid',
   'plpgsql','off',1572864,'e1e43bdbcc617ce43e1c23c645ae899c0033d3bf5ed99cebc7577745e20ea777'],
  qaAccounts:['wm_qa_accounts','text,uuid,uuid,uuid,uuid,int4,text,text,uuid,uuid',
@@ -96,7 +96,7 @@ export async function adminExchange(tx,name,values,requireTime){
    const result=JSON.parse(rows[0].payload);
    if(method==='amendmentStep'){
      if(result===null){check(args.slice(6).every(v=>v===null));return null;}
-     check(result&&Object.keys(result).sort().join(',')==='acceptedOn,adminRevision,available,batch,event,files,history,scope,steps,threads,until'&&
+     check(result&&Object.keys(result).sort().join(',')==='acceptedOn,adminRevision,available,batch,event,files,grid,history,scope,steps,threads,until'&&
        result.event===args[4]&&result.adminRevision===args[5]&&Number.isSafeInteger(result.until)&&result.until>Date.now()&&
        Array.isArray(result.steps)&&result.steps.length<=256&&Array.isArray(result.files)&&result.files.length<=8&&
        (args[6]===null||result.batch===args[6]&&result.steps.length===args[7]+1));

@@ -37,7 +37,9 @@ create table wm_endpoint.staff_stc_event(
  electrician text not null check(electrician in ('Matthew','Shane','Scott','Other')),
  other_name text not null check(length(other_name)<=100 and (electrician='Other')=(other_name<>'')),
  reference text check(length(reference) between 1 and 150),proof_id uuid,correction_id uuid,
+ evidence jsonb check(jsonb_typeof(evidence)='object'),reviewed_page integer check(reviewed_page between 1 and 500),
  check((reference is null)=(proof_id is null)),
+ check((evidence is null)=(proof_id is null) and (operation='lockElectrician')=(reviewed_page is not null)),
  check((operation='lockElectrician' and proof_id is not null)
     or (operation='createSTC' and proof_id is not null and proof_id=id)
     or (operation='electrician' and proof_id is null and (correction_id is null or correction_id=id))),
@@ -101,6 +103,10 @@ begin
  if not exists(
    select from wm_endpoint.staff_stc_event h
    join wm_endpoint.staff_stc_file d on d.event_id=h.event_id and d.id=h.proof_id
+   join wm_endpoint.staff_stc_event p on p.event_id=h.event_id and p.id=d.id and p.operation='createSTC'
+     and p.sequence_no=h.sequence_no-1 and p.approval=h.approval and p.grid_head=h.grid_head
+     and p.electrician=h.electrician and p.other_name=h.other_name and p.reference=h.reference
+     and p.correction_id is not distinct from h.correction_id and p.evidence=h.evidence
    join wm_endpoint.bridge_source a on a.event_id=h.event_id and a.kind='admin' and a.id=new.admin_approval
      and a.proof->>'actionId'=h.approval::text
    join wm_endpoint.bridge_source s on s.event_id=h.event_id and s.kind='electrician' and s.id=new.stc_lock
@@ -111,6 +117,11 @@ begin
    join wm_endpoint.bridge_source c on c.event_id=h.event_id and c.kind='call'
      and c.id=new.final_call and c.happened_at>=v.happened_at
    where h.event_id=e and h.operation='lockElectrician'
+     and d.digest=encode(sha256(d.body),'hex')
+     and p.payload_digest=encode(sha256(convert_to(jsonb_build_object('reference',p.reference,'evidence',p.evidence,
+       'file',jsonb_build_object('filename',d.filename,'content',replace(encode(d.body,'base64'),chr(10),'')))::text,'UTF8')),'hex')
+     and h.payload_digest=encode(sha256(convert_to(jsonb_build_object('page',h.reviewed_page,
+       'proofId',d.id,'digest',d.digest)::text,'UTF8')),'hex')
      and not exists(select from wm_endpoint.staff_stc_event later where later.event_id=e and later.sequence_no>h.sequence_no)
  ) then raise insufficient_privilege;end if;
  return new;
@@ -127,6 +138,8 @@ declare
  q wm_endpoint.staff_stc_scope;head wm_endpoint.staff_stc_event;prev wm_endpoint.staff_stc_event;
  grid jsonb;grid_id uuid;auth_hash text;binding jsonb;stamp text;input_hash text;seq integer;
  needs_file boolean:=false;doc jsonb;bytes bytea;label text;proof jsonb;correction jsonb;result jsonb;
+ file_sha text;details jsonb;value_text text;
+ whitespace constant text:=U&'\0009\000A\000B\000C\000D\0020\00A0\1680\2000\2001\2002\2003\2004\2005\2006\2007\2008\2009\200A\2028\2029\202F\205F\3000\FEFF';
 begin
  if session_user<>'wm_preview_app' or op is null or rev is null or rev<0
    or op not in ('read','file','electrician','createSTC','lockElectrician')
@@ -186,26 +199,57 @@ begin
        then raise insufficient_privilege;end if;
        head.electrician:=payload->>'electrician';
        head.other_name:=payload->>'other';
-       head.reference:=null;head.proof_id:=null;
+       head.reference:=null;head.proof_id:=null;head.evidence:=null;head.reviewed_page:=null;
        if needs_file then head.correction_id:=request_id;end if;
      elsif op='createSTC' then
-       if head.electrician is null or payload-array['reference','file']<>'{}'::jsonb
+       -- These values describe the external record, never the CRM actor or upload time.
+       details:=payload->'evidence';
+       if head.electrician is null or payload-array['reference','file','evidence']<>'{}'::jsonb
          or jsonb_typeof(payload->'reference') is distinct from 'string'
          or length(payload->>'reference') not between 1 and 150
-         or payload->>'reference' ~ '[[:cntrl:]]|^[[:space:]]|[[:space:]]$'
+         or jsonb_typeof(details) is distinct from 'object'
+         or details-array['kind','platform','creator','owner','completedAt']<>'{}'::jsonb
+         or coalesce(details->>'kind','') not in ('export','screenshot')
+         or details->>'platform' is distinct from 'Bridgeselect'
+         or jsonb_typeof(details->'creator') is distinct from 'string' or length(details->>'creator') not between 1 and 100
+         or jsonb_typeof(details->'owner') is distinct from 'string' or length(details->>'owner') not between 1 and 100
+         or jsonb_typeof(details->'completedAt') is distinct from 'string'
+         or details->>'completedAt' !~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}T([01][0-9]|2[0-3]):[0-5][0-9]:00[.]000Z$'
        then raise insufficient_privilege;end if;
+       -- The form records Sydney wall time to the minute. A repeated local
+       -- minute cannot identify either occurrence without an explicit offset.
+       if (details->>'completedAt')::timestamptz>clock_timestamp() or exists(
+         select from (values (interval '-1 hour'),(interval '1 hour')) offsets(delta)
+         where ((details->>'completedAt')::timestamptz+delta) at time zone 'Australia/Sydney'
+           = (details->>'completedAt')::timestamptz at time zone 'Australia/Sydney'
+       ) then raise insufficient_privilege;end if;
+       foreach value_text in array array[payload->>'reference',details->>'creator',details->>'owner'] loop
+         if value_text<>btrim(value_text,whitespace) or value_text ~ U&'[\0001-\001F\007F-\009F]'
+            or lower(value_text) in ('not given','not supplied','not selected','not used','awaiting',
+              'unknown','n/a','not applicable','unavailable','-','—')
+         then raise insufficient_privilege;end if;
+       end loop;
        needs_file:=true;
-       head.reference:=payload->>'reference';head.proof_id:=request_id;
-     elsif payload<>'{}'::jsonb or head.operation='lockElectrician'
-        or head.electrician is null or head.proof_id is null or head.reference is null
-     then raise insufficient_privilege;end if;
+       head.reference:=payload->>'reference';head.proof_id:=request_id;head.evidence:=details;head.reviewed_page:=null;
+     else
+       -- Bind the server's rendered-page proof to this exact current upload.
+       if head.operation is distinct from 'createSTC' or head.id is distinct from head.proof_id
+         or head.evidence is null or head.reference is null
+         or jsonb_typeof(payload->'page') is distinct from 'number'
+         or payload->>'page' !~ '^([1-9][0-9]?|[1-4][0-9]{2}|500)$'
+         or not exists(select from wm_endpoint.staff_stc_file f where f.event_id=e and f.id=head.proof_id
+           and f.digest=encode(sha256(f.body),'hex') and payload=jsonb_build_object(
+             'page',(payload->>'page')::integer,'proofId',f.id,'digest',f.digest))
+       then raise insufficient_privilege;end if;
+       head.reviewed_page:=(payload->>'page')::integer;
+     end if;
      if needs_file then
        doc:=payload->'file';
        if jsonb_typeof(doc) is distinct from 'object' or doc-array['filename','content']<>'{}'::jsonb
          or jsonb_typeof(doc->'filename') is distinct from 'string'
          or jsonb_typeof(doc->'content') is distinct from 'string'
        then raise insufficient_privilege;end if;
-       label:=doc->>'filename';bytes:=decode(doc->>'content','base64');
+       label:=doc->>'filename';bytes:=decode(doc->>'content','base64');file_sha:=encode(sha256(bytes),'hex');
        -- The server validates the first page and returns rendered pages only.
        if octet_length(bytes) not between 100 and 3145728 or replace(encode(bytes,'base64'),chr(10),'')<>doc->>'content'
          or label !~* '^[A-Za-z0-9][A-Za-z0-9_(). -]{0,119}[.](pdf|png|jpe?g)$' or position('..' in label)>0
@@ -216,17 +260,23 @@ begin
             and substring(bytes from octet_length(bytes)-1)=decode('ffd9','hex'))
           or (label ~* '[.]png$' and substring(bytes from 1 for 8)=decode('89504e470d0a1a0a','hex')
             and substring(bytes from octet_length(bytes)-11)=decode('0000000049454e44ae426082','hex')))
-         or exists(select from wm_endpoint.staff_stc_file p where p.event_id=e and p.digest=encode(sha256(bytes),'hex'))
+         or exists(select from wm_endpoint.root r join sales_intake.signed_submission s on s.sale_id=r.sale_id
+           where r.id=z and (s.contract_sha256=file_sha or exists(select from sales_intake.support_review f
+             where f.submission=s.id and f.digest=file_sha)))
+         or exists(select from wm_endpoint.signed_order w join wm_endpoint.staff_grid_file f using(event_id)
+           where w.root_id=z and f.digest=file_sha)
+         or exists(select from wm_endpoint.signed_order w join wm_endpoint.staff_stc_file f using(event_id)
+           where w.root_id=z and f.digest=file_sha)
        then raise insufficient_privilege;end if;
      end if;
      seq:=seq+1;
      insert into wm_endpoint.staff_stc_event(id,scope_id,event_id,approval,actor,grid_head,sequence_no,operation,
-       electrician,other_name,reference,proof_id,correction_id,source,payload_digest,session_digest)
+       electrician,other_name,reference,proof_id,correction_id,evidence,reviewed_page,source,payload_digest,session_digest)
      values(request_id,q.id,e,q.approval,x,grid_id,seq,op,head.electrician,head.other_name,head.reference,
-       head.proof_id,head.correction_id,stamp,input_hash,auth_hash) returning * into head;
+       head.proof_id,head.correction_id,head.evidence,head.reviewed_page,stamp,input_hash,auth_hash) returning * into head;
      if needs_file then
        insert into wm_endpoint.staff_stc_file(event_id,id,filename,body,digest)
-       values(e,head.id,label,bytes,encode(sha256(bytes),'hex'));
+       values(e,head.id,label,bytes,file_sha);
      end if;
      stamp:=encode(sha256(convert_to(jsonb_build_array(binding,seq,head.id,head.payload_digest)::text,'UTF8')),'hex');
    end if;
@@ -249,6 +299,7 @@ begin
    end if;
    result:=jsonb_build_object('source',stamp,'sequence',seq,'lastId',head.id,'electrician',head.electrician,
      'other',head.other_name,'reference',head.reference,'proof',proof,'correction',correction,
+     'evidence',head.evidence,'reviewedPage',head.reviewed_page,
      'lockedAt',case when head.operation='lockElectrician' then head.happened_at end);
  end if;
  if grid is distinct from wm_access.wm_staff_grid(n,x,y,z,e,rev,'read',null,null,null)
@@ -266,7 +317,7 @@ do $verify$begin
  if not exists(select from pg_proc p where p.oid='wm_access.wm_staff_stc(text,uuid,uuid,uuid,uuid,integer,text,text,uuid,jsonb)'::regprocedure
    and p.proowner='postgres'::regrole and p.prosecdef and p.proconfig=array['search_path=pg_catalog, pg_temp']
    and p.proacl is not null and not exists(select from aclexplode(p.proacl) a where a.grantee<>p.proowner)
-   and encode(sha256(convert_to(p.prosrc,'UTF8')),'hex')='1970e3b2501e27dc0ab426a96ee91afef5dbcfc0d0f61224d61cf4ee7584c40a')
+   and encode(sha256(convert_to(p.prosrc,'UTF8')),'hex')='0ca789937529243b446364c506e8f5f568c2fe1a1d4e36bc7976f63ff676072a')
  or exists(select from pg_roles r cross join unnest(array['wm_endpoint.staff_stc_scope','wm_endpoint.staff_stc_revocation',
        'wm_endpoint.staff_stc_file','wm_endpoint.staff_stc_event']) t(name) where r.rolname in('anon','authenticated','service_role','wm_preview_app')
      and has_table_privilege(r.oid,t.name,'select,insert,update,delete,truncate'))

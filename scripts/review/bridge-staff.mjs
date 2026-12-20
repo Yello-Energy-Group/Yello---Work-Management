@@ -7,6 +7,8 @@ import {signedAdminInput,verifySignedProjection} from './bridge-intake.mjs';
 import {verifyCorrections} from './bridge-resolutions.mjs';
 import {readStaffPrice} from './bridge-accounts.mjs';
 import {validSourceDate} from '../order-review-model.mjs';
+import {isDeepStrictEqual as same} from 'node:util';
+import {validStcEvidence} from './staff-stc.mjs';
 
 const requireCurrent=ok=>{if(!ok)throw Error('Current staff evidence unavailable');};
 const iso=ts=>new Date(ts).toISOString();
@@ -82,16 +84,21 @@ export async function staffHandoffSources(tx,order){
   for(const f of files)add(f.request_id+':'+f.kind,labels[f.kind],f);
   gridProofs(r,id=>id);
   const [h]=await rows(`select id,operation,sequence_no,grid_head,approval,actor,happened_at,
-    electrician,other_name,reference,proof_id,correction_id from wm_endpoint.staff_stc_event
+    electrician,other_name,reference,proof_id,correction_id,evidence,reviewed_page from wm_endpoint.staff_stc_event
     where event_id=$1 order by sequence_no desc limit 1`);
   requireCurrent(h?.operation==='lockElectrician'&&h.grid_head===notice.id&&h.approval===approval);
-  const docs=await rows(`select f.id,f.filename,f.digest,a.operation,a.happened_at,a.reference
+  const docs=await rows(`select f.id,f.filename,f.digest,a.operation,a.happened_at,a.reference,
+      a.sequence_no,a.evidence,a.electrician,a.other_name,a.correction_id
     from wm_endpoint.staff_stc_file f join wm_endpoint.staff_stc_event a using(event_id,id)
     where f.event_id=$1 and a.approval=$2 and a.grid_head=$3 and f.id in ($4,$5)
+      and encode(sha256(f.body),'hex')=f.digest
     order by a.sequence_no`,[eventId,approval,notice.id,h.proof_id,h.correction_id]);
   const proof=docs.at(-1);
   requireCurrent(docs.length===(h.correction_id?2:1)&&proof.id===h.proof_id&&proof.operation==='createSTC'&&
-    proof.reference===h.reference);
+    proof.reference===h.reference&&proof.sequence_no===h.sequence_no-1&&proof.correction_id===h.correction_id&&
+    proof.electrician===h.electrician&&proof.other_name===h.other_name&&same(proof.evidence,h.evidence)&&
+    validStcEvidence(proof.evidence,Date.parse(iso(proof.happened_at)))&&
+    Number.isSafeInteger(h.reviewed_page)&&h.reviewed_page>=1&&h.reviewed_page<=500);
   if(h.correction_id){
     requireCurrent(docs[0].id===h.correction_id&&docs[0].operation==='electrician');
     add(h.correction_id,'BridgeSelect correction evidence',docs[0]);
@@ -99,10 +106,11 @@ export async function staffHandoffSources(tx,order){
   add(h.proof_id,'STC supporting evidence',proof);
   const name=h.electrician==='Other'?h.other_name:h.electrician;
   w.stc={electrician:h.electrician,electricianName:name,reference:h.reference,proof:h.proof_id,
-    createdAt:iso(proof.happened_at),lockedElectrician:name,lockedAt:iso(h.happened_at),lockedBy:h.actor};
+    evidence:h.evidence,reviewedPage:h.reviewed_page,createdAt:iso(proof.happened_at),
+    lockedElectrician:name,lockedAt:iso(h.happened_at),lockedBy:h.actor};
   verifySignedProjection(input,base);
   const price=await readStaffPrice(tx,input,approval);
-  if(price?.confirmation)r.crossover={accounts:price.confirmation};
+  r.crossover={stc:{...proof.evidence,reference:h.reference},...(price?.confirmation?{accounts:price.confirmation}:{})};
   // Leave the Admin revision untouched. The release writer needs the owning
   // transaction's separate revision covering all workflows before it can sync.
   return {input,approval,gridHead:notice.id,stcHead:h.id,price};

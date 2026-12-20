@@ -217,7 +217,7 @@ export function bindAdminSelection({enabled=false,rpc,verify,unseal,exchange,db,
        ensure(!price&&!grid);
        if(input.finalApproval.approved)await assignedGrid(tx,args,input,staff);
        else ensure(!staff);
-       if(input.staffGrid?.stage===6)await assignedStc(tx,args,input,stc);
+       if(input.staffGrid?.stage===6)await assignedStc(tx,args,input,stc,selection.scopeId,sealAssessment);
        else ensure(!stc);
        if(input.finalApproval.approved)await assignedAccounts(tx,args,input,accounts);
        else ensure(!accounts);

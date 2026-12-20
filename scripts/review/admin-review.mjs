@@ -8,7 +8,7 @@ import {bindAdminSelection} from './admin-selection.mjs';
 import {assessmentPageProof,approvalPageProof} from './assigned-assessment.mjs';
 import {adminDocumentPage} from './preview-admin-document.mjs';
 import {inspectUpload} from './staff-grid.mjs';
-import {inspectStc} from './staff-stc.mjs';
+import {inspectStc,stcPageProof} from './staff-stc.mjs';
 
 function requireReview(ok){if(!ok)throw new AccessError(403,'Admin review unavailable.');}
 const routePattern=/^\/api\/admin-review\/([a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12})\/([1-9]\d{0,9})\/1(?:\/file\/([0-7])\/([1-9]\d{0,2}))?$/;
@@ -90,7 +90,7 @@ export function createAdminReview(deps,transport,key){
         const approvalItem=v=>staff&&!stc&&kind==='approval'&&v.assessment?.revision>0
           ?v.assessment.items.find(i=>i.itemId==='grid-approval'&&i.state===null):null;
         const item=approvalItem(input);
-        let assessmentProof=null;
+        let assessmentProof=null,lockProof=null;
         // Reuse the normal one-page renderer and its concurrency, byte and digest checks.
         const expected={native,actor,provider,root,event:input.eventId,submission:input.sourceId,assignment,
           sourceVersion:sv,orderVersion:1,document:kind,digest};
@@ -104,13 +104,16 @@ export function createAdminReview(deps,transport,key){
                 current.files.some(d=>d.kind===kind&&d.digest===digest)));
             if(item&&approvalItem(fresh.input)?.binding===item.binding)
               assessmentProof=approvalPageProof(current,item,action.page,sealAssessment);
+            if(stc&&current.proof?.id===kind&&!current.lockedAt&&fresh.input.revision===input.revision&&
+              fresh.input.corrections.sequence===input.corrections.sequence)
+              lockProof=stcPageProof([native,actor,provider,root,input.eventId],assignment,fresh.input,source,action.page,sealAssessment);
           }
           return {...expected,content:args.at(-1)?content:null,until};
         };
         const rendered=await adminDocumentPage({read,renderDocument},expected,staff?action.page:1);
         if(staff){
           const {page,pages,image}=rendered;
-          return {output:{page,pages,image,...(assessmentProof?{assessmentProof}:{})},until,finance:false};
+          return {output:{page,pages,image,...(assessmentProof?{assessmentProof}:{}),...(lockProof?{lockProof}:{})},until,finance:false};
         }
         requireReview(rendered.pages===1);
         return {output:{page:1,pages:1,image:rendered.image,proof:gridProof(input,kind,source)},until,finance:false};

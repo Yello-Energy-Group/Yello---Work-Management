@@ -768,6 +768,29 @@ async function assignedProjectReview(host,route,record,view){
   const electricians=['Matthew','Shane','Scott','Other'];
   const electricianName=value=>value.electrician==='Other'?value.other:value.electrician;
   const stcText=(v,max)=>typeof v==='string'&&v.trim()===v&&v.length>0&&[...v].length<=max&&!/[\x00-\x1f\x7f]/.test(v);
+  const stcFact=(v,max)=>stcText(v,max)&&v.length<=max&&!/[\x80-\x9f]/.test(v)&&
+    !/^(?:not given|not supplied|not selected|not used|awaiting|unknown|n\/a|not applicable|unavailable|-|—)$/i.test(v);
+  const stcClock=new Intl.DateTimeFormat('en-AU',{timeZone:'Australia/Sydney',hourCycle:'h23',
+    year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit'});
+  function stcLocal(ms){
+    const p=Object.fromEntries(stcClock.formatToParts(ms).map(part=>[part.type,part.value]));
+    return p.year+'-'+p.month+'-'+p.day+'T'+p.hour+':'+p.minute;
+  }
+  function stcInstant(local){
+    if(typeof local!=='string'||!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(local))return null;
+    const utc=Date.parse(local+':00.000Z');
+    if(!Number.isFinite(utc))return null;
+    // Round-trip both Sydney offsets. No match means a gap, two mean a repeated hour.
+    const times=[10,11].map(hours=>utc-hours*3600000).filter(ms=>stcLocal(ms)===local);
+    return times.length===1&&times[0]<=Date.now()?new Date(times[0]).toISOString():null;
+  }
+  function stcEvidence(e){
+    return e&&Object.keys(e).sort().join(',')==='completedAt,creator,kind,owner,platform'&&
+      e.platform==='Bridgeselect'&&['export','screenshot'].includes(e.kind)&&stcFact(e.creator,100)&&stcFact(e.owner,100)&&
+      typeof e.completedAt==='string'&&Number.isFinite(Date.parse(e.completedAt))&&
+      stcInstant(stcLocal(Date.parse(e.completedAt)))===e.completedAt;
+  }
+  const sameEvidence=(a,b)=>Object.keys(a).every(key=>a[key]===b[key]);
   function stcFor(data){
     const s=data.staffStc;
     const uuid=v=>typeof v==='string'&&/^[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(v);
@@ -775,7 +798,9 @@ async function assignedProjectReview(host,route,record,view){
        !Number.isSafeInteger(s.sequence)||s.sequence<0||(s.sequence===0?s.lastId!==null:!uuid(s.lastId))||
        (s.electrician===null?s.sequence!==0:!electricians.includes(s.electrician)||s.sequence===0)||
        (s.electrician==='Other'?!stcText(s.other,100):s.other!==(s.electrician===null?null:''))||
-       (s.reference!==null&&(!s.electrician||!stcText(s.reference,150)))||(s.reference===null)!==(s.proof===null)||
+       (s.reference!==null&&(!s.electrician||!stcFact(s.reference,150)))||(s.reference===null)!==(s.proof===null)||
+       (s.proof===null?s.evidence!==null:!stcEvidence(s.evidence))||
+       (s.lockedAt===null?s.reviewedPage!==null:!Number.isInteger(s.reviewedPage)||s.reviewedPage<1||s.reviewedPage>500)||
        (s.lockedAt!==null&&(!s.proof||typeof s.lockedAt!=='string'||!Number.isFinite(Date.parse(s.lockedAt))))||
        (s.proof&&s.correction&&(s.proof.id===s.correction.id||s.proof.digest===s.correction.digest))||
        [s.proof,s.correction].some(f=>f!==null&&(!s.electrician||!uuid(f?.id)||!stcText(f.filename,125)||
@@ -805,8 +830,8 @@ async function assignedProjectReview(host,route,record,view){
       if(!s||action.source!==s.source||action.confirmed!=='yes'||
          !['electrician','createSTC','lockElectrician'].includes(action.step)||
          (action.step==='electrician'&&(s.reference||s.correction)&&!action.payload.file)||
-         (action.step==='createSTC'&&(!s.electrician||!action.payload.file))||
-         (action.step==='lockElectrician'&&(!s.proof||s.lockedAt)))return;
+         (action.step==='createSTC'&&(!s.electrician||!action.payload.file||!stcEvidence(action.payload.evidence)))||
+         (action.step==='lockElectrician'&&(!s.proof||s.lockedAt||!assessmentToken(action.payload.proof))))return;
     }else if(staff){
       const g=staffFor(state);
       if(!g||g.source!==action.source||!nextSteps(g).includes(action.step)||action.confirmed!=='yes')return;
@@ -834,8 +859,10 @@ async function assignedProjectReview(host,route,record,view){
            (action.step==='electrician'?(s.electrician!==action.payload.electrician||s.other!==action.payload.other||
              s.reference||s.lockedAt||(action.payload.file&&s.correction?.id!==action.id)):
              s.electrician!==before.electrician||s.other!==before.other||
-             (action.step==='createSTC'?s.reference!==action.payload.reference||s.proof?.id!==action.id||s.lockedAt:
-               !s.lockedAt||s.reference!==before.reference||s.proof?.id!==before.proof.id)))throw Error();
+             (action.step==='createSTC'?s.reference!==action.payload.reference||s.proof?.id!==action.id||s.lockedAt||
+               !sameEvidence(s.evidence,action.payload.evidence):
+               !s.lockedAt||s.reviewedPage!==action.payload.page||s.reference!==before.reference||
+               s.proof?.id!==before.proof.id||s.proof.digest!==before.proof.digest||!sameEvidence(s.evidence,before.evidence))))throw Error();
         delete route.reviewPosition.staffDraft;
       }else if(staff){
         const g=staffFor(next);
@@ -1052,7 +1079,8 @@ async function assignedProjectReview(host,route,record,view){
     if(!previous||previous.source!==g.source||previous.stage!==g.stage||previous.revision!==state.revision||
        previous.stcSource!==stc?.source||previous.stcSequence!==stc?.sequence){
       position.staffDraft={revision:state.revision,source:g.source,stage:g.stage,files:{},workType:'',number:'',approvalDate:'',australia:false,
-        stcSource:stc?.source,stcSequence:stc?.sequence,electrician:stc?.electrician??'',other:stc?.other??'',reference:stc?.reference??''};
+        stcSource:stc?.source,stcSequence:stc?.sequence,electrician:stc?.electrician??'',other:stc?.other??'',
+        reference:'',kind:'',creator:'',owner:'',completed:''};
       if(previous)anchor.append(node('p','The order changed. Check the current details and select the evidence again.'));
     }
     const draft=position.staffDraft;
@@ -1062,9 +1090,19 @@ async function assignedProjectReview(host,route,record,view){
       details([['Grid Status',statuses[g.stage]],['Work Type',g.workType],['Approval Number',g.number],
         ['NMI',g.nmi],['Grid Provider',g.provider],['Grid Approval Date',g.approvalDate&&formatCrmDate(g.approvalDate)]]));
     for(const h of g.history)anchor.append(node('p',staffNames[h.operation]+' · Recorded '+formatCrmDate(h.at)));
+    let stcPage=null,refreshLock=null,cancelLock=null;
+    function clearStaffPage(){
+      letter=stcPage=null;
+      cancelLock?.();refreshLock?.();updateLetterMatch?.();
+    }
+    function canLock(){
+      return active()&&stc&&state.staffStc===stc&&!stc.lockedAt&&stcPage?.image.isConnected&&
+        stcPage.file===stc.proof&&draft.electrician===stc.electrician&&draft.other===stc.other&&
+        !draft.reference&&!draft.kind&&!draft.creator&&!draft.owner&&!draft.completed&&!draft.files.proof;
+    }
     async function viewFile(file,page){
       if(!active()||busy)return;
-      busy=true;letter=null;updateLetterMatch?.();viewer.replaceChildren(node('p','Opening document…'));
+      busy=true;clearStaffPage();viewer.replaceChildren(node('p','Opening document…'));
       try{
         const isStc=stc&&(file===stc.proof||file===stc.correction);
         const data=await read('',isStc?{operation:'staffStcFile',revision:state.revision,source:stc.source,id:file.id,page}:
@@ -1080,9 +1118,11 @@ async function assignedProjectReview(host,route,record,view){
         if(page>1)viewer.append(button('Previous page',()=>viewFile(file,page-1)));
         if(page<data.pages)viewer.append(button('Next page',()=>viewFile(file,page+1)));
         viewer.append(button(isStc?'Close STC evidence':'Close Grid evidence',()=>{
-          viewer.replaceChildren();letter=null;updateLetterMatch?.();
+          viewer.replaceChildren();clearStaffPage();
         }),image);
-        if(!isStc&&file.kind==='approval'&&updateLetterMatch&&assessmentToken(data.assessmentProof)){
+        if(isStc&&file===stc.proof&&!stc.lockedAt&&assessmentToken(data.lockProof)){
+          stcPage={file,page,image,proof:data.lockProof};refreshLock?.();
+        }else if(!isStc&&file.kind==='approval'&&updateLetterMatch&&assessmentToken(data.assessmentProof)){
           letter={page,proof:data.assessmentProof,image,file,grid:g,assessment:state.assessment};
           updateLetterMatch();
         }
@@ -1109,8 +1149,11 @@ async function assignedProjectReview(host,route,record,view){
     }
     if(stc){
       const name=electricianName(stc),needsCorrection=!!(stc.reference||stc.correction);
+      const facts=e=>details([['Platform',e.platform],['Evidence type',e.kind],['Creator',e.creator],
+        ['Responsible person',e.owner],['Completed (Sydney)',stcLocal(Date.parse(e.completedAt)).replace('T',' ')]]);
       actions.append(node('h4','STC Progress'),details([['Allocated electrician',name],['Application reference',stc.reference]]));
-      if(stc.lockedAt)actions.append(node('p','Electrician locked · '+name+' · '+formatCrmDate(stc.lockedAt)));
+      if(stc.evidence)actions.append(facts(stc.evidence));
+      if(stc.lockedAt)actions.append(node('p','Electrician locked · '+name+' · '+formatCrmDate(stc.lockedAt)+' · Reviewed page '+stc.reviewedPage));
       for(const key of ['proof','correction']){
         const file=stc[key];
         if(file)actions.append(button(evidenceLabels[key]+' · '+file.filename,()=>viewFile(file,1)));
@@ -1128,6 +1171,7 @@ async function assignedProjectReview(host,route,record,view){
       const controls=node('div');
       form.append(controls);
       function update(){
+        refreshLock=null;
         controls.replaceChildren();
         const selected=electricianName(draft).trim();
         if(!selected||selected.toLowerCase()!==name?.toLowerCase()){
@@ -1141,23 +1185,41 @@ async function assignedProjectReview(host,route,record,view){
           }));
           return;
         }
-        const label=node('label','Application reference '),reference=node('input');
-        reference.maxLength=150;reference.value=draft.reference;label.append(reference);
-        reference.oninput=()=>{draft.reference=reference.value;updateLock();};
         const lock=node('div');
-        function updateLock(){
+        refreshLock=()=>{
           lock.replaceChildren();
-          if(stc.proof&&!stc.lockedAt&&draft.reference===stc.reference&&!draft.files.proof)
-            lock.append(button('Lock electrician',()=>confirmStep('lockElectrician',{},[],[
-              node('strong','Lock electrician · '+name+'?'),node('p','Confirm the BridgeSelect record '+stc.reference+' lists '+name+' as the electrician.') ])));
+          if(!canLock())return;
+          const current=stcPage;
+          lock.append(button('Lock electrician',()=>{
+            if(!canLock()||current!==stcPage)return;
+            confirmStep('lockElectrician',{page:current.page,proof:current.proof},[],[
+              node('strong','Lock electrician · '+name+'?'),facts(stc.evidence),
+              node('p','Confirm page '+current.page+' of the BridgeSelect '+stc.evidence.kind+' matches this job, reference '+
+                stc.reference+', electrician '+name+' and the recorded details. This records the allocation only.')]);
+          }));
+        };
+        function field(key,title,max){
+          const label=node('label',title+' '),input=key==='kind'?select(title,['','export','screenshot']):node('input');
+          if(key==='completed'){input.type='datetime-local';input.step='60';}
+          if(max)input.maxLength=max;
+          input.value=draft[key];input.required=true;
+          input[key==='kind'?'onchange':'oninput']=()=>{draft[key]=input.value;refreshLock();};
+          label.append(input);return label;
         }
-        controls.append(label,attachments(['proof']),button('Save BridgeSelect record',()=>{
+        if(stc.proof&&!stc.lockedAt)controls.append(node('p','Open the saved supporting evidence to review the electrician before locking.'),lock);
+        controls.append(node('p',stc.proof?'Replace the BridgeSelect record':'Record an existing BridgeSelect export or screenshot.'),
+          field('reference','Application reference',150),field('kind','Evidence type'),field('creator','Creator',100),
+          field('owner','Responsible person',100),field('completed','Completed (Sydney)'),attachments(['proof']),button('Save BridgeSelect record',()=>{
           const value=draft.reference.trim();
-          if(!stcText(value,150)){message.textContent='Enter a valid application reference of up to 150 characters.';return;}
-          confirmStep('createSTC',{reference:value},['proof'],[node('strong','Save BridgeSelect record · '+value+' · '+name+'?'),
+          if(!stcFact(value,150)){message.textContent='Enter a valid application reference of up to 150 characters.';return;}
+          const evidence={platform:'Bridgeselect',kind:draft.kind,creator:draft.creator.trim(),owner:draft.owner.trim(),
+            completedAt:stcInstant(draft.completed)};
+          if(!evidence.completedAt){message.textContent='Enter the recorded Sydney completion time. Future, skipped or repeated minutes cannot be used.';return;}
+          if(!stcEvidence(evidence)){message.textContent='Select export or screenshot and enter the recorded creator and responsible person.';return;}
+          confirmStep('createSTC',{reference:value,evidence},['proof'],[node('strong','Save BridgeSelect record · '+value+' · '+name+'?'),facts(evidence),
             node('p',stc.proof?'Replacing the evidence clears the electrician lock.':'Review the reference and supporting evidence.')]);
-        }),lock);
-        updateLock();
+        }));
+        refreshLock();
       }
       update();
       actions.append(node('p','PDF, JPG or PNG · Up to 3 MiB.'),form,message,preview);
@@ -1229,9 +1291,13 @@ async function assignedProjectReview(host,route,record,view){
           message.textContent='Select a different readable PDF, JPG or PNG for each document. Check that each filename matches its file type.';
           preview.replaceChildren();form.disabled=false;return;
         }finally{busy=false;}
+        if(step==='lockElectrician'&&(!canLock()||stcPage.page!==payload.page||stcPage.proof!==payload.proof)){
+          cancelLock?.();return;
+        }
         if(active())return save({operation:stc?'staffStc':'staffGrid',step,source:stc?.source??g.source,id:crypto.randomUUID(),confirmed:'yes',payload});
       });
-      const cancel=button('Cancel',()=>{preview.replaceChildren();form.disabled=false;});
+      const cancel=button('Cancel',()=>{preview.replaceChildren();form.disabled=false;cancelLock=null;});
+      if(step==='lockElectrician')cancelLock=cancel.onclick;
       preview.append(yes,cancel);
     }
     for(const step of nextSteps(g))form.append(button(application||approval?'Review status change':'Record '+staffNames[step]+' sent',()=>review(step)));

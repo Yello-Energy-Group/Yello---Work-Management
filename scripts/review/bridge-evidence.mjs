@@ -166,7 +166,8 @@ export function bridgeWriter({admin,policy,loadCurrent,verifyEvent}){
         const saved=current.input.record.adminWork;
         check(isDeepStrictEqual(c.accounts??null,current.price?.confirmation??null)&&
           (!current.price||revision>=current.price.revision));
-        check(current.approval===actionId&&isDeepStrictEqual(saved.stc,s)&&isDeepStrictEqual(saved.grid,w.grid)&&
+        check(current.approval===actionId&&isDeepStrictEqual(saved.stc,s)&&
+          isDeepStrictEqual(c.stc,current.input.record.crossover.stc)&&isDeepStrictEqual(saved.grid,w.grid)&&
           saved.gridNumber===w.gridNumber&&isDeepStrictEqual(saved.gridNotice,w.gridNotice));
         for(const d of current.input.documents)check(file(d.id).sha256===d.sha256);
       }else check(!w.grid?.applicationId&&!w.grid?.approvalId);

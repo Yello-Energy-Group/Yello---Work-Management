@@ -10,7 +10,7 @@ const spec={
  staffAccounts:['wm_staff_accounts','text,uuid,uuid,uuid,uuid,int4,text,text,uuid,uuid,text',
   'plpgsql','off',1024,'34171377d465b1430ff030acb7723f32477b583dc18760f3ff5bf033cdbd3cee'],
  staffStc:['wm_staff_stc','text,uuid,uuid,uuid,uuid,int4,text,text,uuid,jsonb',
-  'plpgsql','off',4300000,'1970e3b2501e27dc0ab426a96ee91afef5dbcfc0d0f61224d61cf4ee7584c40a'],
+  'plpgsql','off',4300000,'0ca789937529243b446364c506e8f5f568c2fe1a1d4e36bc7976f63ff676072a'],
  staffFinal:['wm_staff_final','text,uuid,uuid,uuid,uuid,int4,int4,bool',
   'plpgsql','off',2048,'19f1f25d6ce7a031aa84ce37591f43a8d893389eba9cb997270186afb537afde'],
  staffGrid:['wm_staff_grid','text,uuid,uuid,uuid,uuid,int4,text,text,uuid,jsonb',

@@ -71,6 +71,9 @@ begin
    end;
  end if;
  $rule$||marker);
+ -- The Windows editor can give the newly inserted literals CRLF line endings.
+ -- Canonicalise them before compilation and retain the exact LF fingerprint.
+ src:=replace(src,chr(13)||chr(10),chr(10));
  if position('Reconcile system type and signed product rows' in src)=0 or
     position('if evidence ?| optional_labels or exists(' in src)=0
  then raise exception 'Staff design checks unavailable';end if;

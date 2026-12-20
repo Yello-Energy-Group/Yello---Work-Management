@@ -145,6 +145,9 @@ begin
        if item in ('extras-given','extras-match') and cmd->>'state'<>'Needs Fix' then
          if not wm_endpoint.amendment_extras_match(e,src.source_id,cmd,head) then raise insufficient_privilege;end if;
          matched:=array_append(matched,item);
+       elsif item=any(wm_endpoint.amendment_equipment_items()) and cmd->>'state'<>'Needs Fix' then
+         if not wm_endpoint.amendment_equipment_match(e,src.source_id,cmd,head) then raise insufficient_privilege;end if;
+         matched:=array_append(matched,item);
        elsif cmd->>'state'='Checked' then matched:=array_append(matched,item);end if;
      end if;
      if not item=any(answers) then answers:=array_append(answers,item);end if;

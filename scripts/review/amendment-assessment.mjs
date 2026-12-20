@@ -6,6 +6,7 @@ import {inputDate} from '../../public/grid-model.js';
 import {openCorrection,updateCorrection} from '../review-corrections.mjs';
 import {supplied} from '../../public/sale-submission-policy.js';
 import {signedPrices} from './staff-accounts.mjs';
+import {salesSystemTypes} from '../../public/sales-management-policy.js';
 
 const check=ok=>{if(!ok)throw Error('Assessment unavailable or stale');};
 // Additional original documents may be compared only for these rubric items.
@@ -28,10 +29,15 @@ function noExtras(record){
     p['Extra Balance']===0&&Number.isFinite(p['OFP Balance'])&&p['Final OFP Balance']===p['OFP Balance'];
 }
 const productItems=['pv-match','battery-match','racking-match','extra-product-match'];
+const equipmentItems=new Map([
+  ['pv-design','PV'],['pv-match','PV'],['racking-match','PV'],
+  ['battery-location','battery'],['battery-match','battery'],
+  ['ev-location','EV charger'],['extra-product-match','EV charger and cabinet']
+]);
 const instructions='field-Site Instructions / Rep Advice';
 export const stcItems=Object.freeze(['stc-correct','stc-product','stc-client','stc-site']);
 const signedItems=['Email 1','Contact 1','Site Type','System Type','Phase Type','Roof Type','Height','Building Type']
-  .map(key=>'field-'+key).concat(priceItems,unsoldExtras,productItems,'signed-status',instructions,'mandatory-documents','grid-approval',stcItems,...supporting.keys());
+  .map(key=>'field-'+key).concat(priceItems,unsoldExtras,productItems,'ev-location','signed-status',instructions,'mandatory-documents','grid-approval',stcItems,...supporting.keys());
 const present=(v,max=300)=>typeof v==='string'&&supplied(v)&&[...v].length<=max&&
   !/^(?:unknown|n\/a|not applicable|unavailable|-|—)$/i.test(v.trim());
 
@@ -44,6 +50,25 @@ function completeProduct({group,fields}){
   if(group==='Racking')return capacity==null||present(capacity);
   return present(capacity)&&/^[0-9]+(?:\.[0-9]+)? *(?:W|kW|Wh|kWh|VA|kVA|Ah)$/i.test(capacity.trim())&&
     Number.parseFloat(capacity)>0;
+}
+// Only for the original staff order already reconciled by amendmentSource.
+// The database independently requires the rep's signed schedule attestations.
+function exclusion(record,id){
+  const group=equipmentItems.get(id);
+  if(!group||record.contracts.length!==1)return null;
+  const {systemType,products}=record.contracts[0];
+  if(!salesSystemTypes.includes(systemType)||record.fields['System Type']!==systemType||
+     !products.length||!products.every(completeProduct))return null;
+  const sold=new Set(products.map(p=>p.group));
+  const pv=sold.has('Panels'),battery=sold.has('Battery'),ev=sold.has('EV Charger'),cabinet=sold.has('Cabinet');
+  if(pv!==systemType.includes('PV')||battery!==systemType.includes('Battery')||
+    ev!==systemType.includes('EV')||cabinet!==systemType.includes('Cabinet')||
+    (!pv&&['Racking','Inverter 1','Inverter 2'].some(k=>sold.has(k)))||
+    record.documents.some(d=>(!pv&&d.label==='PV Design')||(!battery&&d.label==='Battery Location')||
+      (d.label==='Other'&&d.id!==record.crossover?.stc?.documentId)))return null;
+  // Racking is unresolved on a PV order without a racking line.
+  const excluded=group==='PV'?!pv:group==='battery'?!battery:group==='EV charger'?!ev:!ev&&!cabinet;
+  return excluded?'Signed system and product schedule exclude '+group+'.':null;
 }
 export function signatureDates(value){
   const current=value['Sale Submission History'].at(-1);
@@ -63,7 +88,12 @@ export function signedPageItems(source,original){
   // price group leaves unrelated signed fields reviewable.
   let amounts;
   try{amounts=signedPrices(original);}catch{amounts=null;}
-  return reviewItems(source).filter(item=>{
+  return reviewItems(source).map(item=>{
+    const reason=item.optional&&exclusion(source,item.id);
+    return reason?{...item,unsoldReason:reason}:item;
+  }).filter(item=>{
+    if(item.unsoldReason)return true;
+    if(item.id==='ev-location')return false;
     if(item.id==='grid-approval')return !item.invalid&&source.gridReview?.files.length===1&&
       item.sources.length===1&&source.documents.some(d=>d.id===source.gridReview.files[0].id&&d.label===item.sources[0]);
     if(stcItems.includes(item.id)){
@@ -160,8 +190,11 @@ function apply(record,actor,command,prior){
   validate(command,record.revision);
   // The staff RPC checks the original rep's declaration. Preserve the same
   // signed-page requirement and precise reason when replaying the journal.
-  if(command.action==='review-answer'&&unsoldExtras.includes(command.itemId)&&command.state!=='Needs Fix'){
-    check(command.state==='Not Applicable'&&command.note===unsoldReason&&noExtras(record)&&
+  if(command.action==='review-answer'&&command.state!=='Needs Fix'&&
+      (unsoldExtras.includes(command.itemId)||equipmentItems.has(command.itemId)&&
+       (command.state==='Not Applicable'||activeReview(record)?.items.find(i=>i.id===command.itemId)?.optional))){
+    const reason=unsoldExtras.includes(command.itemId)?noExtras(record)&&unsoldReason:exclusion(record,command.itemId);
+    check(reason&&command.state==='Not Applicable'&&command.note===reason&&
       command.referenceMethod==='source-reference'&&command.documentId===record.contractEvidence.documentId&&
       record.contractEvidence.version===1&&record.documents.some(d=>d.id===command.documentId&&
         d.label==='Signed Contract'&&d.bytes>0)&&/^Page ([1-9][0-9]?|[1-4][0-9]{2}|500)$/.test(command.location)&&
@@ -189,7 +222,8 @@ function apply(record,actor,command,prior){
     // cannot create a correction or withdraw a match without its SQL guards.
     check(prior&&previous&&!previous.finalizedAt);
     const answer=previous.answers[command.itemId],at=new Date(prior.recorded_at).toISOString();
-    check(answer?.state==='Checked'||(answer?.state==='Not Applicable'&&unsoldExtras.includes(command.itemId))||
+    check(answer?.state==='Checked'||(answer?.state==='Not Applicable'&&
+      (unsoldExtras.includes(command.itemId)||equipmentItems.has(command.itemId)))||
       (!answer&&command.action==='correction-create'));
     if(command.action==='correction-create'){
       updateCorrection(record,command,{role:'management',actor},()=>{});

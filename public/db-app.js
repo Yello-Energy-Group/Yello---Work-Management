@@ -1395,12 +1395,18 @@ async function assignedProjectReview(host,route,record,view){
   const priceFields=new Map([['price-Total Price','Total Price'],['price-OFP Balance','OFP Balance'],
     ['price-Extra Balance','Extra Balance'],['price-Deposit','Deposit'],['final-balance','Balance Price Correct']]);
   const extraFields=new Map([['extras-given','Extra Given'],['extras-match','Extras Match']]);
+  const exclusions=new Map([
+    ...['pv-design','pv-match','racking-match'].map(id=>[id,['PV','PV']]),
+    ...['battery-location','battery-match'].map(id=>[id,['Battery','battery']]),
+    ['ev-location',['EV','EV charger']],['extra-product-match',['EV','EV charger and cabinet']]
+  ]);
+  const notApplicable=item=>extraFields.has(item.itemId)||Object.hasOwn(item,'unsoldReason');
   const matchedState=state=>state==='Checked'||state==='Not Applicable';
   const instructions='Site Instructions / Rep Advice';
   const assessmentLabels=new Map([['field-Legal Name','Legal Name'],['client-address','Location, Suburb, Postcode'],
     ['signed-status','Contract Signed'],...assessmentFields.map(field=>['field-'+field,field]),
     ['grid-approval','Grid Approval Done'],...Array.from(designFiles,([id,label])=>[id,label+' Approved']),
-    ...productFields,...stcFields,...priceFields,...extraFields,
+    ['ev-location','EV charger Location'],...productFields,...stcFields,...priceFields,...extraFields,
     ['mandatory-documents','Mandatory Document Match'],['field-'+instructions,instructions]]);
   const assessmentIds=[...assessmentLabels.keys()];
   const fieldLabel=item=>assessmentLabels.get(item.itemId);
@@ -1487,6 +1493,21 @@ async function assignedProjectReview(host,route,record,view){
     if(battery)labels.push('Battery Location');
     return labels;
   }
+  function excludedProduct(data,item){
+    const rule=exclusions.get(item.itemId),labels=soldDocuments();
+    if(!rule||!labels||item.unsoldReason!=='Signed system and product schedule exclude '+rule[1]+'.')return null;
+    const {systemType,products}=record.signed;
+    if(!salesSystemTypes.includes(systemType)||systemType.includes(rule[0])||
+       (item.itemId==='extra-product-match'&&systemType.includes('Cabinet'))||
+       systemType.includes('EV')!==products.some(p=>p.group==='EV Charger')||
+       systemType.includes('Cabinet')!==products.some(p=>p.group==='Cabinet')||
+       (!systemType.includes('PV')&&products.some(p=>['pv-match','racking-match'].includes(productGroups.get(p.group))))||
+       data.files.some(f=>['PV Design','Battery Location'].includes(f.label)&&!labels.includes(f.label)))return null;
+    const equipment=data.checks.filter(c=>c.id==='equipment'),sections=equipment.length===1?equipment[0].sections:null;
+    if(signedValue(data,{itemId:'field-System Type'})!==systemType||!Array.isArray(sections)||sections.length!==products.length||
+       !products.every((p,i)=>signedText(p.name)&&p.group===sections[i]?.label))return null;
+    return item.unsoldReason;
+  }
   function designDocument(data,item){
     const label=designFiles.get(item.itemId);
     if(!soldDocuments()?.includes(label))return null;
@@ -1507,6 +1528,8 @@ async function assignedProjectReview(host,route,record,view){
     return labels;
   }
   function signedValue(data,item){
+    if(Object.hasOwn(item,'unsoldReason'))return excludedProduct(data,item);
+    if(item.itemId==='ev-location')return null;
     if(stcFields.has(item.itemId)){
       const s=stcFor(data);
       if(!s?.lockedAt)return null;
@@ -1572,9 +1595,11 @@ async function assignedProjectReview(host,route,record,view){
   function validFinding(item,revision){
     const keys=item?.itemId==='signed-status'?'binding,itemId,resolutions,responses,revisionNote,signedOn,state,submittedOn':
       item?.itemId==='mandatory-documents'?'binding,files,itemId,resolutions,responses,revisionNote,state':
+      item&&exclusions.has(item.itemId)&&Object.hasOwn(item,'unsoldReason')?
+        'binding,itemId,resolutions,responses,revisionNote,state,unsoldReason':
       'binding,itemId,resolutions,responses,revisionNote,state';
     return item&&Object.keys(item).sort().join(',')===keys&&
-      assessmentToken(item.binding)&&(extraFields.has(item.itemId)?[null,'Not Applicable','Revision']:
+      assessmentToken(item.binding)&&(notApplicable(item)?[null,'Not Applicable','Revision']:
         [null,'Checked','Needs Fix','Revision']).includes(item.state)&&
       assessmentReplies(item.responses)&&(!item.responses.length||item.state==='Revision')&&
       (item.state==='Revision'?revision>=2&&assessmentNote(item.revisionNote):item.revisionNote===null)&&
@@ -1608,6 +1633,7 @@ async function assignedProjectReview(host,route,record,view){
     const proof=shown?.assessmentProofs?.get(item.itemId);
     if(!assessmentToken(proof))return null;
     const {page,file,comparison}=shown,label=state.files[file].label;
+    if(notApplicable(item))return file===0?{page,proof}:null;
     if(stcFields.has(item.itemId)){
       const source=stcComparison,s=stcFor(state),stcProof=source?.proofs.get(item.itemId);
       if(!shown.image.isConnected||!s?.lockedAt||!source?.image.isConnected||
@@ -1652,7 +1678,7 @@ async function assignedProjectReview(host,route,record,view){
       const evidence=matchEvidence(item);
       if(item.state!==null||state.corrections.openCount!==0||!evidence||
          (item.itemId!=='grid-approval'&&!shown?.image.isConnected))return;
-      Object.assign(assessment,evidence);expected=extraFields.has(item.itemId)?'Not Applicable':'Checked';
+      Object.assign(assessment,evidence);expected=notApplicable(item)?'Not Applicable':'Checked';
     }else if(step==='revise'||resolving){
       if(!assessmentNote(note)||note.length>1500)return;
       assessment.note=note;expected=resolving?null:'Revision';
@@ -1738,7 +1764,7 @@ async function assignedProjectReview(host,route,record,view){
     }
     if(state.corrections.openCount&&visible.some(item=>item.state===null))
       group.append(node('p','Resolve open Admin corrections before matching.'));
-    else if(visible.some(item=>item.state===null&&!comparisonItems.has(item.itemId)&&!designFiles.has(item.itemId)&&
+    else if(visible.some(item=>item.state===null&&!comparisonItems.has(item.itemId)&&(!designFiles.has(item.itemId)||notApplicable(item))&&
       item.itemId!=='field-NMI'&&item.itemId!=='mandatory-documents'&&item.itemId!=='grid-approval'&&!stcFields.has(item.itemId)))
       group.append(node('p',shown?.file===0&&shown.assessmentProofs?.size?
         'Compare the signed values with contract page '+shown.page+'.':'Open the original signed contract to match signed values.'));
@@ -1771,7 +1797,7 @@ async function assignedProjectReview(host,route,record,view){
     if(item.state==='Not Applicable')row.append(node('span',' Matched · Not Applicable'));
     else if(item.state==='Needs Fix')row.append(node('span',' Needs Fix · Read only'));
     else if(item.state===null&&!state.corrections.openCount){
-      if(extraFields.has(item.itemId))row.append(node('small',' Matching records Not Applicable.'));
+      if(notApplicable(item))row.append(node('small',' Matching records Not Applicable.'));
       else if(stcFields.has(item.itemId)){
         const hint=node('small'),site=item.itemId==='stc-site';
         const update=()=>{

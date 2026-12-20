@@ -10,7 +10,7 @@ do $guard$begin
  or not exists(select from pg_proc p
    where p.oid='wm_access.wm_amendment_progress(text,uuid,uuid,uuid,uuid,integer)'::regprocedure
    and p.proowner='postgres'::regrole and p.prosecdef and p.proconfig=array['search_path=pg_catalog, pg_temp']
-   and encode(sha256(convert_to(p.prosrc,'UTF8')),'hex')='cfc9a0bff3380f1621f9b0c73d3ab6ee9a23bb6bb4fd838744b3e7e5ca04a575')
+   and encode(sha256(convert_to(p.prosrc,'UTF8')),'hex')='30868f5f8dbf32e80e32a4ad929de7e8eb4055f2748ddd772547229de96bbf43')
  then raise exception 'Unexpected amendment progress service';end if;
 end$guard$;
 do $install$begin execute replace($src$
@@ -27,9 +27,8 @@ declare
  stc_read jsonb:='null';stc jsonb:='null';
  stc_ids constant text[]:=array['stc-correct','stc-product','stc-client','stc-site'];
  prices_ok boolean;extras_ok boolean;
- product jsonb;category text;prompt text;flag text;capacity text;system_type text;
- groups_seen text[]:='{}';invalid_prompts text[]:='{}';sold_prompts text[]:='{}';
- product_ids constant text[]:=array['pv-match','battery-match','racking-match','extra-product-match'];
+ unsold jsonb;invalid_prompts text[];sold_prompts text[];
+ equipment_ids constant text[]:=wm_endpoint.amendment_equipment_items();
  placeholders constant text[]:=array['','not given','not supplied','optional · not supplied',
    'not selected','not used','awaiting','select yes or no','no instructions recorded',
    'unknown','n/a','not applicable','unavailable','-','—'];
@@ -120,47 +119,8 @@ begin
  end if;
  select c.prices_ok,c.extras_ok into strict prices_ok,extras_ok
  from wm_endpoint.amendment_price_checks(e,src.source_id) c;
- -- Mirror amendment-source's sold groups. A single incomplete line prevents
- -- matching that prompt, including any repeated models and numbered inverters.
- system_type:=src.snapshot->>'systemType';
- if src.attested and src.verified_items->'System type and all signed product rows'='true'::jsonb
-    and jsonb_typeof(src.snapshot->'products')='array' then
-   for product in select value from jsonb_array_elements(src.snapshot->'products') loop
-     category:=case product->>'group'
-       when 'Panel' then 'Panels' when 'Solar panel' then 'Panels'
-       when 'Battery storage' then 'Battery' when 'Racking Kits' then 'Racking'
-       else product->>'group' end;
-     select g.id,g.check_name into prompt,flag from (values
-       ('Panels','pv-match','Panel quantity, size, model and brand if sold'),
-       ('Inverter 1','pv-match','Each inverter size, type, quantity, brand, model and phase if sold'),
-       ('Inverter 2','pv-match','Each inverter size, type, quantity, brand, model and phase if sold'),
-       ('Battery','battery-match','Battery quantity, size, model and brand if sold'),
-       ('Racking','racking-match','Racking system, rail and kit quantities and brand if sold'),
-       ('EV Charger','extra-product-match','EV charger size, quantity, model and brand if sold'),
-       ('Cabinet','extra-product-match','Cabinet size, quantity, model and brand if sold')
-     ) g(label,id,check_name) where g.label=category;
-     if not found then invalid_prompts:=product_ids;exit;end if;
-     groups_seen:=array_append(groups_seen,category);
-     sold_prompts:=array_append(sold_prompts,prompt);
-     capacity:=btrim(product->>'capacity',whitespace);
-     if (src.verified_items->flag='true'::jsonb
-       and jsonb_typeof(product->'name')='string' and length(product->>'name') between 1 and 300
-       and lower(btrim(product->>'name',whitespace))<>all(placeholders)
-       and jsonb_typeof(product->'quantity')='number' and product->>'quantity' ~ '^[1-9][0-9]{0,15}$'
-       and (length(product->>'quantity')<16 or (product->>'quantity') collate "C"<='9007199254740991')
-       and ((category='Racking' and capacity is null) or
-         (jsonb_typeof(product->'capacity')='string' and length(product->>'capacity')<=300
-           and lower(capacity)<>all(placeholders) and (category='Racking' or
-             (capacity ~* '^[0-9]+([.][0-9]+)? *(W|kW|Wh|kWh|VA|kVA|Ah)$' and capacity ~ '[1-9]')))))
-     is not true then invalid_prompts:=array_append(invalid_prompts,prompt);end if;
-   end loop;
-   if ((system_type like '%PV%')=('Panels'=any(groups_seen))
-     and (system_type like '%Battery%')=('Battery'=any(groups_seen))
-     and (system_type like '%EV%')=('EV Charger'=any(groups_seen))
-     and (system_type like '%Cabinet%')=('Cabinet'=any(groups_seen))
-     and ('Panels'=any(groups_seen) or not groups_seen && array['Inverter 1','Inverter 2','Racking']))
-   is not true then invalid_prompts:=product_ids;end if;
- end if;
+ select c.sold_prompts,c.invalid_prompts,c.unsold into strict sold_prompts,invalid_prompts,unsold
+ from wm_endpoint.amendment_equipment(e,src.source_id) c;
  -- Match the signed-row projection and supplied() without returning contact values.
  foreach field_id in array wm_endpoint.amendment_items() loop
    if field_id=any(stc_ids) then
@@ -179,11 +139,14 @@ begin
      if grid<>'null'::jsonb then available:=array_append(available,field_id);end if;
      continue;
    end if;
+   if unsold ? field_id then
+     available:=array_append(available,field_id);continue;
+   end if;
    if field_id=any(support_ids) then
      if sources ? field_id then available:=array_append(available,field_id);end if;
      continue;
    end if;
-   if field_id=any(product_ids) then
+   if field_id=any(equipment_ids) then
      if 'field-System Type'=any(available) and field_id=any(sold_prompts) and field_id<>all(invalid_prompts)
      then available:=array_append(available,field_id);end if;
      continue;
@@ -224,7 +187,7 @@ begin
      and k.command->>'itemId'=any(wm_endpoint.amendment_items())
      and ((not (k.command->>'itemId'=any(available))
        and (k.command->>'action'='correction-create' or k.command->>'state'='Checked'
-         or (k.command->>'itemId'=any(extras_ids) and k.command->>'state'='Not Applicable')))
+         or (k.command->>'itemId'=any(extras_ids||equipment_ids) and k.command->>'state'='Not Applicable')))
        or (k.command->>'itemId'='grid-approval' and k.command->>'state'='Checked'
          and not wm_endpoint.amendment_grid_match(grid,k.command,k.revision-1))
        or (k.command->>'itemId'=any(support_ids) and k.command->>'state'='Checked'
@@ -240,8 +203,8 @@ begin
    if head=0 then
      if cmd<>jsonb_build_object('action','review-start','revision',0) then raise insufficient_privilege;end if;
    elsif (item=any(available)) is not true and
-     (item=any(stc_ids) or item=any(price_ids) or item=any(extras_ids) or item=any(product_ids)
-       or item in ('grid-approval','pv-design','battery-location','signed-status','field-Site Instructions / Rep Advice')
+     (item=any(stc_ids) or item=any(price_ids) or item=any(extras_ids) or item=any(equipment_ids)
+       or item in ('grid-approval','signed-status','field-Site Instructions / Rep Advice')
        or cmd->>'action' is distinct from 'review-answer' or cmd->>'state' is distinct from 'Needs Fix') then
      raise insufficient_privilege;
    elsif cmd->>'action'='review-draft' then
@@ -269,6 +232,8 @@ begin
      then raise insufficient_privilege;end if;
    elsif item=any(extras_ids) then
      if not wm_endpoint.amendment_extras_match(e,src.source_id,cmd,head) then raise insufficient_privilege;end if;
+   elsif item=any(equipment_ids) then
+     if not wm_endpoint.amendment_equipment_match(e,src.source_id,cmd,head) then raise insufficient_privilege;end if;
    elsif cmd->>'state'='Checked' and item=any(stc_ids) then
      if not wm_endpoint.amendment_stc_match(stc,src.source_id,cmd,head)
      then raise insufficient_privilege;end if;

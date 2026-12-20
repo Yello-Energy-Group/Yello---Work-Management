@@ -36,7 +36,7 @@ create function wm_endpoint.amendment_items() returns text[]
  language sql immutable security invoker set search_path=pg_catalog,pg_temp as $items$
  select array['field-Legal Name','client-address','signed-status','field-Email 1','field-Contact 1','field-Site Type','field-System Type',
    'field-Phase Type','field-Roof Type','field-Height','field-NMI','field-Building Type',
-   'grid-approval','pv-design','battery-location','pv-match','battery-match','racking-match','extra-product-match',
+   'grid-approval','pv-design','battery-location','ev-location','pv-match','battery-match','racking-match','extra-product-match',
    'stc-correct','stc-product','stc-client','stc-site',
    'price-Total Price','price-OFP Balance','price-Extra Balance','price-Deposit','final-balance',
    'extras-given','extras-match','mandatory-documents','field-Site Instructions / Rep Advice']
@@ -407,16 +407,153 @@ exception when data_exception then prices_ok:=false;extras_ok:=false;
 end$prices$;
 revoke all on function wm_endpoint.amendment_price_checks(uuid,uuid)
  from public,anon,authenticated,service_role,wm_preview_app;
+create function wm_endpoint.amendment_na_match(original uuid,cmd jsonb,prior integer,reason text) returns boolean
+ language sql immutable security invoker set search_path=pg_catalog,pg_temp as $na$
+ select (reason is not null and original is not null
+   and cmd->>'location' ~ '^Page ([1-9][0-9]?|[1-4][0-9]{2}|500)$'
+   and cmd=jsonb_build_object('action','review-answer','revision',prior,'itemId',cmd->>'itemId','state','Not Applicable',
+     'note',reason,'referenceMethod','source-reference','documentId',original,'location',cmd->>'location')) is true
+$na$;
+revoke all on function wm_endpoint.amendment_na_match(uuid,jsonb,integer,text)
+ from public,anon,authenticated,service_role,wm_preview_app;
 create function wm_endpoint.amendment_extras_match(e uuid,original uuid,cmd jsonb,prior integer) returns boolean
  language sql stable security invoker set search_path=pg_catalog,pg_temp as $extras$
  select (cmd->>'itemId' in ('extras-given','extras-match')
-   and cmd->>'location' ~ '^Page ([1-9][0-9]?|[1-4][0-9]{2}|500)$'
-   and cmd=jsonb_build_object('action','review-answer','revision',prior,'itemId',cmd->>'itemId','state','Not Applicable',
-     'note','Signed order lists no extras and all extras amounts are zero.',
-     'referenceMethod','source-reference','documentId',original,'location',cmd->>'location')
+   and wm_endpoint.amendment_na_match(original,cmd,prior,'Signed order lists no extras and all extras amounts are zero.')
    and (wm_endpoint.amendment_price_checks(e,original)).extras_ok) is true
 $extras$;
 revoke all on function wm_endpoint.amendment_extras_match(uuid,uuid,jsonb,integer)
+ from public,anon,authenticated,service_role,wm_preview_app;
+-- A sold group keeps its own eligibility. Excluding a group requires the
+-- complete schedule, including verification of every conditional equipment check.
+create function wm_endpoint.amendment_equipment_items() returns text[]
+ language sql immutable security invoker set search_path=pg_catalog,pg_temp as $groups$
+ select array['pv-design','battery-location','ev-location','pv-match','battery-match','racking-match','extra-product-match']
+$groups$;
+revoke all on function wm_endpoint.amendment_equipment_items()
+ from public,anon,authenticated,service_role,wm_preview_app;
+create function wm_endpoint.amendment_equipment(e uuid,original uuid,
+ out sold_prompts text[],out invalid_prompts text[],out unsold jsonb)
+ language plpgsql stable security invoker set search_path=pg_catalog,pg_temp as $equipment$
+declare
+ src record;groups_seen text[]:='{}';
+ product jsonb;category text;prompt text;flag text;capacity text;system_type text;
+ product_ids constant text[]:=array['pv-match','battery-match','racking-match','extra-product-match'];
+ placeholders constant text[]:=array['','not given','not supplied','optional · not supplied',
+   'not selected','not used','awaiting','select yes or no','no instructions recorded',
+   'unknown','n/a','not applicable','unavailable','-','—'];
+ flags constant text[]:=array['Panel quantity, size, model and brand if sold',
+   'Each inverter size, type, quantity, brand, model and phase if sold',
+   'Battery quantity, size, model and brand if sold',
+   'Racking system, rail and kit quantities and brand if sold',
+   'EV charger size, quantity, model and brand if sold',
+   'Cabinet size, quantity, model and brand if sold'];
+ whitespace constant text:=U&'\0009\000A\000B\000C\000D\0020\00A0\1680\2000\2001\2002\2003\2004\2005\2006\2007\2008\2009\200A\2028\2029\202F\205F\3000\FEFF';
+begin
+ sold_prompts:='{}';invalid_prompts:='{}';unsold:='{}';
+ select w.snapshot,d.supporting,v.verified_items,
+   p.confirmations='{"signature":true,"productsQuantities":true,"customerSite":true,"prices":true,"revisionAmendments":true}'::jsonb as attested
+ into src from wm_endpoint.signed_order w
+ join wm_endpoint.first_direct_intake i on i.event_id=w.event_id and i.source_id=w.source_id and i.approval_path='direct'
+ join sales_intake.signed_submission s on s.id=w.source_id and s.revision=w.source_version
+ join wm_endpoint.bridge_sales_documents d on d.event_id=w.event_id and d.submission=s.id
+ join sales_intake.rep_contract f on f.id=s.id and f.actor=s.rep
+ join sales_intake.pdf_attestation p on p.submission=f.id and p.reviewer=f.actor
+   and p.session_id=f.session_id and p.accepted_on=s.accepted_on
+ join sales_intake.rep_verification v on v.submission=f.id and v.actor=f.actor
+   and v.session_id=f.session_id and v.digest=d.contract_sha256
+ where w.event_id=e and w.source_id=original and w.order_version=1;
+ if not found then return;end if;
+ system_type:=src.snapshot->>'systemType';
+ if src.attested and src.verified_items->'System type and all signed product rows'='true'::jsonb
+    and jsonb_typeof(src.snapshot->'products')='array' then
+   for product in select value from jsonb_array_elements(src.snapshot->'products') loop
+     category:=case product->>'group'
+       when 'Panel' then 'Panels' when 'Solar panel' then 'Panels'
+       when 'Battery storage' then 'Battery' when 'Racking Kits' then 'Racking'
+       else product->>'group' end;
+     select g.id,g.check_name into prompt,flag from (values
+       ('Panels','pv-match',flags[1]),
+       ('Inverter 1','pv-match',flags[2]),
+       ('Inverter 2','pv-match',flags[2]),
+       ('Battery','battery-match',flags[3]),
+       ('Racking','racking-match',flags[4]),
+       ('EV Charger','extra-product-match',flags[5]),
+       ('Cabinet','extra-product-match',flags[6])
+     ) g(label,id,check_name) where g.label=category;
+     if not found then invalid_prompts:=product_ids;exit;end if;
+     groups_seen:=array_append(groups_seen,category);
+     sold_prompts:=array_append(sold_prompts,prompt);
+     capacity:=btrim(product->>'capacity',whitespace);
+     if (src.verified_items->flag='true'::jsonb
+       and jsonb_typeof(product->'name')='string' and length(product->>'name') between 1 and 300
+       and lower(btrim(product->>'name',whitespace))<>all(placeholders)
+       and jsonb_typeof(product->'quantity')='number' and product->>'quantity' ~ '^[1-9][0-9]{0,15}$'
+       and (length(product->>'quantity')<16 or (product->>'quantity') collate "C"<='9007199254740991')
+       and ((category='Racking' and capacity is null) or
+         (jsonb_typeof(product->'capacity')='string' and length(product->>'capacity')<=300
+           and lower(capacity)<>all(placeholders) and (category='Racking' or
+             (capacity ~* '^[0-9]+([.][0-9]+)? *(W|kW|Wh|kWh|VA|kVA|Ah)$' and capacity ~ '[1-9]')))))
+     is not true then invalid_prompts:=array_append(invalid_prompts,prompt);end if;
+   end loop;
+   if (system_type in ('PV Only','Battery Only','Cabinet Only','EV Only','PV + Battery','PV + EV',
+      'Battery + EV','Cabinet + PV','Cabinet + EV','PV + Battery + EV','Cabinet + PV + EV')
+     and (system_type like '%PV%')=('Panels'=any(groups_seen))
+     and (system_type like '%Battery%')=('Battery'=any(groups_seen))
+     and (system_type like '%EV%')=('EV Charger'=any(groups_seen))
+     and (system_type like '%Cabinet%')=('Cabinet'=any(groups_seen))
+     and ('Panels'=any(groups_seen) or not groups_seen && array['Inverter 1','Inverter 2','Racking']))
+   is not true then invalid_prompts:=product_ids;end if;
+ end if;
+ if cardinality(sold_prompts)=0 or cardinality(invalid_prompts)>0
+   or src.verified_items->'System Type' is distinct from 'true'::jsonb
+   or exists(select from unnest(flags) k where src.verified_items->k is distinct from 'true'::jsonb)
+   or jsonb_typeof(src.supporting) is distinct from 'object'
+   or (src.supporting ? 'PV Design' and 'Panels'<>all(groups_seen))
+   or (src.supporting ? 'Battery Location' and 'Battery'<>all(groups_seen))
+ then return;end if;
+ if 'Panels'<>all(groups_seen) then
+   unsold:=jsonb_build_object('pv-design','Signed system and product schedule exclude PV.',
+     'pv-match','Signed system and product schedule exclude PV.',
+     'racking-match','Signed system and product schedule exclude PV.');
+ end if;
+ if 'Battery'<>all(groups_seen) then
+   unsold:=unsold||jsonb_build_object('battery-location','Signed system and product schedule exclude battery.',
+     'battery-match','Signed system and product schedule exclude battery.');
+ end if;
+ if 'EV Charger'<>all(groups_seen) then
+   -- Staff Grid and STC files are separate from the signed support manifest.
+   if src.supporting-array['PV Design','Battery Location','Meter Pic','Site Legend','Strata Approval',
+       'Electricity Bill','Identification']='{}'::jsonb then
+     unsold:=unsold||jsonb_build_object('ev-location','Signed system and product schedule exclude EV charger.');
+   end if;
+   if 'Cabinet'<>all(groups_seen) then
+     unsold:=unsold||jsonb_build_object('extra-product-match','Signed system and product schedule exclude EV charger and cabinet.');
+   end if;
+ end if;
+end$equipment$;
+revoke all on function wm_endpoint.amendment_equipment(uuid,uuid)
+ from public,anon,authenticated,service_role,wm_preview_app;
+create function wm_endpoint.amendment_equipment_match(e uuid,original uuid,cmd jsonb,prior integer) returns boolean
+ language plpgsql stable security invoker set search_path=pg_catalog,pg_temp as $equipment_match$
+declare
+ item text:=cmd->>'itemId';eligible record;
+begin
+ if (item=any(wm_endpoint.amendment_equipment_items())) is not true then return false;end if;
+ select * into strict eligible from wm_endpoint.amendment_equipment(e,original);
+ if eligible.unsold ? item then
+   return wm_endpoint.amendment_na_match(original,cmd,prior,eligible.unsold->>item);
+ end if;
+ if cmd->>'state' is distinct from 'Checked' then return false;end if;
+ if item in ('pv-design','battery-location') then
+   return wm_endpoint.amendment_support_match(wm_endpoint.amendment_support_sources(e),original,cmd,prior);
+ end if;
+ return (item=any(eligible.sold_prompts) and item<>all(eligible.invalid_prompts)
+   and cmd->>'location' ~ '^Page ([1-9][0-9]?|[1-4][0-9]{2}|500)$'
+   and cmd=jsonb_build_object('action','review-answer','revision',prior,'itemId',item,'state','Checked',
+     'referenceMethod','source-reference','documentId',original,'location',cmd->>'location')) is true;
+end$equipment_match$;
+revoke all on function wm_endpoint.amendment_equipment_match(uuid,uuid,jsonb,integer)
  from public,anon,authenticated,service_role,wm_preview_app;
 -- Only a fresh check on the same item can clear its hold. Never recycle a
 -- previously prepared batch or use a new check to close a Rep correction.
@@ -440,13 +577,15 @@ create function wm_endpoint.amendment_blocked(k uuid,b uuid) returns boolean
      and t.command->>'referenceMethod'='source-reference'
      and case when t.command->>'itemId' in ('extras-given','extras-match')
        then wm_endpoint.amendment_extras_match(w.event_id,w.source_id,t.command,t.revision-1)
+       when t.command->>'itemId'=any(wm_endpoint.amendment_equipment_items())
+       then wm_endpoint.amendment_equipment_match(w.event_id,w.source_id,t.command,t.revision-1)
        when t.command->>'state' is distinct from 'Checked' then false
        when t.command->>'itemId'='grid-approval'
        then wm_endpoint.amendment_grid_match(wm_endpoint.amendment_grid_source(w.event_id),t.command,t.revision-1)
        when t.command->>'itemId' in ('stc-correct','stc-product','stc-client','stc-site')
        then wm_endpoint.amendment_stc_match((select s.proof from current_stc s where s.event_id=w.event_id),
          w.source_id,t.command,t.revision-1)
-       when t.command->>'itemId' in ('field-Legal Name','client-address','field-NMI','pv-design','battery-location','mandatory-documents')
+       when t.command->>'itemId' in ('field-Legal Name','client-address','field-NMI','mandatory-documents')
        then wm_endpoint.amendment_support_match(wm_endpoint.amendment_support_sources(w.event_id),
               w.source_id,t.command,t.revision-1)
        else t.command->>'documentId'=w.source_id::text
@@ -473,6 +612,9 @@ begin
  if item in ('extras-given','extras-match') and op='review-answer' and new.command->>'state' is distinct from 'Needs Fix'
    and not wm_endpoint.amendment_extras_match(a.prior_event,a.source_id,new.command,new.revision-1)
  then raise insufficient_privilege;end if;
+ if item=any(wm_endpoint.amendment_equipment_items()) and op='review-answer' and new.command->>'state' is distinct from 'Needs Fix'
+   and not wm_endpoint.amendment_equipment_match(a.prior_event,a.source_id,new.command,new.revision-1)
+ then raise insufficient_privilege;end if;
  if item in ('stc-correct','stc-product','stc-client','stc-site') and op='review-answer' and new.command->>'state'='Checked'
    and (not wm_endpoint.amendment_stc_match(wm_endpoint.amendment_stc_source(a.prior_event),a.source_id,new.command,new.revision-1)
      or (item='stc-site' and not (wm_endpoint.amendment_support_sources(a.prior_event) ?& array['client-address','field-NMI']))
@@ -490,6 +632,9 @@ begin
  then raise insufficient_privilege;end if;
  select t.command into previous from wm_endpoint.amendment_step t where t.batch_id=a.batch_id
    and t.revision<new.revision and t.command->>'itemId'=item order by t.revision desc limit 1;
+ if item=any(wm_endpoint.amendment_equipment_items()) and previous->>'state'='Not Applicable' then
+   positive:='Not Applicable';
+ end if;
  if op='review-draft' then
    if previous->>'action' is distinct from 'review-answer' or previous->>'state' is distinct from positive
      or new.command<>jsonb_build_object('action',op,'revision',new.revision-1,'itemId',item,

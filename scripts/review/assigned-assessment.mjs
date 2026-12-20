@@ -4,7 +4,8 @@ import {activeReview} from '../../public/order-review-policy.js';
 import {amendmentSource} from './amendment-source.mjs';
 import {mandatoryFiles,priceItems,replayAssessment,signatureDates,signedPageItems,stcItems,supportingRule,unsoldExtras,unsoldReason} from './amendment-assessment.mjs';
 
-const matchState=id=>unsoldExtras.includes(id)?'Not Applicable':'Checked';
+const matchState=item=>unsoldExtras.includes(item.itemId)||item.unsoldReason?'Not Applicable':'Checked';
+const pageRule=item=>item.unsoldReason?null:supportingRule(item.itemId);
 
 const need=ok=>{if(!ok)throw Error('Amendment assessment unavailable');};
 const uuid=v=>typeof v==='string'&&/^[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(v);
@@ -14,7 +15,7 @@ const keys=(o,list)=>o&&Object.keys(o).sort().join(',')===list;
 // Only accept a slot and page number with the proof for that rendered page.
 export function assessmentPageProof(input,item,file,page,seal){
   if(item.itemId==='grid-approval')return null;
-  const d=input.documents[file],doc=input.record.documents[file],rule=supportingRule(item.itemId);
+  const d=input.documents[file],doc=input.record.documents[file],rule=pageRule(item);
   if(!Number.isSafeInteger(file)||file<0||file>7||!Number.isSafeInteger(page)||page<1||page>500||
      !d||!doc||d.id!==doc.id||d.eventId!==input.eventId||doc.orderVersion!==1)return null;
   if(item.itemId==='mandatory-documents'){
@@ -67,7 +68,7 @@ function matchReference(original,item,action,seal,grid,stc){
     });
     return {...signed,referenceMethod:'source-reference',comparisons};
   }
-  const rule=supportingRule(item.itemId),file=rule?action.file:0;
+  const rule=pageRule(item),file=rule?action.file:0;
   const shape=rule?(rule.compareSigned?'binding,confirmed,file,itemId,page,proof,revision,signedPage,signedProof,step':
     'binding,confirmed,file,itemId,page,proof,revision,step'):'binding,confirmed,itemId,page,proof,revision,step';
   need(keys(action,shape)&&(!rule||file>0)&&typeof action.proof==='string'&&
@@ -120,13 +121,14 @@ export async function assignedAssessment({tx,args,scope,original,revision,correc
       p.batch,p.until,stamp,p.steps.length,p.steps.at(-1)?.step_id??null,p.available,p.threads,p.grid,p.stc]);
     const items=supported.filter(item=>p.available.includes(item.id)).map(item=>{
       const {id:itemId,value}=item;
-      return {itemId,binding:seal(['signed-item',binding,itemId,value]),state:round?.answers[itemId]?.state??null,
+      return {itemId,binding:seal(['signed-item',binding,itemId,value,item.unsoldReason??null]),state:round?.answers[itemId]?.state??null,
+        ...(item.unsoldReason?{unsoldReason:item.unsoldReason}:{}),
         ...(itemId==='signed-status'?signatureDates(value):{}),
         ...(itemId==='mandatory-documents'?{files:mandatoryFiles(source,item)}:{}),
         revisionNote:null,responses:[],resolutions:[]};
     });
     need(items.length>0&&Object.entries(round?.answers??{}).every(([id,answer])=>
-      answer.state==='Needs Fix'||items.some(item=>item.itemId===id&&item.state===matchState(id))));
+      answer.state==='Needs Fix'||items.some(item=>item.itemId===id&&item.state===matchState(item))));
     for(const [index,c] of history.entries()){
       const thread=p.threads[index],item=items.find(v=>v.itemId===c.itemId);
       need(item&&!pending.has(c.itemId)&&keys(thread,'id,responses')&&thread.id===c.id&&
@@ -158,12 +160,12 @@ export async function assignedAssessment({tx,args,scope,original,revision,correc
   need(action.confirmed===true&&action.revision===current.revision);
   let command,state=null,answered=current.answered,revisionNote=null;
   if(step!=='start')need(item&&action.binding===item.binding&&current.revision>0&&
-    (step==='resolve'?item.state==='Revision':item.state===null||item.state===matchState(itemId)));
+    (step==='resolve'?item.state==='Revision':item.state===null||item.state===matchState(item)));
   if(step==='start'){
     need(keys(action,'binding,confirmed,revision,step')&&action.binding===current.binding&&current.revision===0&&answered===0);
     command={action:'review-start',revision:0};
   }else if(step==='unmatch'){
-    need(keys(action,'binding,confirmed,itemId,revision,step')&&item.state===matchState(itemId));
+    need(keys(action,'binding,confirmed,itemId,revision,step')&&item.state===matchState(item));
     command={action:'review-draft',revision:current.revision,itemId,
       note:'Match removed; current review required.'};
     answered--;
@@ -180,14 +182,14 @@ export async function assignedAssessment({tx,args,scope,original,revision,correc
       revisionNote=action.note.trim();
       command={action:'correction-create',revision:current.revision,itemId,
         request:revisionNote,confirmed:true,assignedTo:'Rep'};
-      if(item.state===matchState(itemId))answered--;
+      if(item.state===matchState(item))answered--;
     }
   }else{
     need(step==='match'&&corrections.openCount===0&&item.state===null);
-    state=matchState(itemId);
+    state=matchState(item);
     answered++;
     command={action:'review-answer',revision:current.revision,itemId,state,...matchReference(original,item,action,seal,staffGrid,staffStc)};
-    if(state==='Not Applicable')command.note=unsoldReason;
+    if(state==='Not Applicable')command.note=item.unsoldReason??unsoldReason;
   }
   const after=await rpc(packet.batch,current.revision,current.stamp,JSON.stringify(command));
   need(after?.batch===packet.batch&&after.acceptedOn===packet.acceptedOn&&same(after.grid,packet.grid)&&same(after.stc,packet.stc)&&

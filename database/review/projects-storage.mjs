@@ -3,6 +3,7 @@
 import {readFileSync} from 'node:fs';
 import {createHash} from 'node:crypto';
 import {pathToFileURL} from 'node:url';
+import {dashboardSql} from './dashboard-sql.mjs';
 
 function source(name,hash){
   const sql=readFileSync(new URL(name+'.sql',import.meta.url),'utf8').replaceAll('\r','');
@@ -42,4 +43,7 @@ end$check$;
 select 'Private Projects functions installed without activation' as result;
 commit;`;
 }
-if(process.argv[1]&&import.meta.url===pathToFileURL(process.argv[1]).href)console.log(projectsStorage());
+if(process.argv[1]&&import.meta.url===pathToFileURL(process.argv[1]).href){
+  const sql=projectsStorage();
+  console.log(process.argv.includes('--dashboard')?dashboardSql(sql,3):sql);
+}

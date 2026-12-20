@@ -3,6 +3,7 @@
 import {createHash} from 'node:crypto';
 import {readFileSync} from 'node:fs';
 import {pathToFileURL} from 'node:url';
+import {dashboardSql} from './dashboard-sql.mjs';
 
 const sources={
   'staff-stock':'d996ace8dca46824ac3a33d0ae1aa64fb1aef6a15f67b02e0854739f80fd3f90',
@@ -58,4 +59,7 @@ end$audit$;
 select 'Private stock and Systems installed without activation' as result;
 commit;`;
 }
-if(process.argv[1]&&import.meta.url===pathToFileURL(process.argv[1]).href)console.log(systemsStorage());
+if(process.argv[1]&&import.meta.url===pathToFileURL(process.argv[1]).href){
+  const sql=systemsStorage();
+  console.log(process.argv.includes('--dashboard')?dashboardSql(sql,2):sql);
+}

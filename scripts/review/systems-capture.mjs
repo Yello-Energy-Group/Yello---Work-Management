@@ -3,7 +3,7 @@
 import * as policy from '../../public/crossover-policy.js';
 import * as admin from '../../public/admin-order-checklist.js';
 import {captureStaffInput} from './staff-bridge-input.mjs';
-import {keys,eligible,need,projectSystems,systemsAuthentication,uuid} from './staff-systems.mjs';
+import {keys,eligible,need,projectSystems,systemsAuthentication,uuid,verifySystemsSnapshot} from './staff-systems.mjs';
 import {stockRegister,readOpeningBalance} from './stock-register.mjs';
 import {bridgeWriter} from './bridge-evidence.mjs';
 
@@ -78,4 +78,46 @@ export async function syncSystemsReview(tx,root,eventId,revision){
   const stamp=await sync(tx,root);
   need(uuid(stamp));
   return stamp;
+}
+
+// Private transaction runner only. The persisted call is the work item. A
+// trusted invocation pins one job and signed event, never a browser revision,
+// supplied outcome or list of customers. A retry must revalidate the sources.
+export async function syncSavedFinalCall(db,root,eventId){
+  need(uuid(root)&&uuid(eventId));
+  return db.transaction(async tx=>{
+    const locked=await tx.query(`select w.source_id,w.source_version from wm_endpoint.root r
+      join wm_endpoint.signed_order w on w.root_id=r.id and w.order_version=1
+      where r.id=$1 and w.event_id=$2 and not exists(
+        select from unnest(array[r.sale_id::text,r.client_id::text]) as ids(ident)
+        where btrim(ident) ~* '^(QA-|HIST-TEST-|(YEG-|CID-)?0*900(0[0-9]{3}|100[0-9])$)')
+      for update of r`,[root,eventId]);
+    need(locked.rows.length===1);
+    await tx.query('select wm_endpoint.require_non_qa_order($1)',[root]);
+    const {source_id:sourceId,source_version:sourceVersion}=locked.rows[0];
+    const key={root,eventId,sourceId,sourceVersion,orderVersion:1};
+    const {rows}=await tx.query(`select i.revision,p.source_digest from wm_endpoint.staff_bridge_input i
+      join wm_endpoint.staff_systems_event c using(event_id,revision)
+      join lateral (
+        select packet.source_digest from wm_endpoint.systems_packet packet
+        join wm_endpoint.staff_bridge_input old using(event_id,revision)
+        where packet.event_id=i.event_id and packet.revision<=i.revision
+          and old.fingerprint=i.fingerprint and old.heads=i.heads
+        order by packet.revision desc limit 1
+      ) p on true
+      where i.event_id=$1 and c.kind='call'
+        and not exists(select from wm_endpoint.staff_bridge_input n where n.event_id=$1 and n.revision>i.revision)
+        and not exists(select from wm_endpoint.readiness a where a.root_id=$2 and a.ready)
+        and not exists(select from wm_endpoint.job_fact f where f.root_id=$2 and f.verified and f.kind in ('completion','signoff'))`,
+      [eventId,root]);
+    if(!rows.length)return false;
+    const revision=Number(rows[0].revision);
+    const current=async()=>need((await tx.query(
+      'select 1 where wm_endpoint.systems_guard($1)=$2',[eventId,rows[0].source_digest])).rows.length===1);
+    await current();
+    const stamp=await syncSystemsReview(tx,root,eventId,revision);
+    need(await verifySystemsSnapshot(tx,key,stamp)===revision);
+    await current();
+    return true;
+  });
 }

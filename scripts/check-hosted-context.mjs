@@ -23,7 +23,7 @@ runtime.push('admin-exchange.mjs','order-review-model.mjs','review-corrections.m
 runtime.push(...['preview-admin-document','preview-admin-order-store','preview-admin-private-store',
   'admin-review-action','admin-review','admin-selection','staff-grid','staff-stc','job-instruction','staff-accounts',
   'assigned-assessment','amendment-assessment','amendment-source','preview-bridge-intake','staff-inventory','stock-evidence','stock-register',
-  'admin-order-store','bridge-intake','bridge-accounts','bridge-resolutions','bridge-staff','bridge-staff-events'
+  'admin-order-store','bridge-intake','bridge-accounts','bridge-resolutions','bridge-staff','bridge-staff-events','staff-bridge-input'
 ].map(name=>'review/'+name+'.mjs'));
 const sourceFiles=['package.json','package-lock.json',...[...assets,...serverPolicies].map(name=>'public/'+name),...runtime.map(name=>'scripts/'+name)];
 const root=new URL('../',import.meta.url);
@@ -62,7 +62,7 @@ for(const [,path] of (await read('public/db-index.html')).matchAll(/(?:src|href)
   assert.ok(assets.includes(path),'Native HTML asset omitted from context');
 }
 assert.ok(!sourceFiles.some(name=>/fixture|\/tests\/|client-api|revocation-store|start-local|serve-native-hosted|sample-orders|client-model|admin-actions|bridge-action|bridge-evidence/i.test(name)));
-for(const reader of ['bridge-staff-events','staff-inventory','stock-evidence','stock-register'])await import('./review/'+reader+'.mjs');
+for(const reader of ['bridge-staff-events','staff-bridge-input','staff-inventory','stock-evidence','stock-register'])await import('./review/'+reader+'.mjs');
 console.log('Protected Docker context contains the explicit Finance and native read dependency graph, non-root launcher and locked dependency.');
 if(process.argv.length===3&&process.argv[2]==='--package-only')process.exit(0);
 

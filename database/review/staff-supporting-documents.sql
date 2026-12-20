@@ -90,8 +90,10 @@ begin
    or exists(select from pg_proc p cross join lateral aclexplode(p.proacl) g where p.oid in(a,d)
      and g.grantee<>p.proowner and (g.is_grantable or g.grantor<>p.proowner or
        g.grantee<>case when p.oid=a then 'authenticated'::regrole else 'wm_preview_app'::regrole end))
-   or (select encode(sha256(convert_to(prosrc,'UTF8')),'hex') from pg_proc where oid=a)
-      is distinct from 'd6c949e9a3add82de205376d99ab7a828e9d62c487d386a69af80c0f2a92ad46'
+   -- Same reviewed selector with LF in source control and CRLF on the test project.
+   or not exists(select from pg_proc where oid=a and encode(sha256(convert_to(prosrc,'UTF8')),'hex') in
+      ('d6c949e9a3add82de205376d99ab7a828e9d62c487d386a69af80c0f2a92ad46',
+       '86f350c4bd30e31dd47fa0ccabdbfc02d5d09d7b452482144070479170c73dc9'))
    or (select encode(sha256(convert_to(prosrc,'UTF8')),'hex') from pg_proc where oid=d)
       is distinct from '5ca40b7e2e2594edc3526b91cf9a46e272ca7f0ddcea67efad2f057afd0d716c'
    or not exists(select from pg_trigger where tgrelid='sales_intake.receipt'::regclass
@@ -112,8 +114,11 @@ begin
        and not exists(select from sales_intake.qa_monday_preflight h where h.lead_id=q.lead_id or h.client_id=q.client_id)
    ) then '{"staffEvidence":true}'::jsonb else '{}'::jsonb end$capability$||marker);
  if src=pg_get_functiondef(a) then raise exception 'Assignment projection unavailable';end if;
- execute src;
- if (select proacl from pg_proc where oid=a) is distinct from before_acl then raise exception 'Assignment privileges changed';end if;
+ execute replace(src,chr(13)||chr(10),chr(10));
+ if (select proacl from pg_proc where oid=a) is distinct from before_acl or
+    (select encode(sha256(convert_to(prosrc,'UTF8')),'hex') from pg_proc where oid=a)
+      is distinct from 'cace895fc798ff766495b1530b300bc084f96fc432c81562fca7df59d2f7df7a'
+ then raise exception 'Unexpected assignment upgrade';end if;
 
  -- Keep the exact manager, assignment, session, digest and current order
  -- checks. The extra labels also require the receipt's staff origin audit.
@@ -130,7 +135,7 @@ begin
           and c.provenance='Staff '||i.approval_path||' receipt '||i.receipt_id::text||' from qualification '||q.event_id::text
       )))$documents$);
  if src=pg_get_functiondef(d) then raise exception 'Document projection unavailable';end if;
- execute src;
+ execute replace(src,chr(13)||chr(10),chr(10));
  if (select proacl from pg_proc where oid=d) is distinct from before_acl or
     (select encode(sha256(convert_to(prosrc,'UTF8')),'hex') from pg_proc where oid=d)
       is distinct from 'a855f1cf2b82014ec4fe80297524bd5470e4cff31024015256736fddf1f9cca2'

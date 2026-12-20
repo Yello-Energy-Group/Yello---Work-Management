@@ -2088,7 +2088,95 @@ async function assignedProjectReview(host,route,record,view){
   }catch{if(route.reviewPosition)delete route.reviewPosition.draft;}
 }
 
-function order(route,r,protectedReadOnly,view,canAllocate=false) {
+// Same order and version as Job Crossover Check. Never infer a Systems
+// assignment from the session's Management role or expose staff controls
+// from the read-only intake response alone.
+async function systemsPanel(host,route,r,view){
+  const path='/api/systems-review/'+r.id+'/'+r.sourceVersion+'/1';
+  const headers={'X-WM-Systems':'1'};
+  const selected=route.page.startsWith('check-')?route.page.slice(6):null;
+  const open=()=>valid(view)&&host.isConnected;
+  const unavailable=()=>host.replaceChildren(node('p','Systems review unavailable. Reopen the order to check access and current evidence.'),
+    link('Back to order',routeHash(route.section,r,'client')));
+  let data;
+  try{data=await request(view,path,{headers});}
+  catch{if(selected&&open())unavailable();return;}
+  if(!open())return;
+  if(!selected){
+    host.replaceChildren(link('Cross Bridge · '+data.progress+'%',routeHash(route.section,r,'check-order')));
+    return;
+  }
+  function render(){
+    const current=data.checks.find(c=>c.key===selected);
+    if(!current&&selected!=='submit')return unavailable();
+    const nav=node('nav',null,'mg-status-filters');
+    nav.setAttribute('aria-label','Project checks');
+    for(const [i,c] of [...data.checks,{key:'submit',label:'Submit to Projects',state:'Locked'}].entries()){
+      const choice=link((i+1)+'. '+c.label+' · '+c.state,routeHash(route.section,r,'check-'+c.key));
+      if(c.key===selected)choice.setAttribute('aria-current','page');
+      nav.append(choice);
+    }
+    host.replaceChildren(link('Back to order',routeHash(route.section,r,'client')),
+      node('h2',r.signed.clientName),node('h3','Cross Bridge checks · '+data.progress+'%'),nav);
+    if(!current){
+      host.append(node('p',data.progress===100?'Review complete. Projects submission is unavailable. A separate YES is required.':
+        'Complete all eight checks and Final Rep Voice first.'));
+      return;
+    }
+    const source={order:'project',products:'products',pricing:'price',grid:'grid',stc:'documents',
+      inventory:'products',documents:'documents',notes:'client'}[selected];
+    host.append(node('h3',current.label),node('p',current.state));
+    if(source)host.append(link('Open order source',routeHash(route.section,r,source)));
+    if(selected==='products'||selected==='inventory'){
+      host.append(table([['Signed product',p=>p.name],['Quantity',p=>p.quantity],['Capacity',p=>p.capacity]],r.signed.products));
+    }
+    if(selected==='grid')host.append(details([['NMI',r.signed.nmi]]));
+    for(const value of current.values)host.append(node('p',value));
+    if(current.state==='New'){
+      host.append(node('p',selected==='call'?'Verify all eight checks before the final rep call.':'Waiting for the required evidence.'));
+      return;
+    }
+    if(selected==='notes'&&!current.values.length)host.append(node('p','No install notes supplied.'));
+    if(current.state!=='Pending')return;
+    const voice=selected==='call',form=node('form'),submit=node('button',voice?'Confirm final rep call':'Verify '+current.label,'sales-button primary');
+    const note=node('textarea');
+    if(voice){
+      const label=node('label','Rep call outcome');
+      note.required=true;note.maxLength=500;
+      const draft=route.reviewPosition?.draft;
+      if(draft?.systemsBinding===data.binding)note.value=draft.note;
+      note.oninput=()=>{if(route.reviewPosition)route.reviewPosition.draft={systemsBinding:data.binding,note:note.value};};
+      label.append(note);form.append(label);
+    }
+    submit.type='submit';form.append(submit);host.append(form);
+    form.onsubmit=async event=>{
+      event.preventDefault();
+      if(!open()||!form.isConnected||submit.disabled||(voice&&!note.value.trim()))return;
+      submit.disabled=note.disabled=true;
+      const action=voice?{action:'crossover-rep-call',confirmed:true,note:note.value.trim()}:
+        {action:'crossover-verify',key:selected};
+      try{
+        const next=await request(view,path,{method:'POST',headers:{...headers,'Content-Type':'application/json'},
+          body:JSON.stringify({...action,binding:data.binding})});
+        if(!open()||!form.isConnected)return;
+        if(!next.checks.some(c=>c.key===selected&&c.state==='Done'))throw Error();
+        if(route.reviewPosition)delete route.reviewPosition.draft;
+        data=next;render();
+      }catch{if(open())unavailable();}
+    };
+  }
+  render();
+}
+function order(route,r,protectedReadOnly,view,canAllocate=false,canCheck=false) {
+  const systems=protectedNative&&protectedReadOnly&&canCheck&&route.section==='job-crossover-check'&&
+    route.area==='admin'&&r.id===route.id&&route.version==='?sourceVersion='+r.sourceVersion+'&orderVersion=1'&&
+    r.orderVersion===1&&r.releaseCurrent===false&&r.signed.kind==='Approved Submission'&&r.signed.outstanding?.length===0;
+  if(route.section==='job-crossover-check'&&route.page?.startsWith('check-')){
+    if(!systems)return node('p','Systems review unavailable.');
+    const host=node('section');host.append(node('p','Checking current evidence…'));
+    void systemsPanel(host,route,r,view);
+    return host;
+  }
   const block=node('section'),s=r.signed,page=route.page||'client',tabs=node('nav',null,'mg-status-filters');
   for(const [slug,label] of Object.entries(orderPages))tabs.append(link(label,routeHash(route.section,r,slug)));
   block.append(link('Back to register',routeHash(route.section==='job-source'?'job-management':route.section)),node('h2',s.clientName),tabs);
@@ -2132,6 +2220,10 @@ function order(route,r,protectedReadOnly,view,canAllocate=false) {
        s.kind==='Approved Submission'&&s.outstanding?.length===0){
       const control=node('div');block.append(control);
       void instructionForm(control,r,view,true);
+    }
+    if(systems){
+      const entry=node('div');block.append(entry);
+      void systemsPanel(entry,{...route,page:'client'},r,view);
     }
     void assignedProjectReview(block,route,r,view);
   }
@@ -2314,7 +2406,7 @@ async function mount(draft,previousReview){
       else if(route.area==='payments')content=payments(route,data,view,protectedReadOnly);
       else if(route.area==='activity')content=await activity(route,data,view,session.actor,draft,protectedReadOnly);
       else if(!route.id && route.area==='clients')content=salesScreen(route,data.records,view);
-      else if(route.id)content=route.section==='job-source'?order(route,data.job,protectedReadOnly):route.area==='job-workspace'?job(data.job,session.role,view,protectedReadOnly,session.jobInstructions===true):order(route,data.record,protectedReadOnly,view,session.role==='management'&&session.jobInstructions===true);
+      else if(route.id)content=route.section==='job-source'?order(route,data.job,protectedReadOnly):route.area==='job-workspace'?job(data.job,session.role,view,protectedReadOnly,session.jobInstructions===true):order(route,data.record,protectedReadOnly,view,session.role==='management'&&session.jobInstructions===true,session.role==='management'&&session.systemsReview===true);
       else content=register(route,data.records||data.jobs,view);
     }
     if(!valid(view))return;

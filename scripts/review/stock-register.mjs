@@ -152,7 +152,7 @@ export async function readOpeningBalance({db,authorize},session,sku){
   });
 }
 
-export function stockRegister({db,authorize}){
+export function stockRegister({db,authorize,onReserve}){
   need(typeof db?.transaction==='function'&&typeof authorize==='function');
   return async function save(session,input){
     const request=structuredClone(input);
@@ -197,6 +197,9 @@ export function stockRegister({db,authorize}){
         }else if(operation==='confirm'){
           need(request.contractDigest===order.contractDigest);
           await confirm(tx,order,id,request.lines);
+          // A private crossover reservation prepares its review before commit.
+          // Retries return their receipt without replaying source changes.
+          if(onReserve!==undefined)await onReserve(tx,key.root,key.eventId);
         }else await finish(tx,key,request);
       }
       need(same(who,await identity()));

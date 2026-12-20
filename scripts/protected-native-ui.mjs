@@ -162,7 +162,11 @@ export function createProtectedNativeUi(capability,{financeEntry=false}={}){
         }
         const archiveCapability=Object.keys(archives).length?{archives}:{};
         return json(response,{...session,output:{actor,role,protectedReadOnly:true,...archiveCapability,
+          ...(role==='management'&&capability.systemsReview?{systemsReview:true}:{}),
           ...(role==='management'&&capability.jobInstruction?{jobInstructions:true}:{})}});
+      }
+      if(path?.startsWith('/api/systems-review/')&&path===request.url&&capability.systemsReview){
+        return json(response,await capability.systemsReview(request,id));
       }
       if(path?.startsWith('/api/job-instruction/')&&path===request.url&&capability.jobInstruction){
         return json(response,await capability.jobInstruction(request,id));

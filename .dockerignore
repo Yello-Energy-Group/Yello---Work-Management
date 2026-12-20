@@ -80,3 +80,4 @@ scripts/**
 !scripts/review/bridge-staff-events.mjs
 !scripts/review/staff-bridge-input.mjs
 !scripts/review/staff-systems.mjs
+!scripts/review/systems-interface.mjs

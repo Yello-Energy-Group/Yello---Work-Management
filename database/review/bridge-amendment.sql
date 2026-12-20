@@ -39,7 +39,7 @@ create function wm_endpoint.amendment_items() returns text[]
    'grid-approval','pv-design','battery-location','pv-match','battery-match','racking-match','extra-product-match',
    'stc-correct','stc-product','stc-client','stc-site',
    'price-Total Price','price-OFP Balance','price-Extra Balance','price-Deposit','final-balance',
-   'mandatory-documents','field-Site Instructions / Rep Advice']
+   'extras-given','extras-match','mandatory-documents','field-Site Instructions / Rep Advice']
 $items$;
 revoke all on function wm_endpoint.amendment_items()
  from public,anon,authenticated,service_role,wm_preview_app;
@@ -362,6 +362,62 @@ create function wm_endpoint.amendment_stc_match(proof jsonb,original uuid,cmd js
 $compare$;
 revoke all on function wm_endpoint.amendment_stc_match(jsonb,uuid,jsonb,integer)
  from public,anon,authenticated,service_role,wm_preview_app;
+-- Use the same exact signed arithmetic for the five pricing checks and
+-- the separate manual no-extras disposition. A deposit term proves no receipt.
+create function wm_endpoint.amendment_price_checks(e uuid,original uuid, out prices_ok boolean,out extras_ok boolean)
+ language plpgsql stable security invoker set search_path=pg_catalog,pg_temp as $prices$
+declare
+ src record;terms jsonb;
+ price_keys constant text[]:=array['Discount Applied','OFP Balance','Total Extras','Extras Included / Discount',
+   'Extra Balance','Final OFP Balance','Payment Notes'];
+begin
+ prices_ok:=false;extras_ok:=false;
+ select w.snapshot,v.price_details,v.deposit_cents,v.verified_items,v.verified_items->'Deposit Checked' as deposit_checked,
+    p.confirmations='{"signature":true,"productsQuantities":true,"customerSite":true,"prices":true,"revisionAmendments":true}'::jsonb as attested
+ into src from wm_endpoint.signed_order w
+ join wm_endpoint.first_direct_intake i on i.event_id=w.event_id and i.source_id=w.source_id and i.approval_path='direct'
+ join sales_intake.signed_submission s on s.id=w.source_id and s.revision=w.source_version
+ join wm_endpoint.bridge_sales_documents d on d.event_id=w.event_id and d.submission=s.id
+ join sales_intake.rep_contract f on f.id=s.id and f.actor=s.rep
+ join sales_intake.pdf_attestation p on p.submission=f.id and p.reviewer=f.actor
+   and p.session_id=f.session_id and p.accepted_on=s.accepted_on
+ join sales_intake.rep_verification v on v.submission=f.id and v.actor=f.actor
+   and v.session_id=f.session_id and v.digest=d.contract_sha256
+ where w.event_id=e and w.source_id=original and w.order_version=1;
+ if not found then return;end if;
+ terms:=src.price_details;
+ prices_ok:=(src.snapshot->>'paymentMethod' in ('Cash','Bank','Bank + Cash')
+   and src.snapshot->'extras'='[]'::jsonb and src.deposit_checked='true'::jsonb
+   and src.deposit_cents between 0 and 99999999999999
+   and jsonb_typeof(terms)='object' and terms ?& price_keys and terms-price_keys='{}'::jsonb
+   and (terms->'Payment Notes'='null'::jsonb or (jsonb_typeof(terms->'Payment Notes')='string'
+     and terms->>'Payment Notes' ~ '[^[:space:]]' and length(terms->>'Payment Notes')<=1500))
+   and not exists(select from unnest(array['priceCents','ofpCents','stcCents']) k
+     where jsonb_typeof(src.snapshot->k) is distinct from 'number' or src.snapshot->>k !~ '^[0-9]{1,14}$')
+   and not exists(select from jsonb_each(terms) where key<>'Payment Notes'
+     and (jsonb_typeof(value)<>'number' or value::text !~ '^[0-9]{1,14}$'))
+   and (terms->>'OFP Balance')::bigint=(src.snapshot->>'priceCents')::bigint-(src.snapshot->>'stcCents')::bigint
+     -(terms->>'Discount Applied')::bigint-src.deposit_cents
+   and (terms->>'Total Extras')::bigint=0 and (terms->>'Extras Included / Discount')::bigint=0
+   and (terms->>'Extra Balance')::bigint=0 and terms->'Final OFP Balance'=terms->'OFP Balance') is true;
+ extras_ok:=(prices_ok and src.attested and src.verified_items->'Total Extras'='true'::jsonb
+   and src.verified_items->'Extras Included / Discount'='true'::jsonb
+   and src.verified_items->'Extra Balance'='true'::jsonb and src.verified_items->'Final OFP Balance'='true'::jsonb) is true;
+exception when data_exception then prices_ok:=false;extras_ok:=false;
+end$prices$;
+revoke all on function wm_endpoint.amendment_price_checks(uuid,uuid)
+ from public,anon,authenticated,service_role,wm_preview_app;
+create function wm_endpoint.amendment_extras_match(e uuid,original uuid,cmd jsonb,prior integer) returns boolean
+ language sql stable security invoker set search_path=pg_catalog,pg_temp as $extras$
+ select (cmd->>'itemId' in ('extras-given','extras-match')
+   and cmd->>'location' ~ '^Page ([1-9][0-9]?|[1-4][0-9]{2}|500)$'
+   and cmd=jsonb_build_object('action','review-answer','revision',prior,'itemId',cmd->>'itemId','state','Not Applicable',
+     'note','Signed order lists no extras and all extras amounts are zero.',
+     'referenceMethod','source-reference','documentId',original,'location',cmd->>'location')
+   and (wm_endpoint.amendment_price_checks(e,original)).extras_ok) is true
+$extras$;
+revoke all on function wm_endpoint.amendment_extras_match(uuid,uuid,jsonb,integer)
+ from public,anon,authenticated,service_role,wm_preview_app;
 -- Only a fresh check on the same item can clear its hold. Never recycle a
 -- previously prepared batch or use a new check to close a Rep correction.
 create function wm_endpoint.amendment_blocked(k uuid,b uuid) returns boolean
@@ -381,8 +437,11 @@ create function wm_endpoint.amendment_blocked(k uuid,b uuid) returns boolean
    select from wm_endpoint.amendment_scope f join wm_endpoint.amendment_step t using(batch_id)
    where f.prior_event=a.prior_event and (b is null or f.batch_id=b) and t.journal_no>d.journal_no
      and t.command->>'action'='review-answer' and t.command->>'itemId'=d.command->>'itemId'
-     and t.command->>'state'='Checked' and t.command->>'referenceMethod'='source-reference'
-     and case when t.command->>'itemId'='grid-approval'
+     and t.command->>'referenceMethod'='source-reference'
+     and case when t.command->>'itemId' in ('extras-given','extras-match')
+       then wm_endpoint.amendment_extras_match(w.event_id,w.source_id,t.command,t.revision-1)
+       when t.command->>'state' is distinct from 'Checked' then false
+       when t.command->>'itemId'='grid-approval'
        then wm_endpoint.amendment_grid_match(wm_endpoint.amendment_grid_source(w.event_id),t.command,t.revision-1)
        when t.command->>'itemId' in ('stc-correct','stc-product','stc-client','stc-site')
        then wm_endpoint.amendment_stc_match((select s.proof from current_stc s where s.event_id=w.event_id),
@@ -401,6 +460,7 @@ create function wm_endpoint.capture_amendment_step() returns trigger
 declare
  a record;previous jsonb;op text:=new.command->>'action';assignee uuid;expiry timestamptz;
  original uuid;latest integer;item text:=new.command->>'itemId';
+ positive text:=case when item in ('extras-given','extras-match') then 'Not Applicable' else 'Checked' end;
  whitespace constant text:=U&'\0009\000A\000B\000C\000D\0020\00A0\1680\2000\2001\2002\2003\2004\2005\2006\2007\2008\2009\200A\2028\2029\202F\205F\3000\FEFF';
 begin
  select s.*,w.root_id,w.source_id into strict a from wm_endpoint.amendment_scope s
@@ -409,6 +469,9 @@ begin
  if exists(select from wm_endpoint.amendment_open_correction c where c.root_id=a.root_id
      and (c.batch_id<>new.batch_id or (op<>'correction-resolve' and c.item_id=item)))
    or (op in ('review-finalise','review-request-change') and wm_endpoint.amendment_blocked(a.root_id,new.batch_id))
+ then raise insufficient_privilege;end if;
+ if item in ('extras-given','extras-match') and op='review-answer' and new.command->>'state' is distinct from 'Needs Fix'
+   and not wm_endpoint.amendment_extras_match(a.prior_event,a.source_id,new.command,new.revision-1)
  then raise insufficient_privilege;end if;
  if item in ('stc-correct','stc-product','stc-client','stc-site') and op='review-answer' and new.command->>'state'='Checked'
    and (not wm_endpoint.amendment_stc_match(wm_endpoint.amendment_stc_source(a.prior_event),a.source_id,new.command,new.revision-1)
@@ -428,13 +491,13 @@ begin
  select t.command into previous from wm_endpoint.amendment_step t where t.batch_id=a.batch_id
    and t.revision<new.revision and t.command->>'itemId'=item order by t.revision desc limit 1;
  if op='review-draft' then
-   if previous->>'action' is distinct from 'review-answer' or previous->>'state' is distinct from 'Checked'
+   if previous->>'action' is distinct from 'review-answer' or previous->>'state' is distinct from positive
      or new.command<>jsonb_build_object('action',op,'revision',new.revision-1,'itemId',item,
        'note','Match removed; current review required.')
    then raise insufficient_privilege;end if;
  else
    if op='correction-create' and ((previous is not null and (previous->>'action' in ('review-draft','correction-resolve')
-       or (previous->>'action'='review-answer' and previous->>'state'='Checked')) is not true)
+       or (previous->>'action'='review-answer' and previous->>'state'=positive)) is not true)
      or jsonb_typeof(new.command->'request') is distinct from 'string'
      or new.command<>jsonb_build_object('action',op,'revision',new.revision-1,'itemId',item,
        'request',btrim(new.command->>'request',whitespace),'confirmed',true,'assignedTo','Rep'))

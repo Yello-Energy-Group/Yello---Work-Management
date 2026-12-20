@@ -19,11 +19,19 @@ const supporting=new Map([
 ]);
 export const supportingRule=id=>supporting.get(id);
 export const priceItems=Object.freeze(['price-Total Price','price-OFP Balance','price-Extra Balance','price-Deposit','final-balance']);
+export const unsoldExtras=Object.freeze(['extras-given','extras-match']);
+export const unsoldReason='Signed order lists no extras and all extras amounts are zero.';
+function noExtras(record){
+  const contract=record.contracts[0],p=contract.price;
+  return record.contracts.length===1&&Array.isArray(contract.extras)&&contract.extras.length===0&&
+    record.crossover?.extras===undefined&&p['Total Extras']===0&&p['Extras Included / Discount']===0&&
+    p['Extra Balance']===0&&Number.isFinite(p['OFP Balance'])&&p['Final OFP Balance']===p['OFP Balance'];
+}
 const productItems=['pv-match','battery-match','racking-match','extra-product-match'];
 const instructions='field-Site Instructions / Rep Advice';
 export const stcItems=Object.freeze(['stc-correct','stc-product','stc-client','stc-site']);
 const signedItems=['Email 1','Contact 1','Site Type','System Type','Phase Type','Roof Type','Height','Building Type']
-  .map(key=>'field-'+key).concat(priceItems,productItems,'signed-status',instructions,'mandatory-documents','grid-approval',stcItems,...supporting.keys());
+  .map(key=>'field-'+key).concat(priceItems,unsoldExtras,productItems,'signed-status',instructions,'mandatory-documents','grid-approval',stcItems,...supporting.keys());
 const present=(v,max=300)=>typeof v==='string'&&supplied(v)&&[...v].length<=max&&
   !/^(?:unknown|n\/a|not applicable|unavailable|-|—)$/i.test(v.trim());
 
@@ -104,6 +112,8 @@ export function signedPageItems(source,original){
       return validSourceDate(signedOn)&&validSourceDate(submittedOn)&&signedOn<=submittedOn;
     }
     if(productItems.includes(item.id))return !item.optional&&item.value.length>0&&item.value.every(completeProduct);
+    if(unsoldExtras.includes(item.id))return !!amounts&&item.optional&&noExtras(source)&&
+      Array.isArray(original.snapshot.extras)&&noExtras(original.record);
     if(priceItems.includes(item.id)){
       if(!amounts)return false;
       if(item.id==='final-balance'){
@@ -148,6 +158,15 @@ function validate(c,revision){
 
 function apply(record,actor,command,prior){
   validate(command,record.revision);
+  // The staff RPC checks the original rep's declaration. Preserve the same
+  // signed-page requirement and precise reason when replaying the journal.
+  if(command.action==='review-answer'&&unsoldExtras.includes(command.itemId)&&command.state!=='Needs Fix'){
+    check(command.state==='Not Applicable'&&command.note===unsoldReason&&noExtras(record)&&
+      command.referenceMethod==='source-reference'&&command.documentId===record.contractEvidence.documentId&&
+      record.contractEvidence.version===1&&record.documents.some(d=>d.id===command.documentId&&
+        d.label==='Signed Contract'&&d.bytes>0)&&/^Page ([1-9][0-9]?|[1-4][0-9]{2}|500)$/.test(command.location)&&
+      Object.keys(command).length===8);
+  }
   const previous=activeReview(record),before=previous?.firstFindings?.[command.itemId];
   if(command.action==='correction-resolve'){
     // Only replay the assigned manager's committed decision. A resolution
@@ -170,7 +189,8 @@ function apply(record,actor,command,prior){
     // cannot create a correction or withdraw a match without its SQL guards.
     check(prior&&previous&&!previous.finalizedAt);
     const answer=previous.answers[command.itemId],at=new Date(prior.recorded_at).toISOString();
-    check(answer?.state==='Checked'||(!answer&&command.action==='correction-create'));
+    check(answer?.state==='Checked'||(answer?.state==='Not Applicable'&&unsoldExtras.includes(command.itemId))||
+      (!answer&&command.action==='correction-create'));
     if(command.action==='correction-create'){
       updateCorrection(record,command,{role:'management',actor},()=>{});
       const correction=record.reviewCorrections.at(-1);

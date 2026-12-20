@@ -10,7 +10,7 @@ do $guard$begin
  or not exists(select from pg_proc p
    where p.oid='wm_access.wm_amendment_progress(text,uuid,uuid,uuid,uuid,integer)'::regprocedure
    and p.proowner='postgres'::regrole and p.prosecdef and p.proconfig=array['search_path=pg_catalog, pg_temp']
-   and encode(sha256(convert_to(p.prosrc,'UTF8')),'hex')='3850c3494906e63740bf74968d421bb6a756c47bea886837b92222435b27c685')
+   and encode(sha256(convert_to(p.prosrc,'UTF8')),'hex')='cfc9a0bff3380f1621f9b0c73d3ab6ee9a23bb6bb4fd838744b3e7e5ca04a575')
  then raise exception 'Unexpected amendment progress service';end if;
 end$guard$;
 do $install$begin execute replace($src$
@@ -26,7 +26,7 @@ declare
  sources jsonb:='{}';grid jsonb:='null';grid_read jsonb;
  stc_read jsonb:='null';stc jsonb:='null';
  stc_ids constant text[]:=array['stc-correct','stc-product','stc-client','stc-site'];
- terms jsonb;prices_ok boolean:=false;
+ prices_ok boolean;extras_ok boolean;
  product jsonb;category text;prompt text;flag text;capacity text;system_type text;
  groups_seen text[]:='{}';invalid_prompts text[]:='{}';sold_prompts text[]:='{}';
  product_ids constant text[]:=array['pv-match','battery-match','racking-match','extra-product-match'];
@@ -34,8 +34,7 @@ declare
    'not selected','not used','awaiting','select yes or no','no instructions recorded',
    'unknown','n/a','not applicable','unavailable','-','—'];
  price_ids constant text[]:=array['price-Total Price','price-OFP Balance','price-Extra Balance','price-Deposit','final-balance'];
- price_keys constant text[]:=array['Discount Applied','OFP Balance','Total Extras','Extras Included / Discount',
-   'Extra Balance','Final OFP Balance','Payment Notes'];
+ extras_ids constant text[]:=array['extras-given','extras-match'];
  pending_count integer;unanswered integer;
  whitespace constant text:=U&'\0009\000A\000B\000C\000D\0020\00A0\1680\2000\2001\2002\2003\2004\2005\2006\2007\2008\2009\200A\2028\2029\202F\205F\3000\FEFF';
 begin
@@ -64,8 +63,7 @@ begin
  for update of a,g;
 
  select w.source_id,w.snapshot,s.accepted_on,s.recorded_at,d.contract_sha256,d.supporting,v.admin_details,
-   v.verified_items,p.confirmations='{"signature":true,"productsQuantities":true,"customerSite":true,"prices":true,"revisionAmendments":true}'::jsonb as attested,
-   v.price_details,v.deposit_cents,v.verified_items->'Deposit Checked' as deposit_checked
+   v.verified_items,p.confirmations='{"signature":true,"productsQuantities":true,"customerSite":true,"prices":true,"revisionAmendments":true}'::jsonb as attested
  into strict src from wm_endpoint.signed_order w
  join sales_intake.signed_submission s on s.id=w.source_id and s.revision=w.source_version
  join wm_endpoint.bridge_sales_documents d on d.event_id=w.event_id and d.submission=s.id
@@ -120,26 +118,8 @@ begin
    stc_read:=wm_endpoint.amendment_stc_read(n,x,y,z,e,rev);
    stc:=coalesce(stc_read->'metadata','null'::jsonb);
  end if;
- -- Only the complete signed no-extras terms qualify for these five checks.
- -- ofpCents is the distinct OFP price. A deposit term proves no receipt.
- terms:=src.price_details;
- begin
-   prices_ok:=(src.snapshot->>'paymentMethod' in ('Cash','Bank','Bank + Cash')
-     and src.snapshot->'extras'='[]'::jsonb and src.deposit_checked='true'::jsonb
-     and src.deposit_cents between 0 and 99999999999999
-     and jsonb_typeof(terms)='object' and terms ?& price_keys and terms-price_keys='{}'::jsonb
-     and (terms->'Payment Notes'='null'::jsonb or (jsonb_typeof(terms->'Payment Notes')='string'
-       and terms->>'Payment Notes' ~ '[^[:space:]]' and length(terms->>'Payment Notes')<=1500))
-     and not exists(select from unnest(array['priceCents','ofpCents','stcCents']) k
-       where jsonb_typeof(src.snapshot->k) is distinct from 'number' or src.snapshot->>k !~ '^[0-9]{1,14}$')
-     and not exists(select from jsonb_each(terms) where key<>'Payment Notes'
-       and (jsonb_typeof(value)<>'number' or value::text !~ '^[0-9]{1,14}$'))
-     and (terms->>'OFP Balance')::bigint=(src.snapshot->>'priceCents')::bigint-(src.snapshot->>'stcCents')::bigint
-       -(terms->>'Discount Applied')::bigint-src.deposit_cents
-     and (terms->>'Total Extras')::bigint=0 and (terms->>'Extras Included / Discount')::bigint=0
-     and (terms->>'Extra Balance')::bigint=0 and terms->'Final OFP Balance'=terms->'OFP Balance') is true;
- exception when data_exception then prices_ok:=false;
- end;
+ select c.prices_ok,c.extras_ok into strict prices_ok,extras_ok
+ from wm_endpoint.amendment_price_checks(e,src.source_id) c;
  -- Mirror amendment-source's sold groups. A single incomplete line prevents
  -- matching that prompt, including any repeated models and numbered inverters.
  system_type:=src.snapshot->>'systemType';
@@ -208,6 +188,10 @@ begin
      then available:=array_append(available,field_id);end if;
      continue;
    end if;
+   if field_id=any(extras_ids) then
+     if extras_ok then available:=array_append(available,field_id);end if;
+     continue;
+   end if;
    if field_id=any(price_ids) then
      if prices_ok then available:=array_append(available,field_id);end if;
      continue;
@@ -239,7 +223,8 @@ begin
  if exists(select from wm_endpoint.amendment_step k where k.batch_id=batch
      and k.command->>'itemId'=any(wm_endpoint.amendment_items())
      and ((not (k.command->>'itemId'=any(available))
-       and (k.command->>'action'='correction-create' or k.command->>'state'='Checked'))
+       and (k.command->>'action'='correction-create' or k.command->>'state'='Checked'
+         or (k.command->>'itemId'=any(extras_ids) and k.command->>'state'='Not Applicable')))
        or (k.command->>'itemId'='grid-approval' and k.command->>'state'='Checked'
          and not wm_endpoint.amendment_grid_match(grid,k.command,k.revision-1))
        or (k.command->>'itemId'=any(support_ids) and k.command->>'state'='Checked'
@@ -255,7 +240,7 @@ begin
    if head=0 then
      if cmd<>jsonb_build_object('action','review-start','revision',0) then raise insufficient_privilege;end if;
    elsif (item=any(available)) is not true and
-     (item=any(stc_ids) or item=any(price_ids) or item=any(product_ids)
+     (item=any(stc_ids) or item=any(price_ids) or item=any(extras_ids) or item=any(product_ids)
        or item in ('grid-approval','pv-design','battery-location','signed-status','field-Site Instructions / Rep Advice')
        or cmd->>'action' is distinct from 'review-answer' or cmd->>'state' is distinct from 'Needs Fix') then
      raise insufficient_privilege;
@@ -282,6 +267,8 @@ begin
        or jsonb_typeof(cmd->'note') is distinct from 'string' or btrim(cmd->>'note',whitespace)=''
        or length(cmd->>'note')>2000
      then raise insufficient_privilege;end if;
+   elsif item=any(extras_ids) then
+     if not wm_endpoint.amendment_extras_match(e,src.source_id,cmd,head) then raise insufficient_privilege;end if;
    elsif cmd->>'state'='Checked' and item=any(stc_ids) then
      if not wm_endpoint.amendment_stc_match(stc,src.source_id,cmd,head)
      then raise insufficient_privilege;end if;

@@ -4,9 +4,9 @@ import {stcResult} from './review/staff-stc.mjs';
 const orderText='select wm_access.wm_admin_order($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14) as result';
 const spec={
  amendmentStep:['wm_amendment_step','text,uuid,uuid,uuid,uuid,int4,uuid,int4,text,jsonb',
-  'plpgsql','off',1048576,'c390c38e334cec87aa3f27a9bac25d22fe94a14625ce183b0ba11166408fc69e'],
+  'plpgsql','off',1048576,'4ec2aad13965d53bd18bcaddfca621d90bd9a849d0580010d1edada706ad5ad1'],
  amendmentProgress:['wm_amendment_progress','text,uuid,uuid,uuid,uuid,int4',
-  'plpgsql','off',1024,'3850c3494906e63740bf74968d421bb6a756c47bea886837b92222435b27c685'],
+  'plpgsql','off',1024,'cfc9a0bff3380f1621f9b0c73d3ab6ee9a23bb6bb4fd838744b3e7e5ca04a575'],
  staffAccounts:['wm_staff_accounts','text,uuid,uuid,uuid,uuid,int4,text,text,uuid,uuid,text',
   'plpgsql','off',1024,'34171377d465b1430ff030acb7723f32477b583dc18760f3ff5bf033cdbd3cee'],
  staffStc:['wm_staff_stc','text,uuid,uuid,uuid,uuid,int4,text,text,uuid,jsonb',

@@ -2,7 +2,9 @@
 import {isDeepStrictEqual as same} from 'node:util';
 import {activeReview} from '../../public/order-review-policy.js';
 import {amendmentSource} from './amendment-source.mjs';
-import {mandatoryFiles,priceItems,replayAssessment,signatureDates,signedPageItems,stcItems,supportingRule} from './amendment-assessment.mjs';
+import {mandatoryFiles,priceItems,replayAssessment,signatureDates,signedPageItems,stcItems,supportingRule,unsoldExtras,unsoldReason} from './amendment-assessment.mjs';
+
+const matchState=id=>unsoldExtras.includes(id)?'Not Applicable':'Checked';
 
 const need=ok=>{if(!ok)throw Error('Amendment assessment unavailable');};
 const uuid=v=>typeof v==='string'&&/^[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(v);
@@ -112,6 +114,7 @@ export async function assignedAssessment({tx,args,scope,original,revision,correc
     const supported=signedPageItems(source,original);
     need(Array.isArray(p.threads)&&p.threads.length===history.length&&Array.isArray(p.available)&&
       (!p.available.some(id=>priceItems.includes(id))||priceItems.every(id=>p.available.includes(id)))&&
+      (!p.available.some(id=>unsoldExtras.includes(id))||[...priceItems,...unsoldExtras].every(id=>p.available.includes(id)))&&
       same(p.available,supported.filter(item=>p.available.includes(item.id)).map(item=>item.id)));
     const binding=seal([...args,scope,original.sourceId,original.sourceVersion,revision,corrections.sequence,
       p.batch,p.until,stamp,p.steps.length,p.steps.at(-1)?.step_id??null,p.available,p.threads,p.grid,p.stc]);
@@ -123,7 +126,7 @@ export async function assignedAssessment({tx,args,scope,original,revision,correc
         revisionNote:null,responses:[],resolutions:[]};
     });
     need(items.length>0&&Object.entries(round?.answers??{}).every(([id,answer])=>
-      answer.state==='Needs Fix'||items.some(item=>item.itemId===id&&item.state==='Checked')));
+      answer.state==='Needs Fix'||items.some(item=>item.itemId===id&&item.state===matchState(id))));
     for(const [index,c] of history.entries()){
       const thread=p.threads[index],item=items.find(v=>v.itemId===c.itemId);
       need(item&&!pending.has(c.itemId)&&keys(thread,'id,responses')&&thread.id===c.id&&
@@ -155,12 +158,12 @@ export async function assignedAssessment({tx,args,scope,original,revision,correc
   need(action.confirmed===true&&action.revision===current.revision);
   let command,state=null,answered=current.answered,revisionNote=null;
   if(step!=='start')need(item&&action.binding===item.binding&&current.revision>0&&
-    (step==='resolve'?item.state==='Revision':item.state===null||item.state==='Checked'));
+    (step==='resolve'?item.state==='Revision':item.state===null||item.state===matchState(itemId)));
   if(step==='start'){
     need(keys(action,'binding,confirmed,revision,step')&&action.binding===current.binding&&current.revision===0&&answered===0);
     command={action:'review-start',revision:0};
   }else if(step==='unmatch'){
-    need(keys(action,'binding,confirmed,itemId,revision,step')&&item.state==='Checked');
+    need(keys(action,'binding,confirmed,itemId,revision,step')&&item.state===matchState(itemId));
     command={action:'review-draft',revision:current.revision,itemId,
       note:'Match removed; current review required.'};
     answered--;
@@ -177,13 +180,14 @@ export async function assignedAssessment({tx,args,scope,original,revision,correc
       revisionNote=action.note.trim();
       command={action:'correction-create',revision:current.revision,itemId,
         request:revisionNote,confirmed:true,assignedTo:'Rep'};
-      if(item.state==='Checked')answered--;
+      if(item.state===matchState(itemId))answered--;
     }
   }else{
     need(step==='match'&&corrections.openCount===0&&item.state===null);
-    state='Checked';
+    state=matchState(itemId);
     answered++;
     command={action:'review-answer',revision:current.revision,itemId,state,...matchReference(original,item,action,seal,staffGrid,staffStc)};
+    if(state==='Not Applicable')command.note=unsoldReason;
   }
   const after=await rpc(packet.batch,current.revision,current.stamp,JSON.stringify(command));
   need(after?.batch===packet.batch&&after.acceptedOn===packet.acceptedOn&&same(after.grid,packet.grid)&&same(after.stc,packet.stc)&&

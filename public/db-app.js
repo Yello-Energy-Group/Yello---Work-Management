@@ -1394,11 +1394,13 @@ async function assignedProjectReview(host,route,record,view){
     ['stc-client','STC Client Details Correct'],['stc-site','STC Site Details Correct']]);
   const priceFields=new Map([['price-Total Price','Total Price'],['price-OFP Balance','OFP Balance'],
     ['price-Extra Balance','Extra Balance'],['price-Deposit','Deposit'],['final-balance','Balance Price Correct']]);
+  const extraFields=new Map([['extras-given','Extra Given'],['extras-match','Extras Match']]);
+  const matchedState=state=>state==='Checked'||state==='Not Applicable';
   const instructions='Site Instructions / Rep Advice';
   const assessmentLabels=new Map([['field-Legal Name','Legal Name'],['client-address','Location, Suburb, Postcode'],
     ['signed-status','Contract Signed'],...assessmentFields.map(field=>['field-'+field,field]),
     ['grid-approval','Grid Approval Done'],...Array.from(designFiles,([id,label])=>[id,label+' Approved']),
-    ...productFields,...stcFields,...priceFields,
+    ...productFields,...stcFields,...priceFields,...extraFields,
     ['mandatory-documents','Mandatory Document Match'],['field-'+instructions,instructions]]);
   const assessmentIds=[...assessmentLabels.keys()];
   const fieldLabel=item=>assessmentLabels.get(item.itemId);
@@ -1445,7 +1447,7 @@ async function assignedProjectReview(host,route,record,view){
     // The five signed comparisons are one set. An earlier upload's OFP Price
     // cannot stand in for a missing balance, even if the amounts happen to agree.
     const signed=record.signed,checks=data.checks.filter(check=>check.id==='price');
-    if(![...priceFields.keys()].every(id=>data.assessment.items.some(row=>row.itemId===id))||
+    if((priceFields.has(item.itemId)&&![...priceFields.keys()].every(id=>data.assessment.items.some(row=>row.itemId===id)))||
        signed?.kind!=='Approved Submission'||!Array.isArray(signed.outstanding)||signed.outstanding.length||
        !Array.isArray(signed.extras)||signed.extras.length||checks.length!==1)return null;
     const {values,sections}=checks[0];
@@ -1468,6 +1470,7 @@ async function assignedProjectReview(host,route,record,view){
        cents.get('OFP Price')!==signed.ofpCents||cents.get('Deposit')!==record.contractDepositCents||
        balance!==signed.priceCents-signed.stcCents-cents.get('Discount Applied')-record.contractDepositCents||
        cents.get('Total Extras')!==0||cents.get('Extras Included / Discount')!==0||extra!==0||final!==balance+extra)return null;
+    if(extraFields.has(item.itemId))return 'Signed order lists no extras and all extras amounts are zero.';
     if(item.itemId!=='final-balance')return money(cents.get(fieldLabel(item)));
     return 'OFP Balance '+money(balance)+' · Extra Balance '+money(extra)+' · Final OFP Balance '+money(final)+
       ' · OFP Pay Mode '+mode+(notes==null?'':' · Payment Notes · '+notes);
@@ -1537,7 +1540,7 @@ async function assignedProjectReview(host,route,record,view){
         ' · Grid Provider '+g.provider+' · NMI '+g.nmi;
     }
     if(item.itemId==='mandatory-documents')return mandatoryDocuments(data,item)?.join(' · ')??null;
-    if(priceFields.has(item.itemId))return signedPriceValue(data,item);
+    if(priceFields.has(item.itemId)||extraFields.has(item.itemId))return signedPriceValue(data,item);
     if(productFields.has(item.itemId))return signedProducts(data,item);
     const signature=item.itemId==='signed-status';
     const field=signature?'Legal Name':fieldLabel(item);
@@ -1571,7 +1574,8 @@ async function assignedProjectReview(host,route,record,view){
       item?.itemId==='mandatory-documents'?'binding,files,itemId,resolutions,responses,revisionNote,state':
       'binding,itemId,resolutions,responses,revisionNote,state';
     return item&&Object.keys(item).sort().join(',')===keys&&
-      assessmentToken(item.binding)&&[null,'Checked','Needs Fix','Revision'].includes(item.state)&&
+      assessmentToken(item.binding)&&(extraFields.has(item.itemId)?[null,'Not Applicable','Revision']:
+        [null,'Checked','Needs Fix','Revision']).includes(item.state)&&
       assessmentReplies(item.responses)&&(!item.responses.length||item.state==='Revision')&&
       (item.state==='Revision'?revision>=2&&assessmentNote(item.revisionNote):item.revisionNote===null)&&
       Array.isArray(item.resolutions)&&item.resolutions.every((v,i)=>v&&Object.keys(v).sort().join(',')==='at,reason,request,responses'&&
@@ -1590,7 +1594,7 @@ async function assignedProjectReview(host,route,record,view){
     for(const item of s.items){
       if(!validFinding(item,s.revision)||assessmentIds.indexOf(item.itemId)<=index||bindings.has(item.binding))return;
       index=assessmentIds.indexOf(item.itemId);bindings.add(item.binding);
-      if(item.state==='Checked'||item.state==='Needs Fix')answered++;
+      if(matchedState(item.state)||item.state==='Needs Fix')answered++;
     }
     if(answered>a.answered||a.answered-answered>45-s.items.length)return;
     return s;
@@ -1648,14 +1652,14 @@ async function assignedProjectReview(host,route,record,view){
       const evidence=matchEvidence(item);
       if(item.state!==null||state.corrections.openCount!==0||!evidence||
          (item.itemId!=='grid-approval'&&!shown?.image.isConnected))return;
-      Object.assign(assessment,evidence);expected='Checked';
+      Object.assign(assessment,evidence);expected=extraFields.has(item.itemId)?'Not Applicable':'Checked';
     }else if(step==='revise'||resolving){
       if(!assessmentNote(note)||note.length>1500)return;
       assessment.note=note;expected=resolving?null:'Revision';
-    }else if(step!=='start'&&(step!=='unmatch'||item.state!=='Checked'))return;
+    }else if(step!=='start'&&(step!=='unmatch'||!matchedState(item.state)))return;
     busy=true;
     const revision=state.revision;
-    const answered=state.amendment.answered+Number(expected==='Checked')-Number(item?.state==='Checked');
+    const answered=state.amendment.answered+Number(matchedState(expected))-Number(matchedState(item?.state));
     shown=gridPage=letter=updateLetterMatch=null;
     stcComparison=null;stcMatches.clear();
     group.replaceChildren(node('p','Saving assessment…'));
@@ -1684,7 +1688,7 @@ async function assignedProjectReview(host,route,record,view){
   function assessmentRevision(s,item,note='',action='revise'){
     const resolving=action==='resolve',field=fieldLabel(item);
     if(!valid(view)||busy||assessmentFor(state)!==s||!s.revision||!s.items.includes(item)||!signedValue(state,item)||
-       (resolving?item.state!=='Revision'||!item.responses.length:![null,'Checked'].includes(item.state)))return;
+       (resolving?item.state!=='Revision'||!item.responses.length:item.state!==null&&!matchedState(item.state)))return;
     const dialog=node('dialog'),label=node('label',resolving?'Required reason':'Required Notes'),input=node('textarea');
     const draft={action,itemId:item.itemId,binding:item.binding,assessmentRevision:s.revision,note};
     if(route.reviewPosition)route.reviewPosition.draft=draft;
@@ -1746,14 +1750,14 @@ async function assignedProjectReview(host,route,record,view){
     row.append(node('span',field+' · '+signedValue(state,item)+' '));
     const matched=node('input'),revision=node('input'),matchLabel=node('label'),revLabel=node('label');
     matched.type=revision.type='checkbox';
-    matched.checked=item.state==='Checked';revision.checked=item.state==='Revision';
+    matched.checked=matchedState(item.state);revision.checked=item.state==='Revision';
     const locked=revision.checked||item.state==='Needs Fix';
     const evidence=matchEvidence(item);
     matched.disabled=locked||(!matched.checked&&(state.corrections.openCount>0||!evidence));
     revision.disabled=locked;
     matched.onchange=()=>{
       const checked=matched.checked;
-      matched.checked=item.state==='Checked';
+      matched.checked=matchedState(item.state);
       if(!matched.disabled&&matched.checked!==checked)return saveAssessment(matched,s,checked?'match':'unmatch',item);
     };
     revision.onchange=()=>{
@@ -1764,9 +1768,11 @@ async function assignedProjectReview(host,route,record,view){
     matchLabel.append(matched,document.createTextNode(' Matched'));
     revLabel.append(revision,document.createTextNode(' Revision'));
     row.append(matchLabel,revLabel);
-    if(item.state==='Needs Fix')row.append(node('span',' Needs Fix · Read only'));
+    if(item.state==='Not Applicable')row.append(node('span',' Matched · Not Applicable'));
+    else if(item.state==='Needs Fix')row.append(node('span',' Needs Fix · Read only'));
     else if(item.state===null&&!state.corrections.openCount){
-      if(stcFields.has(item.itemId)){
+      if(extraFields.has(item.itemId))row.append(node('small',' Matching records Not Applicable.'));
+      else if(stcFields.has(item.itemId)){
         const hint=node('small'),site=item.itemId==='stc-site';
         const update=()=>{
           const current=matchEvidence(item);

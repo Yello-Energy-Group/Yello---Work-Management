@@ -3,8 +3,10 @@ import {staffResult} from './review/staff-grid.mjs';
 import {stcResult} from './review/staff-stc.mjs';
 const orderText='select wm_access.wm_admin_order($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14) as result';
 const spec={
+ projects:['wm_staff_projects','text,uuid,uuid,uuid,int4,int4,int8,text,uuid,bool',
+  'plpgsql','off',256,'66b217f90cb169a35f4bdb1d70ea02b672ca71e482727564f56a0a7167ab2454'],
  systems:['wm_staff_systems','text,uuid,uuid,uuid,int4,int8,uuid,text,text',
-  'plpgsql','off',131072,'d74dcafc44b65fedbd2df880e8f61aa20492c6f321cc01efd6ef410a1d9b4a35'],
+  'plpgsql','off',131072,'557d8d9a288bed2136ff39da414f52b6aafdfb9ab1ab64047c1ad6d7051fcf2c'],
  jobInstruction:['wm_save_job_electrician','text,uuid,uuid,uuid,int4,uuid,uuid,text,text',
   'plpgsql','off',1024,'df1cf55f06e28b8dd920606ee2d8219b23580bf4ed8091851eeb3ae591841823'],
  amendmentStep:['wm_amendment_step','text,uuid,uuid,uuid,uuid,int4,uuid,int4,text,jsonb',
@@ -102,7 +104,7 @@ export async function adminExchange(tx,name,values,requireTime){
    check(rows?.length===1&&Object.keys(rows[0]).length===(resolving?2:1)&&typeof rows[0].payload==='string'&&
      Buffer.byteLength(rows[0].payload,'utf8')<=spec[method][4]);
    const result=JSON.parse(rows[0].payload);
-   if(method==='systems')return result; // Validated inside the same transaction by systems-interface.
+   if(method==='systems'||method==='projects')return result; // Validated inside the same transaction by systems-interface.
    if(method==='jobInstruction'){
      const uuid=v=>typeof v==='string'&&/^[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(v);
      check(result&&Object.keys(result).sort().join(',')==='event,head,scope,until'&&
@@ -194,7 +196,7 @@ export async function adminExchange(tx,name,values,requireTime){
     staffFinal:args=>call(args,'staffFinal'),staffGrid:args=>call(args,'staffGrid'),
     staffStc:args=>call(args,'staffStc'),
     jobInstruction:args=>call(args,'jobInstruction'),
-    systems:args=>call(args,'systems'),
+    systems:args=>call(args,'systems'),projects:args=>call(args,'projects'),
     staffAccounts:args=>call(args,'staffAccounts'),amendmentProgress:args=>call(args,'amendmentProgress'),
     amendmentStep:args=>call(args,'amendmentStep'),
     final:args=>call(args,'final'),corrections:args=>call(args,'corrections'),exceptions:args=>call(args,'exceptions'),query:async(sql,args)=>{

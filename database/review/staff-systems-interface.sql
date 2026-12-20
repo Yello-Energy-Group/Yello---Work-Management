@@ -66,21 +66,23 @@ create function wm_access.wm_staff_systems(n text,x uuid,y uuid,z uuid,sv intege
 declare
  e uuid; until_at timestamptz; av uuid; gv bigint; prior wm_endpoint.staff_bridge_input%rowtype;
  packet wm_endpoint.systems_packet%rowtype; recorded jsonb; voice text; k text;
+ designation_name text; can_prepare boolean;
  keys constant text[]:=array['order','products','pricing','grid','stc','inventory','documents','notes'];
  done text[]:='{}'; ids text[]:='{}'; stamp text; session_key text;
 begin
  if session_user<>'wm_preview_app' or current_setting('transaction_read_only')<>'off'
    or n is null or n !~ '^[a-f0-9]{64}$' or sv is null or sv<=0 or step is null
-   or (step='read' and (expected is not null or request_id is not null or answer is not null))
-   or (step<>'read' and (expected is null or request_id is null or (step<>'call' and not step=any(keys))))
+   or (step in ('read','handover') and (expected is not null or request_id is not null or answer is not null))
+   or (step not in ('read','handover') and (expected is null or request_id is null or (step<>'call' and not step=any(keys))))
    or (step='call' and (answer is null or answer<>btrim(answer) or length(answer) not between 1 and 500 or answer !~ '[^[:space:]]'))
    or (step<>'call' and answer is not null)
  then raise insufficient_privilege;end if;
- select w.event_id,a.authority_version,g.version,least(a.ends_at,t.expires_at,t.provider_expires_at,h.not_after)
- into e,av,gv,until_at
+ select w.event_id,a.authority_version,g.version,least(a.ends_at,t.expires_at,t.provider_expires_at,h.not_after),a.designation
+ into e,av,gv,until_at,designation_name
  from wm_endpoint.root r join wm_endpoint.signed_order w on w.root_id=r.id
  join wm_endpoint.record_grant j on j.root_id=r.id and j.actor=x and j.kind='staff'
- join wm_endpoint.bridge_authority a on a.actor=x and a.designation='systems' and a.revoked_at is null
+ join wm_endpoint.bridge_authority a on a.actor=x and a.revoked_at is null
+    and (a.designation='systems' or (step='handover' and a.designation='owner'))
  join wm_endpoint.member m on m.actor=x and m.active and m.department='management'
  join wm_access.session t on t.user_id=x and t.id=n and t.provider_id=y and t.retired_at is null
  join wm_access.reviewer g on g.user_id=x and g.active and g.role='management' and g.version=t.grant_version
@@ -121,7 +123,15 @@ begin
  stamp:=encode(sha256(convert_to(to_json(array_to_json(ids)::text)::text,'UTF8')),'hex');
  select outcome into voice from wm_endpoint.staff_systems_event where event_id=e and revision=prior.revision
    and kind='call' and binding=stamp and cardinality(done)=8;
- if step<>'read' then
+ can_prepare:=voice is not null and exists(select from wm_endpoint.bridge_revision b
+    join wm_endpoint.bridge_evidence t on t.stamp=b.stamp and t.root_id=z
+    where b.event_id=e and b.revision=prior.revision and t.source_version=sv and t.order_version=1
+      and t.withdrawn_at is null and t.open_findings=0 and t.call_outcome=voice)
+    and not exists(select from wm_endpoint.root q
+      cross join lateral unnest(array[q.sale_id::text,q.client_id::text]) as ids(ident)
+      where q.id=z and btrim(ident) ~* '^(QA-|HIST-TEST-|(YEG-|CID-)?0*900(0[0-9]{3}|100[0-9])$)');
+ if designation_name='owner' and not can_prepare then raise insufficient_privilege;end if;
+ if step not in ('read','handover') then
    if expected<>prior.revision or voice is not null or step=any(done) or
       (step='call' and cardinality(done)<>8) or (step<>'call' and
         packet.display->(array_position(keys,step)-1)->'eligible' is distinct from 'true'::jsonb)
@@ -137,7 +147,7 @@ begin
  end if;
  if clock_timestamp()>=until_at then raise insufficient_privilege;end if;
  return jsonb_build_object('event',e,'authority',av,'revision',prior.revision,'display',packet.display,
-   'done',done,'outcome',voice,'until',floor(extract(epoch from until_at)*1000)::bigint);
+   'done',done,'outcome',voice,'prepared',can_prepare,'until',floor(extract(epoch from until_at)*1000)::bigint);
 end $systems$;
 revoke all on function wm_access.wm_staff_systems(text,uuid,uuid,uuid,integer,bigint,uuid,text,text)
  from public,anon,authenticated,service_role,wm_preview_app;

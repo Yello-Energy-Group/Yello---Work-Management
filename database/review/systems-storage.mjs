@@ -8,7 +8,7 @@ const sources={
   'staff-stock':'d996ace8dca46824ac3a33d0ae1aa64fb1aef6a15f67b02e0854739f80fd3f90',
   'staff-bridge-input':'c0f11da573be546b398c4ffe6ce0d8888e09d95ed0b3d4833f0d99984f49d385',
   'staff-systems':'7cb438efed89bc471769be1ed16361330818f712534e8e4efeb5bbfc1b9b12bd',
-  'staff-systems-interface':'a1dfa05161b79cee226919653cef802181acc1eda0f073a6b511e451ffa35266'
+  'staff-systems-interface':'02fd567ca199f77658dd05d52cf12b58d6bd375e289bb0f4c1e55c7f0155048e'
 };
 
 export function systemsStorage(){
@@ -51,7 +51,7 @@ begin
        proacl is not null and not exists(select from aclexplode(proacl) a where a.grantee<>proowner) and
        ((proname='systems_guard' and not prosecdef) or (proname='wm_staff_systems' and prosecdef
         and proconfig=array['search_path=pg_catalog, pg_temp'] and encode(sha256(convert_to(prosrc,'UTF8')),'hex')=
-       'd74dcafc44b65fedbd2df880e8f61aa20492c6f321cc01efd6ef410a1d9b4a35')))
+       '557d8d9a288bed2136ff39da414f52b6aafdfb9ab1ab64047c1ad6d7051fcf2c')))
    then raise exception 'Unexpected function or execution rights';end if;
  end loop;
 end$audit$;

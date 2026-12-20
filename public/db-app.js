@@ -2111,13 +2111,48 @@ async function systemsPanel(host,route,r,view){
     if(!current&&selected!=='submit')return unavailable();
     const nav=node('nav',null,'mg-status-filters');
     nav.setAttribute('aria-label','Project checks');
-    for(const [i,c] of [...data.checks,{key:'submit',label:'Submit to Projects',state:'Locked'}].entries()){
+    const maySubmit=data.projectsSubmit===true&&data.progress===100;
+    for(const [i,c] of [...data.checks,{key:'submit',label:'Submit to Projects',state:maySubmit?'Review':'Locked'}].entries()){
       const choice=link((i+1)+'. '+c.label+' · '+c.state,routeHash(route.section,r,'check-'+c.key));
       if(c.key===selected)choice.setAttribute('aria-current','page');
       nav.append(choice);
     }
     host.replaceChildren(link('Back to order',routeHash(route.section,r,'client')),
       node('h2',r.signed.clientName),node('h3','Cross Bridge checks · '+data.progress+'%'),nav);
+    if(!current&&maySubmit){
+      const actions=node('div'),prompt=node('p','Check the current evidence before submitting this job to Projects.');
+      const prepare=node('button','Review submission','sales-button primary');
+      const send=async(operation,challenge)=>{
+        if(!open()||!actions.isConnected)return;
+        actions.replaceChildren();
+        prompt.textContent='Checking the current order…';
+        try{
+          const body={action:'crossover-projects',operation,binding:data.binding,
+            ...(challenge&&{challenge}),...(operation==='submit'&&{confirmation:'YES'})};
+          const result=await request(view,path,{method:'POST',headers:{...headers,'Content-Type':'application/json'},
+            body:JSON.stringify(body)});
+          if(!open()||!actions.isConnected)return;
+          if(operation==='prepare'&&result.challenge){
+            prompt.textContent='Submit this order to Projects? '+r.saleId+' · Signed revision '+r.sourceVersion+' · '+r.signed.clientName;
+            const yes=node('button','YES','sales-button primary'),cancel=node('button','Cancel','sales-button');
+            yes.onclick=()=>send('submit',result.challenge);
+            cancel.onclick=()=>send('cancel',result.challenge);
+            actions.append(yes,cancel);
+          }else if(operation==='cancel'&&result.operation==='cancel')render();
+          else if(operation==='submit'&&result.operation==='submit'){
+            host.replaceChildren(node('p','Submitted to Projects.'),link('Back to register',routeHash(route.section)));
+          }else throw Error();
+        }catch{
+          if(!open()||!actions.isConnected)return;
+          prompt.textContent=operation==='submit'?'Submission could not be confirmed. Reopen the register to check the current status.':
+            'Reopen the order to check current evidence and permission before submitting.';
+          actions.append(link('Back to register',routeHash(route.section)));
+        }
+      };
+      prepare.onclick=()=>send('prepare');
+      actions.append(prepare);host.append(prompt,actions);
+      return;
+    }
     if(!current){
       host.append(node('p',data.progress===100?'Review complete. Projects submission is unavailable. A separate YES is required.':
         'Complete all eight checks and Final Rep Voice first.'));

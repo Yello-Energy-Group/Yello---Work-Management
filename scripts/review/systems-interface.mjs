@@ -9,12 +9,13 @@ import {keys,need,uuid} from './staff-systems.mjs';
 export function validateSystemsRow(r,args){
   const exact=(v,names)=>need(v&&same(Object.keys(v).sort(),names.split(' ').sort()));
   need(uuid(r?.event)&&Number.isSafeInteger(r.revision)&&r.revision>0);
-  if(args[7]!=='read'){
+  if(!['read','handover'].includes(args[7])){
     exact(r,'event revision saved');
     need(r.saved===args[6]&&r.revision===args[5]+1);
     return r;
   }
-  exact(r,'event authority revision display done outcome until');
+  exact(r,'event authority revision display done outcome prepared until');
+  need(typeof r.prepared==='boolean'&&(!r.prepared||!!r.outcome));
   need(uuid(r.authority)&&Number.isSafeInteger(r.until)&&r.until>Date.now()&&
     Array.isArray(r.display)&&r.display.length===8&&Array.isArray(r.done)&&
     same(r.done,keys.filter(k=>r.done.includes(k)))&&
@@ -35,6 +36,14 @@ async function command(req){
   for await(const b of req){bytes+=b.length;need(bytes<=4096);parts.push(b);}
   const body=JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(Buffer.concat(parts)));
   need(typeof body?.binding==='string'&&/^[\w-]{43}$/.test(body.binding));
+  if(body.action==='crossover-projects'){
+    const op=body.operation;
+    need(['prepare','cancel','submit'].includes(op)&&
+      Object.keys(body).sort().join(',')===(op==='prepare'?'action,binding,operation':
+        op==='cancel'?'action,binding,challenge,operation':'action,binding,challenge,confirmation,operation')&&
+      (op==='prepare'||uuid(body.challenge))&&(op!=='submit'||body.confirmation==='YES'));
+    return {binding:body.binding,op,challenge:body.challenge??null};
+  }
   if(body.action==='crossover-verify'){
     need(Object.keys(body).sort().join(',')==='action,binding,key'&&keys.includes(body.key));
     return {binding:body.binding,step:body.key,answer:null};
@@ -44,7 +53,7 @@ async function command(req){
   return {binding:body.binding,step:'call',answer:body.note.trim()};
 }
 
-export function createSystemsInterface({db,rpc,readNative,key}){
+export function createSystemsInterface({db,rpc,readNative,key,projectsSubmit=false}){
   return async function systemsReview(req,native){
     try{
       const path=/^\/api\/systems-review\/([a-f0-9-]{36})\/([1-9][0-9]{0,9})\/1$/.exec(req.url);
@@ -68,10 +77,19 @@ export function createSystemsInterface({db,rpc,readNative,key}){
       until=Math.min(until,access.until);
       const output=await db.transaction(async tx=>{
         const run=async values=>validateSystemsRow(await tx.systems(values),values);
-        const read=()=>run([...args,null,null,'read',null]);
+        const read=()=>run([...args,null,null,projectsSubmit===true?'handover':'read',null]);
         const sign=r=>createHmac('sha256',key).update(JSON.stringify(['systems-v1',args,r])).digest('base64url');
         let row=await read();
         until=Math.min(until,row.until);
+        if(change?.op){
+          const {op,challenge}=change;
+          need(projectsSubmit===true&&row.prepared&&row.outcome&&row.done.length===8&&sign(row)===change.binding&&until>Date.now());
+          const response=await tx.projects([...args,1,row.revision,op,challenge,op==='submit']);
+          if(op==='prepare')need(uuid(response?.challenge)&&same(response,{challenge:response.challenge}));
+          else need(same(response,{operation:op}));
+          need(same(args,await session())&&until>Date.now());
+          return response;
+        }
         if(change){
           const {step,answer}=change;
           need(sign(row)===change.binding&&!row.outcome&&until>Date.now()&&
@@ -88,7 +106,8 @@ export function createSystemsInterface({db,rpc,readNative,key}){
           state:row.done.includes(key)?'Done':eligible?'Pending':'New'}));
         checks.push({key:'call',label:bridgeColumns[8][1],values:row.outcome?[row.outcome]:[],
           state:row.outcome?'Done':row.done.length===8?'Pending':'New'});
-        return {binding:sign(row),checks,progress:Math.round(100*(row.done.length+(row.outcome?1:0))/9)};
+        return {binding:sign(row),checks,progress:Math.round(100*(row.done.length+(row.outcome?1:0))/9),
+          ...(projectsSubmit===true&&row.prepared&&{projectsSubmit:true})};
       });
       return {output,until,finance:access.finance};
     }catch{throw new AccessError(403,'Systems review unavailable. Reopen the order.');}

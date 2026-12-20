@@ -19,7 +19,7 @@ const digest = value => {
 const denied = () => ({status:'denied'});
 const expired = () => ({status:'unauthenticated'});
 
-export function createCombinedProvider({auth,rpc,key,assignedInvoices,archiveTrial=false,adminTransport=null,jobInstructions=false,systemsReview=false}={}){
+export function createCombinedProvider({auth,rpc,key,assignedInvoices,archiveTrial=false,adminTransport=null,jobInstructions=false,systemsReview=false,projectsSubmit=false}={}){
   if(typeof auth!=='function'||typeof rpc!=='function'||!Buffer.isBuffer(key)||key.length!==32||
     typeof assignedInvoices!=='boolean') throw unavailable();
   const lookupFinanceBinding=createFinanceLookup(rpc);
@@ -117,7 +117,7 @@ export function createCombinedProvider({auth,rpc,key,assignedInvoices,archiveTri
   const nativeAccess=Object.freeze({version:'wm-native-active-v1',signIn:native.signIn,
     ...(jobInstruction&&{jobInstruction}),
     ...(systemsReview===true&&archiveTrial&&adminTransport&&{systemsReview:
-      createSystemsInterface({readNative:native.readNative,rpc,key,db:adminTransport.db})}),
+      createSystemsInterface({readNative:native.readNative,rpc,key,db:adminTransport.db,projectsSubmit})}),
     signOut:native.signOut,readNative:native.readNative,assignedInvoices,archiveReads:archiveTrial,...(adminReview&&{adminReview})});
   return Object.freeze({...financeProvider,nativeAccess});
 }

@@ -17,6 +17,7 @@ export async function loadHostedProvider(config,settings){
     ?createAdminTransport(databaseConfig(settings,config.projectRef,false),{enabled:true}):null;
   const provider=createCombinedProvider({auth,rpc,key:config.sessionKey,assignedInvoices:true,archiveTrial,adminTransport,
     systemsReview:!!adminTransport&&settings.WORK_CRM_SYSTEMS_REVIEW==='enabled',
+    projectsSubmit:!!adminTransport&&settings.WORK_CRM_PROJECTS_SUBMIT==='enabled',
     jobInstructions:!!adminTransport&&settings.WORK_CRM_JOB_INSTRUCTION==='enabled'});
   if(!Object.hasOwn(provider,'nativeAccess')||provider.nativeAccess?.version!=='wm-native-active-v1'||
     provider.nativeAccess.archiveReads!==archiveTrial)throw Error('Incomplete protected Work Management provider.');

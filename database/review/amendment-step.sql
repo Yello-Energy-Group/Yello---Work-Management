@@ -10,7 +10,7 @@ do $guard$begin
  or not exists(select from pg_proc p
    where p.oid='wm_access.wm_amendment_progress(text,uuid,uuid,uuid,uuid,integer)'::regprocedure
    and p.proowner='postgres'::regrole and p.prosecdef and p.proconfig=array['search_path=pg_catalog, pg_temp']
-   and encode(sha256(convert_to(p.prosrc,'UTF8')),'hex')='30868f5f8dbf32e80e32a4ad929de7e8eb4055f2748ddd772547229de96bbf43')
+   and encode(sha256(convert_to(p.prosrc,'UTF8')),'hex')='5631b6dc38ada398c8b02a6e32e47a286fb739914381db8ef53ea5e935313a49')
  then raise exception 'Unexpected amendment progress service';end if;
 end$guard$;
 do $install$begin execute replace($src$
@@ -23,7 +23,7 @@ declare
  files jsonb;steps jsonb;packet jsonb;file_count integer;cmd jsonb:=command;threads jsonb;
  available text[]:='{}';item text:=cmd->>'itemId';field_id text;val jsonb;
  support_ids constant text[]:=array['field-Legal Name','client-address','field-NMI','pv-design','battery-location','mandatory-documents'];
- sources jsonb:='{}';grid jsonb:='null';grid_read jsonb;
+ sources jsonb:='{}';strata text;grid jsonb:='null';grid_read jsonb;
  stc_read jsonb:='null';stc jsonb:='null';
  stc_ids constant text[]:=array['stc-correct','stc-product','stc-client','stc-site'];
  prices_ok boolean;extras_ok boolean;
@@ -90,6 +90,7 @@ begin
      and d.label in ('PV Design','Meter Pic','Site Legend','Strata Approval','Electricity Bill','Identification','Battery Location')
  ) f where f.sha=f.wanted and f.size>0;
  if jsonb_array_length(files) is distinct from file_count+1 then raise insufficient_privilege;end if;
+ strata:=wm_endpoint.amendment_strata(e,src.source_id);
  if src.supporting ?| array['Identification','Electricity Bill','PV Design','Battery Location'] then
    sources:=wm_endpoint.amendment_support_sources(e);
  end if;
@@ -123,6 +124,10 @@ begin
  from wm_endpoint.amendment_equipment(e,src.source_id) c;
  -- Match the signed-row projection and supplied() without returning contact values.
  foreach field_id in array wm_endpoint.amendment_items() loop
+   if field_id='field-Strata Managed' then
+     if strata in ('Yes','No') then available:=array_append(available,field_id);end if;
+     continue;
+   end if;
    if field_id=any(stc_ids) then
      -- Eligibility does not award a match. Each prompt needs its own
      -- comparison against this lock and its applicable signed sources.
@@ -204,7 +209,7 @@ begin
      if cmd<>jsonb_build_object('action','review-start','revision',0) then raise insufficient_privilege;end if;
    elsif (item=any(available)) is not true and
      (item=any(stc_ids) or item=any(price_ids) or item=any(extras_ids) or item=any(equipment_ids)
-       or item in ('grid-approval','signed-status','field-Site Instructions / Rep Advice')
+       or item in ('field-Strata Managed','grid-approval','signed-status','field-Site Instructions / Rep Advice')
        or cmd->>'action' is distinct from 'review-answer' or cmd->>'state' is distinct from 'Needs Fix') then
      raise insufficient_privilege;
    elsif cmd->>'action'='review-draft' then
@@ -230,6 +235,8 @@ begin
        or jsonb_typeof(cmd->'note') is distinct from 'string' or btrim(cmd->>'note',whitespace)=''
        or length(cmd->>'note')>2000
      then raise insufficient_privilege;end if;
+   elsif item='field-Strata Managed' then
+     if not wm_endpoint.amendment_strata_match(strata,src.source_id,cmd,head) then raise insufficient_privilege;end if;
    elsif item=any(extras_ids) then
      if not wm_endpoint.amendment_extras_match(e,src.source_id,cmd,head) then raise insufficient_privilege;end if;
    elsif item=any(equipment_ids) then
@@ -262,7 +269,7 @@ begin
  threads:=wm_endpoint.amendment_threads(batch);
  packet:=jsonb_build_object('event',e,'scope',scope_key,'batch',batch,'adminRevision',rev,'until',progress->'until',
    'acceptedOn',to_char(src.accepted_on,'YYYY-MM-DD'),'files',files,'steps',steps,
-   'history',wm_endpoint.amendment_history(z,e),'available',available,'grid',grid,'stc',stc);
+   'history',wm_endpoint.amendment_history(z,e),'available',available,'strata',strata,'grid',grid,'stc',stc);
  -- Reserve a reply, resolution and fresh check for each pending item.
  select count(*),count(*) filter(where not exists(
    select from wm_endpoint.amendment_response f where f.step_id=c.step_id))
@@ -280,6 +287,7 @@ begin
    then raise insufficient_privilege;end if;
  end if;
  later:=wm_access.wm_amendment_progress(n,x,y,z,e,rev);
+ if strata is distinct from wm_endpoint.amendment_strata(e,src.source_id) then raise insufficient_privilege;end if;
  if stc<>'null'::jsonb and stc_read is distinct from wm_endpoint.amendment_stc_read(n,x,y,z,e,rev)
  then raise insufficient_privilege;end if;
  if later->'event' is distinct from progress->'event' or later->'scope' is distinct from progress->'scope'

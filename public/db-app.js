@@ -934,7 +934,7 @@ async function assignedProjectReview(host,route,record,view){
         refs.set(slot,{file:slot,page,proof:proofs.get(required.itemId)});
       }
       if(slot===0&&positions.compare){
-        const signed=new Map([...proofs].filter(([id])=>comparisonItems.has(id)));
+        const signed=new Map([...proofs].filter(([id])=>compareSigned(id,assessment)));
         if(!signed.size)throw Error();
         comparison={assessment,page,refs:signed};
       }
@@ -961,7 +961,7 @@ async function assignedProjectReview(host,route,record,view){
       const proofs=data.assessmentProofs,doc=state.files[file];
       const signed=file===0&&doc.type==='application/pdf';
       const support=Number.isInteger(file)&&file>0&&file<=7&&
-        ['Identification','Electricity Bill','PV Design','Battery Location'].includes(doc.label)&&
+        ['Identification','Electricity Bill','PV Design','Battery Location','Strata Approval'].includes(doc.label)&&
         ['application/pdf','image/jpeg','image/png'].includes(doc.type)&&state.files.filter(f=>f.label===doc.label).length===1;
       if((signed||support)&&doc.index===file&&assessment?.revision>0&&Array.isArray(proofs)&&
          proofs.length&&proofs.length<=assessment.items.length&&
@@ -969,12 +969,12 @@ async function assignedProjectReview(host,route,record,view){
            assessment.items.some(item=>item.itemId===p.itemId&&item.state===null))&&
          new Set(proofs.map(p=>p.itemId)).size===proofs.length&&new Set(proofs.map(p=>p.proof)).size===proofs.length){
         shown.assessmentProofs=new Map(proofs.map(p=>[p.itemId,p.proof]));
-        // Retain only the two original page references for the current comparison.
+        // Retain only original page references needed for the current comparisons.
         // Closing, saving or remounting the review discards them with the viewer.
         if(signed&&(!restore||resume)){
-          const refs=new Map([...shown.assessmentProofs].filter(([id])=>comparisonItems.has(id)));
+          const refs=new Map([...shown.assessmentProofs].filter(([id])=>compareSigned(id,assessment)));
           if(refs.size)shown.comparison={assessment,page,refs};
-        }else if(support&&['Identification','Electricity Bill'].includes(doc.label)&&prior?.assessment===assessment)
+        }else if(support&&['Identification','Electricity Bill','Strata Approval'].includes(doc.label)&&prior?.assessment===assessment)
           shown.comparison=prior;
       }
       if((!restore||resume)&&assessment?.revision>0&&required&&mandatoryDocuments(state,required)){
@@ -1386,8 +1386,10 @@ async function assignedProjectReview(host,route,record,view){
     return last.request===before.revisionNote&&last.reason===reason&&sameReplies(before.responses,last.responses);
   }
   const comparisonItems=new Set(['field-Legal Name','client-address','stc-site']);
+  const strataId='field-Strata Managed';
+  const compareSigned=(id,s)=>comparisonItems.has(id)||(id===strataId&&s.items.some(i=>i.itemId===id&&i.strata==='Yes'));
   const designFiles=new Map([['pv-design','PV Design'],['battery-location','Battery Location']]);
-  const assessmentFields=['Email 1','Contact 1','Site Type','System Type','Phase Type','Roof Type','Height','NMI','Building Type'];
+  const assessmentFields=['Email 1','Contact 1','Site Type','System Type','Phase Type','Roof Type','Height','NMI','Building Type','Strata Managed'];
   const productFields=new Map([['pv-match','PV Match'],['battery-match','Battery Match'],
     ['racking-match','Racking Match'],['extra-product-match','Extra Product Match']]);
   const stcFields=new Map([['stc-correct','STC Correct'],['stc-product','STC Product Correct'],
@@ -1528,6 +1530,12 @@ async function assignedProjectReview(host,route,record,view){
     return labels;
   }
   function signedValue(data,item){
+    if(item.itemId===strataId){
+      const approvals=data.files.filter(f=>f.label==='Strata Approval'),doc=approvals[0];
+      if(item.strata==='No')return approvals.length?null:'No';
+      return item.strata==='Yes'&&approvals.length===1&&Number.isInteger(doc.index)&&doc.index>0&&doc.index<=7&&
+        data.files[doc.index]===doc&&['application/pdf','image/jpeg','image/png'].includes(doc.type)?'Yes':null;
+    }
     if(Object.hasOwn(item,'unsoldReason'))return excludedProduct(data,item);
     if(item.itemId==='ev-location')return null;
     if(stcFields.has(item.itemId)){
@@ -1594,11 +1602,13 @@ async function assignedProjectReview(host,route,record,view){
   }
   function validFinding(item,revision){
     const keys=item?.itemId==='signed-status'?'binding,itemId,resolutions,responses,revisionNote,signedOn,state,submittedOn':
+      item?.itemId===strataId?'binding,itemId,resolutions,responses,revisionNote,state,strata':
       item?.itemId==='mandatory-documents'?'binding,files,itemId,resolutions,responses,revisionNote,state':
       item&&exclusions.has(item.itemId)&&Object.hasOwn(item,'unsoldReason')?
         'binding,itemId,resolutions,responses,revisionNote,state,unsoldReason':
       'binding,itemId,resolutions,responses,revisionNote,state';
     return item&&Object.keys(item).sort().join(',')===keys&&
+      (item.itemId!==strataId||['Yes','No'].includes(item.strata))&&
       assessmentToken(item.binding)&&(notApplicable(item)?[null,'Not Applicable','Revision']:
         [null,'Checked','Needs Fix','Revision']).includes(item.state)&&
       assessmentReplies(item.responses)&&(!item.responses.length||item.state==='Revision')&&
@@ -1657,9 +1667,10 @@ async function assignedProjectReview(host,route,record,view){
     }
     if(designFiles.has(item.itemId))return designDocument(state,item)?.index===file?{file,page,proof}:null;
     if(item.itemId==='field-NMI')return file>0&&label==='Electricity Bill'?{file,page,proof}:null;
-    if(!comparisonItems.has(item.itemId))return file===0?{page,proof}:null;
+    if(!compareSigned(item.itemId,state.assessment))return file===0?{page,proof}:null;
     if(file===0||comparison?.assessment!==state.assessment||
-       !(label==='Identification'||(item.itemId==='client-address'&&label==='Electricity Bill')))return null;
+       (item.itemId===strataId?label!=='Strata Approval':
+         !(label==='Identification'||(item.itemId==='client-address'&&label==='Electricity Bill'))))return null;
     const signedProof=comparison.refs.get(item.itemId);
     return assessmentToken(signedProof)&&signedProof!==proof?{file,page,proof,signedPage:comparison.page,signedProof}:null;
   }
@@ -1764,7 +1775,7 @@ async function assignedProjectReview(host,route,record,view){
     }
     if(state.corrections.openCount&&visible.some(item=>item.state===null))
       group.append(node('p','Resolve open Admin corrections before matching.'));
-    else if(visible.some(item=>item.state===null&&!comparisonItems.has(item.itemId)&&(!designFiles.has(item.itemId)||notApplicable(item))&&
+    else if(visible.some(item=>item.state===null&&!compareSigned(item.itemId,s)&&(!designFiles.has(item.itemId)||notApplicable(item))&&
       item.itemId!=='field-NMI'&&item.itemId!=='mandatory-documents'&&item.itemId!=='grid-approval'&&!stcFields.has(item.itemId)))
       group.append(node('p',shown?.file===0&&shown.assessmentProofs?.size?
         'Compare the signed values with contract page '+shown.page+'.':'Open the original signed contract to match signed values.'));
@@ -1827,8 +1838,8 @@ async function assignedProjectReview(host,route,record,view){
         row.append(node('small',' Check the client, site, version and legibility of each file. '+
           (outstanding.length?'Still to view · '+outstanding.join(', '):evidence?
             'Select Matched only after reviewing all required documents.':'Reopen a required document to match.')));
-      }else if(comparisonItems.has(item.itemId)){
-        const source=item.itemId==='client-address'?'Identification or Electricity Bill':'Identification';
+      }else if(compareSigned(item.itemId,s)){
+        const source=item.itemId===strataId?'Strata Approval':item.itemId==='client-address'?'Identification or Electricity Bill':'Identification';
         const page=shown?.comparison?.refs.has(item.itemId)?shown.comparison.page:null;
         row.append(node('small',evidence?' Compare contract page '+page+' with '+state.files[shown.file].label+' page '+shown.page+'.':
           page?' Contract page '+page+' selected. Open '+source+'.':' Open the signed contract page, then '+source+'.'));

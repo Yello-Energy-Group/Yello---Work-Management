@@ -53,7 +53,7 @@ function submissionHistory(history,sourceId,sourceVersion){
   });
 }
 
-export function amendmentSource(input,{acceptedOn,files,history,grid=null,stc=null}){
+export function amendmentSource(input,{acceptedOn,files,history,grid=null,stc=null,strata=null}){
   const {sourceId,eventId,sourceVersion,snapshot,documents}=input;
   const r=structuredClone(input.record);
   need(validSourceDate(acceptedOn)&&uuid(sourceId)&&uuid(eventId)&&Number.isSafeInteger(sourceVersion)&&sourceVersion>0&&
@@ -79,6 +79,18 @@ export function amendmentSource(input,{acceptedOn,files,history,grid=null,stc=nu
     d.sha256=file.sha256;
   }
   need(r.documents.some(d=>d.label==='Signed Contract'));
+  // A file does not supply the rep's answer. Only an explicit verified
+  // supplement on this intake can add a value to the assessment.
+  if(strata!==null){
+    const approvals=r.documents.filter(d=>d.label==='Strata Approval');
+    need(['Yes','No'].includes(strata)&&approvals.length===Number(strata==='Yes')&&
+      text(submission.project['Building Type'])&&!/Torrens\s+Title/i.test(submission.project['Building Type']));
+    if(approvals.length){
+      need(r.documents.filter(d=>d.sha256===approvals[0].sha256).length===1);
+      r.staffStrataApproval=approvals[0].id;
+    }
+    r.fields['Strata Managed']=strata;
+  }
   submission.documents=r.documents.map(({id,label,name})=>({id,label,name}));
   // The later Grid letter belongs to Work. Keep the original Sales file list intact.
   if(grid!==null){

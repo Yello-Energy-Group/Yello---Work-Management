@@ -16,6 +16,11 @@ export function reviewItems(r){
  for(const [key,label] of [['Site Type','Site Type Check'],['System Type','System Type Check'],['Phase Type','Phase Check'],['Roof Type','Roof Check'],['Height','Height Check']])field(key,label);
  field('NMI','NMI Check','Site Details',['Electricity Bill']);field('Building Type','Building Type');
  field('Strata Managed','Strata Managed','Site Details',['Signed Contract','Strata Approval'],(f['Building Type']||[]).includes('Torrens Title'));
+ if(r.staffStrataApproval&&f['Strata Managed']==='Yes'){
+  const item=items.at(-1);
+  item.sources=['Signed Contract'];
+  item.comparisons=[{...comparison('Strata Approval',['Strata Approval']),documentId:r.staffStrataApproval}];
+ }
  add('inspection-done','Inspection Done','order','Site Details',vals(['Site Visit','Remote Site Visit','Site Visit Notes','Remote Visit Notes']),['Site Legend','Other','Signed Contract'],{optional:f['Site Visit']==='Visit not Required',invalid:f['Site Visit']!=='Visit Done'&&!(f['Remote Site Visit']||[]).some(v=>['Pictures Given','Video Given','Video Call','Google View'].includes(v)),instructions:'Verify the inspection findings. A requested or scheduled visit is not complete; remote evidence must actually support the review.'});
  const gkeys=['Grid Status','Grid Provider','NMI','Approval Number','Approval Date'];
  add('grid-approval','Grid Approval Done','grid','Grid and Design',Object.fromEntries(gkeys.map(k=>[k,r.gridReview?.fields[k]])),['Grid + Meter File'],{scored:false,requiredValues:gkeys,invalid:r.gridReview?.fields['Grid Status']!=='Grid Approved'});

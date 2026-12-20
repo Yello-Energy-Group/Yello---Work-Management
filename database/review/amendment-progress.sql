@@ -38,7 +38,7 @@ declare
  who record;src record;step record;doc record;packet record;
  scope_key uuid;batch uuid;cutoff timestamptz;start_id uuid;baseline text;
  head integer:=0;finalized boolean:=false;stage text:='assessment';
- matched text[]:='{}';pending jsonb:='{}';
+ matched text[]:='{}';pending jsonb:='{}';strata text;
  stc_last jsonb:='{}';stc_read jsonb;
  answers text[]:='{}';targets text[]:='{}';edits uuid[]:='{}';snapshot jsonb;
  cmd jsonb;item text;proof jsonb;acceptance jsonb;proposed_value text;proposals text[]:='{}';
@@ -142,7 +142,12 @@ begin
      if item=any(wm_endpoint.amendment_items()) then
        if pending ? item then raise insufficient_privilege;end if;
        matched:=array_remove(matched,item);
-       if item in ('extras-given','extras-match') and cmd->>'state'<>'Needs Fix' then
+       if item='field-Strata Managed' and cmd->>'state'<>'Needs Fix' then
+         strata:=coalesce(strata,wm_endpoint.amendment_strata(e,src.source_id));
+         if not wm_endpoint.amendment_strata_match(strata,src.source_id,cmd,head)
+         then raise insufficient_privilege;end if;
+         matched:=array_append(matched,item);
+       elsif item in ('extras-given','extras-match') and cmd->>'state'<>'Needs Fix' then
          if not wm_endpoint.amendment_extras_match(e,src.source_id,cmd,head) then raise insufficient_privilege;end if;
          matched:=array_append(matched,item);
        elsif item=any(wm_endpoint.amendment_equipment_items()) and cmd->>'state'<>'Needs Fix' then

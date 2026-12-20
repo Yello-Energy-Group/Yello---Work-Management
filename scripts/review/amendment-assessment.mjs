@@ -37,7 +37,7 @@ const equipmentItems=new Map([
 const instructions='field-Site Instructions / Rep Advice';
 export const stcItems=Object.freeze(['stc-correct','stc-product','stc-client','stc-site']);
 const signedItems=['Email 1','Contact 1','Site Type','System Type','Phase Type','Roof Type','Height','Building Type']
-  .map(key=>'field-'+key).concat(priceItems,unsoldExtras,productItems,'ev-location','signed-status',instructions,'mandatory-documents','grid-approval',stcItems,...supporting.keys());
+  .map(key=>'field-'+key).concat(priceItems,unsoldExtras,productItems,'field-Strata Managed','ev-location','signed-status',instructions,'mandatory-documents','grid-approval',stcItems,...supporting.keys());
 const present=(v,max=300)=>typeof v==='string'&&supplied(v)&&[...v].length<=max&&
   !/^(?:unknown|n\/a|not applicable|unavailable|-|—)$/i.test(v.trim());
 
@@ -94,6 +94,9 @@ export function signedPageItems(source,original){
   }).filter(item=>{
     if(item.unsoldReason)return true;
     if(item.id==='ev-location')return false;
+    if(item.id==='field-Strata Managed')return !item.optional&&present(source.fields['Building Type']?.[0])&&
+      (item.value==='No'&&!source.documents.some(d=>d.label==='Strata Approval')||
+       item.value==='Yes'&&item.comparisons?.[0].documentId===original.sourceId+':Strata Approval');
     if(item.id==='grid-approval')return !item.invalid&&source.gridReview?.files.length===1&&
       item.sources.length===1&&source.documents.some(d=>d.id===source.gridReview.files[0].id&&d.label===item.sources[0]);
     if(stcItems.includes(item.id)){
@@ -188,6 +191,14 @@ function validate(c,revision){
 
 function apply(record,actor,command,prior){
   validate(command,record.revision);
+  if(command.action==='review-answer'&&command.itemId==='field-Strata Managed'&&command.state!=='Needs Fix'){
+    const yes=record.fields['Strata Managed']==='Yes',page=/^Page ([1-9][0-9]?|[1-4][0-9]{2}|500)$/;
+    check(command.state==='Checked'&&command.documentId===record.contractEvidence.documentId&&
+      command.referenceMethod==='source-reference'&&page.test(command.location)&&
+      Object.keys(command).length===(yes?8:7)&&(yes?
+        command.comparisons?.length===1&&command.comparisons[0].documentId===command.documentId+':Strata Approval'&&
+        page.test(command.comparisons[0].location):record.fields['Strata Managed']==='No'));
+  }
   // The staff RPC checks the original rep's declaration. Preserve the same
   // signed-page requirement and precise reason when replaying the journal.
   if(command.action==='review-answer'&&command.state!=='Needs Fix'&&

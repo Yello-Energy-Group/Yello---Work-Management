@@ -35,7 +35,7 @@ create trigger keep_amendment_step before update or delete on wm_endpoint.amendm
 create function wm_endpoint.amendment_items() returns text[]
  language sql immutable security invoker set search_path=pg_catalog,pg_temp as $items$
  select array['field-Legal Name','client-address','signed-status','field-Email 1','field-Contact 1','field-Site Type','field-System Type',
-   'field-Phase Type','field-Roof Type','field-Height','field-NMI','field-Building Type',
+   'field-Phase Type','field-Roof Type','field-Height','field-NMI','field-Building Type','field-Strata Managed',
    'grid-approval','pv-design','battery-location','ev-location','pv-match','battery-match','racking-match','extra-product-match',
    'stc-correct','stc-product','stc-client','stc-site',
    'price-Total Price','price-OFP Balance','price-Extra Balance','price-Deposit','final-balance',
@@ -257,6 +257,62 @@ create function wm_endpoint.amendment_support_match(sources jsonb,original uuid,
           'documentId',original,'location',cmd#>>'{comparisons,0,location}'))) end) end) is true
 $match$;
 revoke all on function wm_endpoint.amendment_support_match(jsonb,uuid,jsonb,integer)
+ from public,anon,authenticated,service_role,wm_preview_app;
+-- Older receipts without an explicit verified declaration remain unanswered.
+-- Neither an uploaded file nor its absence establishes how the site is managed.
+create function wm_endpoint.amendment_strata(e uuid,original uuid) returns text
+ language plpgsql stable security invoker set search_path=pg_catalog,pg_temp as $strata$
+declare r record;manifest jsonb;labels integer;unique_labels integer;unique_files integer;
+begin
+ if to_regclass('sales_intake.staff_qualified_deal') is null or to_regclass('sales_intake.staff_lead_origin') is null
+ then return null;end if;
+ select to_jsonb(v)->>'strata_managed' as answer,s.rep,f.session_id,b.supporting,b.contract_sha256
+ into strict r from wm_endpoint.first_direct_intake i
+ join wm_endpoint.signed_order w on w.event_id=i.event_id and w.root_id=i.root_id
+   and w.source_id=i.source_id and w.source_version=i.source_version and w.order_version=1
+ join wm_endpoint.bridge_sales_documents b on b.event_id=i.event_id and b.submission=i.source_id
+ join wm_endpoint.admin_correction_origin c on c.event_id=i.event_id and c.root_id=i.root_id
+   and c.submission=i.source_id and c.contract_sha256=b.contract_sha256
+ join sales_intake.sale l on l.sale_id=i.sale_id and l.root_id=i.root_id and l.client_id=i.client_id
+ join sales_intake.signed_submission s on s.id=i.source_id and s.sale_id=l.sale_id and s.revision=i.source_version
+ join sales_intake.staff_qualified_deal q on q.lead_id=l.lead_id and q.actor=s.rep and q.client_id=i.client_id
+ join sales_intake.staff_lead_origin o on o.lead_id=q.lead_id and o.actor=q.actor and o.request_id=q.creation_id
+ join sales_intake.rep_contract f on f.id=s.id and f.actor=s.rep
+ join sales_intake.pdf_attestation p on p.submission=s.id and p.reviewer=s.rep
+   and p.session_id=f.session_id and p.accepted_on=s.accepted_on
+ join sales_intake.rep_verification v on v.submission=f.id and v.actor=f.actor
+   and v.session_id=f.session_id and v.digest=b.contract_sha256
+ where i.event_id=e and i.source_id=original and i.order_version=1 and i.approval_path='direct'
+   and c.provenance='Staff direct receipt '||i.receipt_id::text||' from qualification '||q.event_id::text
+   and p.confirmations='{"signature":true,"productsQuantities":true,"customerSite":true,"prices":true,"revisionAmendments":true}'::jsonb
+   and v.verified_items->'Strata Managed'='true'::jsonb and to_jsonb(v)->>'strata_managed' in ('Yes','No')
+   and jsonb_typeof(v.admin_details->'Building Type')='string'
+   and v.admin_details->>'Building Type' ~ '[^[:space:]]' and v.admin_details->>'Building Type' !~* 'Torrens[[:space:]]+Title'
+   and octet_length(f.pdf)>0 and b.contract_sha256=encode(sha256(f.pdf),'hex');
+ if jsonb_typeof(r.supporting) is distinct from 'object'
+   or (r.supporting ? 'Strata Approval') is distinct from (r.answer='Yes') then return null;end if;
+ select count(*),count(distinct d.label),count(distinct d.digest),coalesce(jsonb_object_agg(d.label,d.digest)
+   filter(where d.actor=r.rep and d.session_id=r.session_id and d.digest<>r.contract_sha256
+     and octet_length(d.content)>0 and d.digest=encode(sha256(d.content),'hex')),'{}'::jsonb)
+ into labels,unique_labels,unique_files,manifest from sales_intake.support_review d where d.submission=original;
+ if labels<>unique_labels or labels<>unique_files or labels<>(select count(*) from jsonb_object_keys(manifest)) or manifest<>r.supporting
+ then return null;end if;
+ return r.answer;
+exception when no_data_found or too_many_rows then return null;
+end$strata$;
+revoke all on function wm_endpoint.amendment_strata(uuid,uuid)
+ from public,anon,authenticated,service_role,wm_preview_app;
+create function wm_endpoint.amendment_strata_match(answer text,original uuid,cmd jsonb,prior integer) returns boolean
+ language sql immutable security invoker set search_path=pg_catalog,pg_temp as $strata_match$
+ select (answer in ('Yes','No') and original is not null
+   and cmd->>'location' ~ '^Page ([1-9][0-9]?|[1-4][0-9]{2}|500)$'
+   and (answer='No' or cmd#>>'{comparisons,0,location}' ~ '^Page ([1-9][0-9]?|[1-4][0-9]{2}|500)$')
+   and cmd=(jsonb_build_object('action','review-answer','revision',prior,'itemId','field-Strata Managed',
+     'state','Checked','referenceMethod','source-reference','documentId',original,'location',cmd->>'location')
+     ||case when answer='No' then '{}'::jsonb else jsonb_build_object('comparisons',jsonb_build_array(
+       jsonb_build_object('documentId',original::text||':Strata Approval','location',cmd#>>'{comparisons,0,location}'))) end)) is true
+$strata_match$;
+revoke all on function wm_endpoint.amendment_strata_match(text,uuid,jsonb,integer)
  from public,anon,authenticated,service_role,wm_preview_app;
 -- Replay evidence only. This helper grants no access to a reviewer. The
 -- assigned packet separately requires the actor's current staff Grid read.
@@ -580,6 +636,9 @@ create function wm_endpoint.amendment_blocked(k uuid,b uuid) returns boolean
        when t.command->>'itemId'=any(wm_endpoint.amendment_equipment_items())
        then wm_endpoint.amendment_equipment_match(w.event_id,w.source_id,t.command,t.revision-1)
        when t.command->>'state' is distinct from 'Checked' then false
+       when t.command->>'itemId'='field-Strata Managed'
+       then wm_endpoint.amendment_strata_match(wm_endpoint.amendment_strata(w.event_id,w.source_id),
+              w.source_id,t.command,t.revision-1)
        when t.command->>'itemId'='grid-approval'
        then wm_endpoint.amendment_grid_match(wm_endpoint.amendment_grid_source(w.event_id),t.command,t.revision-1)
        when t.command->>'itemId' in ('stc-correct','stc-product','stc-client','stc-site')
@@ -614,6 +673,10 @@ begin
  then raise insufficient_privilege;end if;
  if item=any(wm_endpoint.amendment_equipment_items()) and op='review-answer' and new.command->>'state' is distinct from 'Needs Fix'
    and not wm_endpoint.amendment_equipment_match(a.prior_event,a.source_id,new.command,new.revision-1)
+ then raise insufficient_privilege;end if;
+ if item='field-Strata Managed' and op='review-answer' and new.command->>'state' is distinct from 'Needs Fix'
+   and not wm_endpoint.amendment_strata_match(wm_endpoint.amendment_strata(a.prior_event,a.source_id),
+     a.source_id,new.command,new.revision-1)
  then raise insufficient_privilege;end if;
  if item in ('stc-correct','stc-product','stc-client','stc-site') and op='review-answer' and new.command->>'state'='Checked'
    and (not wm_endpoint.amendment_stc_match(wm_endpoint.amendment_stc_source(a.prior_event),a.source_id,new.command,new.revision-1)

@@ -5,7 +5,8 @@ import {amendmentSource} from './amendment-source.mjs';
 import {mandatoryFiles,priceItems,replayAssessment,signatureDates,signedPageItems,stcItems,supportingRule,unsoldExtras,unsoldReason} from './amendment-assessment.mjs';
 
 const matchState=item=>unsoldExtras.includes(item.itemId)||item.unsoldReason?'Not Applicable':'Checked';
-const pageRule=item=>item.unsoldReason?null:supportingRule(item.itemId);
+const pageRule=item=>item.unsoldReason?null:item.itemId==='field-Strata Managed'&&item.strata==='Yes'?
+  {labels:['Strata Approval'],compareSigned:true}:supportingRule(item.itemId);
 
 const need=ok=>{if(!ok)throw Error('Amendment assessment unavailable');};
 const uuid=v=>typeof v==='string'&&/^[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(v);
@@ -76,6 +77,8 @@ function matchReference(original,item,action,seal,grid,stc){
   const ref={documentId:original.documents[file].id,location:'Page '+action.page,referenceMethod:'source-reference'};
   if(rule?.compareSigned){
     need(typeof action.signedProof==='string'&&action.signedProof===assessmentPageProof(original,item,0,action.signedPage,seal));
+    if(item.itemId==='field-Strata Managed')return {documentId:original.sourceId,location:'Page '+action.signedPage,
+      referenceMethod:'source-reference',comparisons:[{documentId:ref.documentId,location:ref.location}]};
     ref.comparisons=[{documentId:original.sourceId,location:'Page '+action.signedPage}];
   }
   return ref;
@@ -123,6 +126,7 @@ export async function assignedAssessment({tx,args,scope,original,revision,correc
       const {id:itemId,value}=item;
       return {itemId,binding:seal(['signed-item',binding,itemId,value,item.unsoldReason??null]),state:round?.answers[itemId]?.state??null,
         ...(item.unsoldReason?{unsoldReason:item.unsoldReason}:{}),
+        ...(itemId==='field-Strata Managed'?{strata:value}:{}),
         ...(itemId==='signed-status'?signatureDates(value):{}),
         ...(itemId==='mandatory-documents'?{files:mandatoryFiles(source,item)}:{}),
         revisionNote:null,responses:[],resolutions:[]};
@@ -192,7 +196,7 @@ export async function assignedAssessment({tx,args,scope,original,revision,correc
     if(state==='Not Applicable')command.note=item.unsoldReason??unsoldReason;
   }
   const after=await rpc(packet.batch,current.revision,current.stamp,JSON.stringify(command));
-  need(after?.batch===packet.batch&&after.acceptedOn===packet.acceptedOn&&same(after.grid,packet.grid)&&same(after.stc,packet.stc)&&
+  need(after?.batch===packet.batch&&after.acceptedOn===packet.acceptedOn&&after.strata===packet.strata&&same(after.grid,packet.grid)&&same(after.stc,packet.stc)&&
     same(after.files,packet.files)&&same(after.history,packet.history)&&
     after.steps.length===packet.steps.length+1&&same(after.steps.slice(0,-1),packet.steps)&&
     same(after.available,packet.available)&&same(after.steps.at(-1).command,command)&&same(after.threads,step==='revise'?

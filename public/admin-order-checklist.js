@@ -22,6 +22,7 @@ export function adminOrderChecks(record){
   const sales=record.saleSubmissionCorrections?.findLast(entry=>entry.orderVersion===signed.version&&entry.version===original?.version)??original;
   const values=(area,fields)=>fields.map(label=>[label,sales?.[area]?.[label]]);
   const file=currentSignedFile(record);
+  const visit=sales?.inspectionChoices;
   const priceFields=[...submissionFields.price];
   if(Object.hasOwn(signed.price??{},'OFP Price'))priceFields.splice(priceFields.indexOf('OFP Balance'),0,'OFP Price');
   return [
@@ -30,7 +31,10 @@ export function adminOrderChecks(record){
     {id:'grid',label:'Grid details',values:values('grid',submissionFields.grid)},
     {id:'equipment',label:'Sold system and equipment',values:[['System Type',signed.systemType]],sections:(signed.products??[]).map(product=>({label:product.group,values:Object.entries(product.fields)}))},
     {id:'price',label:'Price and extras',values:priceFields.map(label=>[label,signed.price?.[label]]),sections:(signed.extras??[]).map(extra=>({label:extra.name,values:[['Quantity',extra.quantity],['Amount',extra.amount]]}))},
-    {id:'instructions',label:'Documents and instructions',values:[['Site Instructions / Rep Advice',sales?.siteInstructions],...values('project',['Site Visit Notes','Remote Visit Notes'])],
+    {id:'instructions',label:'Documents and instructions',values:[['Site Instructions / Rep Advice',sales?.siteInstructions],
+      ...(visit?.site?[['Site Visit (rep)',visit.site]]:[]),
+      ...(visit?.remote?.length?[['Remote Site Visit (rep)',visit.remote.join(', ')]]:[]),
+      ...values('project',['Site Visit Notes','Remote Visit Notes'])],
       sections:[{label:'Attached documents',values:(record.documents??[]).map(document=>[document.label,document.name])}]}
   ];
 }

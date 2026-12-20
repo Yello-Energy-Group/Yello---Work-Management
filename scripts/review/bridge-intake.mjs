@@ -6,6 +6,10 @@ import {projectSignedRow} from './preview-bridge-intake.mjs';
 export {projectSignedRow};
 export async function signedAdminInput(tx,{root,eventId,sourceId,sourceVersion,orderVersion}){
   const {rows}=await tx.query(`select i.*,w.snapshot,d.contract_sha256,d.supporting,
+    (select to_jsonb(v)->'inspection_choices' from sales_intake.rep_verification v
+       join sales_intake.rep_contract f on f.id=v.submission and f.actor=v.actor and f.session_id=v.session_id
+       where v.submission=i.source_id and v.digest=d.contract_sha256
+         and v.verified_items->'Site Visit'='true'::jsonb and v.verified_items->'Remote Site Visit'='true'::jsonb) as inspection_choices,
     (select v.price_details from sales_intake.rep_verification v
        join sales_intake.rep_contract f on f.id=v.submission and f.actor=v.actor and f.session_id=v.session_id
        where v.submission=i.source_id and v.digest=d.contract_sha256) as price_details,

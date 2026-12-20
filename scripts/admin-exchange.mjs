@@ -37,7 +37,7 @@ function trusted([name,types,language,readonly,limit,hash]){
        and p.prolang=(select oid from pg_language where lanname='${language}')
        and p.prorettype='jsonb'::regtype and not p.proretset
        and p.proconfig=array['search_path=pg_catalog, pg_temp']
-     and encode(sha256(convert_to(p.prosrc,'UTF8')),'hex') in ('${hash}'${name==='wm_admin_order'?",'e90e52414cd7f98b37d7a0c66039bdb626e34631414dc14793dbaa131d2b4f93'":
+     and encode(sha256(convert_to(p.prosrc,'UTF8')),'hex') in ('${hash}'${name==='wm_admin_order'?",'e90e52414cd7f98b37d7a0c66039bdb626e34631414dc14793dbaa131d2b4f93','dee8ce3b5dd6ea1c7d6909e2213a9a2edd12926ab8c6014a146e431d34938c5a'":
        name==='wm_access_admin_document'?",'a855f1cf2b82014ec4fe80297524bd5470e4cff31024015256736fddf1f9cca2'":''})
        and has_function_privilege('wm_preview_app',p.oid,'EXECUTE')
        and p.proacl is not null and not exists(select from aclexplode(p.proacl) a where a.grantee<>p.proowner

@@ -22,6 +22,9 @@ export async function verifyCorrections(tx,key){
     select encode(sha256(convert_to((to_jsonb(o)
       ||case when v.admin_details is null then '{}'::jsonb else jsonb_build_object('admin_details',v.admin_details) end
       ||case when v.price_details is null then '{}'::jsonb else jsonb_build_object('price_details',v.price_details) end
+      ||case when v.verified_items->'Site Visit'='true'::jsonb and v.verified_items->'Remote Site Visit'='true'::jsonb
+        and jsonb_typeof(to_jsonb(v)->'inspection_choices')='object'
+        then jsonb_build_object('inspection_choices',to_jsonb(v)->'inspection_choices') else '{}'::jsonb end
       )::text,'UTF8')),'hex') as digest
     from original o join sales_intake.rep_contract f on f.id=o.source_id
     join sales_intake.rep_verification v on v.submission=f.id and v.actor=f.actor and v.session_id=f.session_id

@@ -66,6 +66,16 @@ export function projectSignedRow(row,contractDepositCents){
     project:{'System Type':signed.systemType,'Connection Type':text(s.connectionType)},
     grid:{NMI:text(s.nmi),'Grid Provider':text(s.gridProvider)}};
   applyDetails(submission,row.admin_details);
+  // Keep the rep's account separate from proof of a visit or a waiver.
+  const choices=row.inspection_choices;
+  if(choices!=null){
+    const {site,remote}=choices;
+    requireSource(Object.keys(choices).length===2&&Object.hasOwn(choices,'site')&&Object.hasOwn(choices,'remote')&&
+      [null,'Visit Done','Visit Post Contract','Visit Pre Contract','Scheduled Visit','Request Inspection','Visit not Required'].includes(site)&&
+      Array.isArray(remote)&&new Set(remote).size===remote.length&&
+      remote.every(v=>['Pictures Given','Video Given','Video Call','Google View','Request Inspection'].includes(v)));
+    if(site||remote.length)submission.inspectionChoices={site,remote:[...remote]};
+  }
   // The upload stores PDF bytes but no original contract filename.
   const files=[{id:sourceId,label:'Signed Contract',name:null,type:'application/pdf',orderVersion}];
   const documents=[{id:sourceId,eventId,sha256:row.contract_sha256}];

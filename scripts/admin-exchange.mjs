@@ -74,7 +74,9 @@ export async function adminExchange(tx,name,values,requireTime){
      const [present]=await tx.unsafe(`select coalesce(has_function_privilege(current_user,
        to_regprocedure('wm_access.${proc}(${types})'),'EXECUTE'),false) as enabled`);
      if(present?.enabled===false||present?.enabled==='f'){
-       check(method==='staffFinal'?args[7]===false:args[6]==='read');return null;
+       check(method==='staffFinal'?args[7]===false:args[6]==='read');
+       // Distinguish a retired capability from a live reader returning no assignment.
+       return method==='staffFinal'?undefined:null;
      }
      requireTime();
    }

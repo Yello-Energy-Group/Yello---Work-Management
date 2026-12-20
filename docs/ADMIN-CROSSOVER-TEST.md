@@ -184,6 +184,8 @@ Admin, Accounts and Systems use the same signed field mapping. For direct orders
 
 The offline Projects function refuses preparation and submission for both reserved number blocks (9,000,000–9,000,999 and 9,001,000–9,001,009) on either original Sale or Client ID. This includes direct staff pilot receipts without any QA final designation. Expiry and reassignment never clear this exclusion. Cancellation still requires the existing authority and exact challenge. The private storage installation omits this function. Keep release off until the separate activation review.
 
+After the staff pilot’s private final function is disabled, the original approving manager can still read a recorded decision while their exact Admin order assignment remains current. This applies only to the paired test Sale and Client IDs in 9,001,000–9,001,009. The existing authenticated Admin reader verifies the signed event, attachment digests, six saved checks, correction clearance and last approval before showing its timestamp as read-only history. No second decision, undo, departmental access or release is available from this history. A denied or invalid live function must never be treated as a retired function. An expired or withdrawn Admin assignment still closes the review and file access.
+
 Offline verification used an in-memory PostgreSQL-compatible database, fictional uploads and simulated authentication. It covered saved checks and approval replay, file changes, revocation, mismatched sessions, expired confirmation and retry. A real eligible order and staff sign-off remain required.
 
 ## Protected service dependencies

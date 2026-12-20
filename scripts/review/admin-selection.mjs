@@ -153,6 +153,17 @@ export function bindAdminSelection({enabled=false,rpc,verify,unseal,exchange,db,
      // Later Sales revisions require the staff RPC's proven chain of returns.
      // An unassigned correction must never fall through to a trial approval.
      const assigned=ready?await tx.staffFinal?.([...args,input.revision,null,false]):null;
+     // An expired staff pilot must never be sent to the legacy QA approver.
+     // Only replay an existing terminal event through the current Admin assignment.
+     // This is evidence history, never a current approval or a department grant.
+     if(ready&&previous&&assigned===undefined&&typeof tx.staffFinal==='function'&&
+        /^YEG-900100[0-9]$/.test(o.sale_id)&&o.client_id==='CID-'+o.sale_id.slice(4)){
+       ensure(action===null&&previous.actor===who.actor&&Number.isFinite(Date.parse(previous.at)));
+       input.finalApproval.recordedAt=previous.at;
+       await confirm();
+       ensure(valid(until));
+       return {input,until,actor:who.actor,provider:who.providerSessionId,assignment:selection.scopeId};
+     }
      if(ready&&(sv===1||assigned!=null)){
        // The existing final function is restricted to isolated trials. Never
        // route a staff write there, or a pending QA confirmation to staff.

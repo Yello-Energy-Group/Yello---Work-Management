@@ -696,6 +696,10 @@ async function assignedProjectReview(host,route,record,view){
       data.checks.length!==6||data.files[0]?.label!=='Signed Contract')throw Error();
     if(final!=null&&(typeof final.available!=='boolean'||typeof final.approved!=='boolean'||
       (final.approved?typeof final.at!=='string'||!Number.isFinite(Date.parse(final.at)):final.at!==null)))throw Error();
+    if(final?.recordedAt!==undefined&&(typeof final.recordedAt!=='string'||!Number.isFinite(Date.parse(final.recordedAt))||
+      final.available||final.approved||!data.startedAt||data.exceptions.length||data.checks.some(c=>!c.confirmed)||
+      data.corrections?.verified!==true||data.corrections.openCount!==0||data.grid||data.accounts||
+      data.staffGrid||data.staffAccounts||data.staffStc||data.amendment||data.assessment))throw Error();
     const c=data.corrections;
     if(c?.verified===true){
       if(!Array.isArray(c.history)||c.history.length!==c.sequence)throw Error();
@@ -1905,7 +1909,9 @@ async function assignedProjectReview(host,route,record,view){
     };
     group.replaceChildren(node('h3','Project review'));
     amendmentProgress();
-    if(state.approved){
+    if(state.finalApproval?.recordedAt){
+      group.append(node('p','Admin approval recorded · '+formatCrmDate(state.finalApproval.recordedAt)+'. Read only. Scheduling remains locked.'));
+    }else if(state.approved){
       group.append(node('p','Project approved · '+formatCrmDate(state.finalApproval.at)+'. Scheduling remains locked.'));
       showGridSimulation();
       showStaffGrid();
@@ -1956,7 +1962,7 @@ async function assignedProjectReview(host,route,record,view){
     if(check.confirmed){
       const source=state.files[check.file];
       group.append(node('p','Confirmed · '+formatCrmDate(check.at)+' · '+source.label+(check.page?' · Page '+check.page:'')));
-      if(!state.approved)group.append(state.exceptions.some(d=>d.verified&&d.check===check.id)?node('p','Reopen the linked Sales exception before undoing this check.'):
+      if(!state.approved&&!state.finalApproval?.recordedAt)group.append(state.exceptions.some(d=>d.verified&&d.check===check.id)?node('p','Reopen the linked Sales exception before undoing this check.'):
         button('Undo confirmation',()=>save({operation:'confirmOrderCheck',item:check.id,confirmed:false})));
     }
     if(accounts&&check.id==='price'){

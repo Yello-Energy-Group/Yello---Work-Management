@@ -21,7 +21,7 @@ create table wm_endpoint.staff_systems_event(
  authority_version uuid not null,session_digest text not null check(session_digest ~ '^[0-9a-f]{64}$'),
  happened_at timestamptz not null default date_trunc('milliseconds',clock_timestamp()),
  binding text not null check(binding ~ '^[0-9a-f]{64}$'),
- outcome text,check((kind='call' and outcome is not null and length(btrim(outcome)) between 1 and 4000)
+ outcome text,check((kind='call' and outcome is not null and length(btrim(outcome)) between 1 and 500)
     or (kind<>'call' and outcome is null))
 );
 alter table wm_endpoint.staff_systems_event enable row level security;

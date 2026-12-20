@@ -7,7 +7,24 @@ import {digest,eligible,identity,keys,need,projectSystems,readRecheck,readSystem
 
 export function createStaffSystems({db,rpc,unseal,verify,exchange}){
   const deps={db,authenticate:systemsAuthentication({rpc,unseal,verify,exchange})};
-  return {read:readSystems(deps),save:saveSystems(deps),recheck:readRecheck(deps)};
+  const save=saveSystems(deps);
+  return {read:readSystems(deps),save,recheck:readRecheck(deps),
+    act:(session,root,eventId,request)=>save(session,root,eventId,systemsCommand(request))};
+}
+
+// Only the two explicit actions from public/systems-review.js. The private
+// job handler supplies the resolved order, request ID and displayed revision.
+// Do not forward a submitted record or accept a release via this adapter.
+export function systemsCommand(request){
+  const {id,revision,action,key,confirmed,note}=request??{};
+  need(uuid(id)&&Number.isSafeInteger(revision)&&revision>0);
+  if(action==='crossover-verify'){
+    need(same(Object.keys(request).sort(),['action','id','key','revision'])&&keys.includes(key));
+    return {id,revision,key,confirmed:true};
+  }
+  need(action==='crossover-rep-call'&&confirmed===true&&typeof note==='string'&&note.trim()&&note.length<=500&&
+    same(Object.keys(request).sort(),['action','confirmed','id','note','revision']));
+  return {id,revision,key:'call',confirmed,outcome:note.trim()};
 }
 
 export function saveSystems({db,authenticate}){
@@ -17,7 +34,7 @@ export function saveSystems({db,authenticate}){
     need(uuid(id)&&Number.isSafeInteger(revision)&&revision>0&&Number.isSafeInteger(revision+1)&&
       (voice||keys.includes(key))&&confirmed===true&&
       same(Object.keys(body).sort(),voice?['confirmed','id','key','outcome','revision']:['confirmed','id','key','revision']));
-    if(voice)need(typeof outcome==='string'&&outcome===outcome.trim()&&outcome.length>0&&outcome.length<=4000);
+    if(voice)need(typeof outcome==='string'&&outcome===outcome.trim()&&outcome.length>0&&outcome.length<=500);
     return db.transaction(async tx=>{
       const check=()=>identity(tx,authenticate,session,root,eventId);
       const who=await check();

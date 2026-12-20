@@ -123,6 +123,24 @@ export function summary({input:{record:r,revision}}){
   return {revision,checks,progress:policy.bridgeProgress(r),outcome:r.crossover.repCall?.note??null};
 }
 
+// A separate, job-scoped recheck of previously released work. Do not put
+// these jobs back in New Orders or expose the previous approver and token.
+export function readRecheck({db,authenticate}){
+  return async function recheck(session,root,eventId){
+    return db.transaction(async tx=>{
+      const check=()=>identity(tx,authenticate,session,root,eventId);
+      const who=await check();
+      await tx.query('select wm_endpoint.require_non_qa_order($1)',[root]);
+      const {rows}=await tx.query(`select v.source_version,v.order_version,v.withdrawn_at
+        from wm_endpoint.bridge_recheck v join wm_endpoint.signed_order w using(root_id,source_version,order_version)
+        where w.root_id=$1 and w.event_id=$2 and v.order_version=1`,[root,eventId]);
+      need(rows.length<=1&&same(who,await check()));
+      return rows.map(v=>({sourceVersion:v.source_version,orderVersion:v.order_version,
+        withdrawnAt:new Date(v.withdrawn_at).toISOString()}));
+    });
+  };
+}
+
 export function readSystems({db,authenticate}){
   return async function read(session,root,eventId){
     return db.transaction(async tx=>{

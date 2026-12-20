@@ -3,11 +3,11 @@ import {isDeepStrictEqual as same} from 'node:util';
 import * as policy from '../../public/crossover-policy.js';
 import * as admin from '../../public/admin-order-checklist.js';
 import {bridgeWriter} from './bridge-evidence.mjs';
-import {digest,eligible,identity,keys,need,projectSystems,readSystems,summary,systemsAuthentication,uuid} from './staff-systems.mjs';
+import {digest,eligible,identity,keys,need,projectSystems,readRecheck,readSystems,summary,systemsAuthentication,uuid} from './staff-systems.mjs';
 
 export function createStaffSystems({db,rpc,unseal,verify,exchange}){
   const deps={db,authenticate:systemsAuthentication({rpc,unseal,verify,exchange})};
-  return {read:readSystems(deps),save:saveSystems(deps)};
+  return {read:readSystems(deps),save:saveSystems(deps),recheck:readRecheck(deps)};
 }
 
 export function saveSystems({db,authenticate}){

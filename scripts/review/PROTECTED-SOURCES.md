@@ -4,6 +4,8 @@ These readers and fictional checks stay outside the Vercel image. None opens a c
 
 ## Scheduling
 
+After authenticating the staff member and checking access to the exact job, call [currentProjectsRelease](./projects-release.mjs) under the job lock. Use the returned release ID and readiness stamp with the authorised schedule ID. Require the current signed versions, confirmation, signer, release fact and full Systems snapshot together. An unconfirmed order, an obsolete call or a returned job cannot enter scheduling. Recheck inside the dispatch transaction with [dispatchProof](./projects-release.mjs) for the same release and the separate warehouse packing record. This supplies no visit, assignment, permission or physical outcome.
+
 The scheduling owner must provide a complete current visit revision index and evidence for the exact schedule, job root, signed source and order versions, release and readiness stamp. Resolve current release and access on the server. Never take those facts from the browser. A schedule timestamp cannot establish a visit day.
 
 Use `reviewVisitDay` with Sydney calendar dates. Each authoritative proof must include the exact resource IDs for its dated assignment, or an empty array for no crew. A cancellation has no date or assignment and supersedes only that visit. Check a second visit on the same job survives a cancellation. Recheck release and session before returning results.

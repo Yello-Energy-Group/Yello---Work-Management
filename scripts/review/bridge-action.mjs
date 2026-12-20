@@ -6,6 +6,7 @@ import {bindingSurface} from '../native-active-reader.mjs';
 import {requireStockForAction} from './stock-evidence.mjs';
 import {readWorkStock} from './stock-register.mjs';
 import {verifySystemsSnapshot} from './staff-systems.mjs';
+import {currentProjectsRelease} from './projects-release.mjs';
 
 export const bridgeSignature=['text','uuid','uuid','uuid','int4','int4','uuid','text','uuid','bool'];
 const uuid=v=>typeof v==='string'&&/^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(v);
@@ -74,7 +75,11 @@ export function createBridgeAction({rpc,unseal,verify,exchange,withStockTransact
           const saved=await tx.bridge([...values]);
           if(!validBridgeReply(values,saved))throw unavailable();
           const current=await requireStockForAction(tx,key,{operation,stamp},readStock);
-          if(proof.reservation!==current.reservation||revision!==await verifySystemsSnapshot(tx,key,stamp))deny();
+          if(proof.reservation!==current.reservation)deny();
+          if(operation==='submit'){
+            const release=await currentProjectsRelease(tx,key);
+            if(release.releaseId!==saved||release.readinessStamp!==stamp)deny();
+          }else if(revision!==await verifySystemsSnapshot(tx,key,stamp))deny();
           observe(until);
           checked=saved;
           return saved;

@@ -6,6 +6,23 @@ import * as checklist from '../../public/admin-order-checklist.js';
 import {sourceStamp} from '../../public/crossover-policy.js';
 import {signedAdminInput} from './bridge-intake.mjs';
 import {staffHandoffSources} from './bridge-staff.mjs';
+import {currentReservation} from './stock-evidence.mjs';
+import {readWorkStock} from './stock-register.mjs';
+
+// Separate entry for Systems after independent order authorisation. Re-read
+// the same allocation before accepting any evidence from this snapshot.
+export async function openReservedStaffEvidence(tx,root,eventId){
+  const evidence=await openStaffEvidence(tx,root,eventId);
+  const {input,heads,verifyEvent}=evidence;
+  const key={root,eventId,sourceId:input.sourceId,sourceVersion:input.sourceVersion,orderVersion:1};
+  const hold=await currentReservation(tx,key,readWorkStock);
+  const stamp=hold.stamp;
+  input.record.crossover.inventory=hold;
+  return {input,heads:{...heads,reservation:stamp},async verifyEvent(active,id,event){
+    if(!await verifyEvent(active,id,event))return false;
+    return (await currentReservation(active,key,readWorkStock)).stamp===stamp;
+  }};
+}
 
 const digest=v=>createHash('sha256').update(JSON.stringify(v)).digest('hex');
 const need=ok=>{if(!ok)throw Error('Current crossover evidence unavailable');};

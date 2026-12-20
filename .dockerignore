@@ -70,6 +70,8 @@ scripts/**
 !scripts/sale-submission.mjs
 !scripts/review/preview-bridge-intake.mjs
 !scripts/review/staff-inventory.mjs
+!scripts/review/stock-evidence.mjs
+!scripts/review/stock-register.mjs
 !scripts/review/admin-order-store.mjs
 !scripts/review/bridge-intake.mjs
 !scripts/review/bridge-accounts.mjs

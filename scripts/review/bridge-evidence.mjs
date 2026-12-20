@@ -5,6 +5,8 @@ import {isDeepStrictEqual} from 'node:util';
 import {signedAdminInput,verifySignedProjection} from './bridge-intake.mjs';
 import {savedApprovalId} from './admin-order-store.mjs';
 import {gridProofs,staffHandoffSources} from './bridge-staff.mjs';
+import {currentReservation} from './stock-evidence.mjs';
+import {readWorkStock} from './stock-register.mjs';
 import {readResolutions,verifyResolution,verifyCorrections} from './bridge-resolutions.mjs';
 
 const digest=value=>createHash('sha256').update(JSON.stringify(value)).digest('hex');
@@ -74,7 +76,7 @@ export async function reopenAdmin(tx,admin,root,input){
   return {version:r.contracts.at(-1).version,review:proof.review,orderChecks,approval:{actor,at:new Date(happened_at).toISOString()}};
 }
 
-export function bridgeWriter({admin,policy,loadCurrent,verifyEvent}){
+export function bridgeWriter({admin,policy,loadCurrent,verifyEvent,readStock=readWorkStock}){
   check(typeof loadCurrent==='function'&&typeof verifyEvent==='function');
   check(isDeepStrictEqual(policy.bridgeColumns.map(([k])=>k),[...keys,'call']));
   return async function sync(tx,root){
@@ -193,13 +195,20 @@ export function bridgeWriter({admin,policy,loadCurrent,verifyEvent}){
       }
       if(!policy.ready(r)||policy.bridgeFindings(r).some(f=>f.status!=='Verified')||
         r.changes.some(change=>change.status==='Pending'))return;
+      // Do not trust a label, a local matching checkbox or a packing slip.
+      // Bind the Systems check to the confirmed hold on this signed version.
+      const hold=await currentReservation(tx,{root,eventId:order.event_id,sourceId:order.source_id,
+        sourceVersion:order.source_version,orderVersion:order.order_version},readStock);
+      check(isDeepStrictEqual(c.inventory,hold));
       for(const k of keys){
         const v=c.systemsChecks[k];
         check(v.key===k&&uuid.test(v.id)&&v.stamp===policy.verificationStamp(r,k));
         check(Date.parse(v.at)>=Date.parse(approval.at)&&Date.parse(v.at)<=Date.parse(c.repCall.at));
         if(k==='stc')check(Date.parse(v.at)>=Date.parse(s.lockedAt));
         if(k==='pricing')check(Date.parse(v.at)>=Date.parse(c.accounts.at));
+        if(k==='inventory')check(Date.parse(v.at)>=Date.parse(hold.completedAt));
         add(k,v.by,v.at,{id:v.id,stamp:digest(v.stamp),...(k==='grid'?{grid}:{}),
+          ...(k==='inventory'?{reservation:hold.stamp}:{}),
           ...(staff&&k==='stc'?{instructionId:s.instructionId}:{}),
           ...(k==='documents'?{files:r.documents.map(d=>file(d.id))}:{})});
       }

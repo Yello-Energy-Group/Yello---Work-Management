@@ -181,6 +181,18 @@ export function sourceComplete(r,k){
   if(k==='stc')return w.stc?!!w.stc.lockedElectrician:checkState(r,'stc').green;
   if(k==='inventory'){
     const e=c.inventory,lines=productLines(r);
+    // A private reservation can use the signed Quantity field of a reviewed
+    // product alias. Keep the existing historical prototype projection intact.
+    if(e&&Object.hasOwn(e,'reservationId')){
+      return !!(e.status==='Reserved'&&e.owner&&e.reference&&e.completedAt&&e.reservationId&&
+        /^[a-f0-9]{64}$/.test(e.stamp)&&lines.length&&e.lines?.length===lines.length&&
+        lines.every(p=>{
+          const q=Object.entries(p.fields).filter(([k])=>k==='Quantity'||k.startsWith('No Of '));
+          const l=e.lines[p.index];
+          return q.length===1&&Number.isSafeInteger(q[0][1])&&q[0][1]>0&&l?.index===p.index&&
+            l.matched===true&&l.quantity===q[0][1]&&l.sku&&l.productId&&l.allocationId;
+        }));
+    }
     return !!(e?.owner&&e.completedAt&&e.reference&&['Reserved','Prepared'].includes(e.status)&&lines.length&&
       lines.every(p=>p.quantity&&e.lines?.[p.index]?.matched&&e.lines[p.index].quantity===p.quantity));
   }

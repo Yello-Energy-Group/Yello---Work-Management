@@ -3,13 +3,18 @@
 import {validAccessResult} from '../hosted-access-result.mjs';
 import {AccessError,unavailable} from '../hosted-access-provider.mjs';
 import {bindingSurface} from '../native-active-reader.mjs';
+import {requireStockForAction} from './stock-evidence.mjs';
+import {readWorkStock} from './stock-register.mjs';
 
 export const bridgeSignature=['text','uuid','uuid','uuid','int4','int4','uuid','text','uuid','bool'];
 const uuid=v=>typeof v==='string'&&/^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(v);
 const deny=()=>{throw new AccessError(403,'Work Management access denied.');};
 export const validBridgeReply=(values,result)=>values[7]==='cancel'?result===null:uuid(result);
 
-export function createBridgeAction({rpc,unseal,verify,exchange}){
+// The private service must authorise this actor, lock the exact order and
+// provide a transaction-bound release call. No general table grants to the
+// preview role. Cancellation remains available without a stock provider.
+export function createBridgeAction({rpc,unseal,verify,exchange,withStockTransaction,readStock=readWorkStock}){
   return async function bridgeAction(nativeId,body){
     if(typeof nativeId!=='string'||!/^[a-f0-9]{64}$/.test(nativeId))deny();
     const {operation,root,sourceVersion,orderVersion,stamp,challenge,confirmation}=body??{};
@@ -53,7 +58,27 @@ export function createBridgeAction({rpc,unseal,verify,exchange}){
       // The SQL function locks and checks this session and the designation on every action.
       const values=[nativeId,initial.userId,initial.providerId,root,sourceVersion,orderVersion,
         stamp,operation,operation==='prepare'?null:challenge,operation==='submit'];
-      const result=await rpc('bridge',values);
+      let result;
+      if(operation==='cancel')result=await rpc('bridge',values);
+      else{
+        if(typeof withStockTransaction!=='function'||typeof readStock!=='function')deny();
+        let checked,started=false;
+        result=await withStockTransaction([...values],async(tx,{eventId,sourceId})=>{
+          if(started)deny();
+          started=true;
+          const key={root,eventId,sourceId,sourceVersion,orderVersion};
+          const proof=await requireStockForAction(tx,key,{operation,stamp},readStock);
+          observe(until);
+          const saved=await tx.bridge([...values]);
+          if(!validBridgeReply(values,saved))throw unavailable();
+          const current=await requireStockForAction(tx,key,{operation,stamp},readStock);
+          if(proof.reservation!==current.reservation)deny();
+          observe(until);
+          checked=saved;
+          return saved;
+        });
+        if(!checked||result!==checked)deny();
+      }
       if(!validBridgeReply(values,result))throw unavailable();
       await binding(initial);
       observe(until);

@@ -1,5 +1,9 @@
 # Work Management CRM
 
+## Stock and Projects · 21 December 2026
+
+Work CRM owns the stock register. Accounts verifies opening counts and confirms a reservation for each signed line against the exact SKU and available units. A missing count stays unknown. Sales demand alone cannot satisfy Inventory. Require current reserved stock for Systems verification and Projects release. Require separate warehouse packing evidence for the same allocation before dispatch. Withdrawal invalidates current readiness and pending confirmation. Preserve release history.
+
 ## Take initiative and finish authorised work · 16 December 2026
 
 Own the task through implementation, testing and verification. Use judgement on routine, reversible choices within the approved scope. Check saved decisions and reuse existing approvals. Do not ask Patrick to repeat an approval or perform a step you can complete yourself.

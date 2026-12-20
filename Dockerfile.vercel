@@ -30,7 +30,7 @@ COPY --chown=node:node scripts/review/staff-grid.mjs scripts/review/staff-stc.mj
 COPY --chown=node:node scripts/review/admin-review.mjs scripts/review/admin-review-action.mjs scripts/review/admin-selection.mjs scripts/review/preview-admin-order-store.mjs scripts/review/preview-admin-private-store.mjs scripts/review/preview-bridge-intake.mjs scripts/review/preview-admin-document.mjs ./scripts/review/
 # Private evidence readers. No Projects writer, release route or local CRM.
 COPY --chown=node:node public/crossover-policy.js ./public/
-COPY --chown=node:node scripts/review/staff-inventory.mjs scripts/review/admin-order-store.mjs \
+COPY --chown=node:node scripts/review/staff-inventory.mjs scripts/review/stock-evidence.mjs scripts/review/stock-register.mjs scripts/review/admin-order-store.mjs \
     scripts/review/bridge-intake.mjs scripts/review/bridge-accounts.mjs scripts/review/bridge-resolutions.mjs \
     scripts/review/bridge-staff.mjs scripts/review/bridge-staff-events.mjs ./scripts/review/
 ENV PORT=8080

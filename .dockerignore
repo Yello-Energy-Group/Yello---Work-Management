@@ -58,6 +58,7 @@ scripts/**
 !scripts/review/admin-selection.mjs
 !scripts/review/staff-grid.mjs
 !scripts/review/staff-stc.mjs
+!scripts/review/job-instruction.mjs
 !scripts/review/staff-accounts.mjs
 !scripts/review/assigned-assessment.mjs
 !scripts/review/amendment-assessment.mjs

@@ -28,6 +28,11 @@ COPY --chown=node:node scripts/order-review-model.mjs scripts/review-corrections
 COPY --chown=node:node scripts/review/assigned-assessment.mjs scripts/review/amendment-assessment.mjs scripts/review/amendment-source.mjs ./scripts/review/
 COPY --chown=node:node scripts/review/staff-grid.mjs scripts/review/staff-stc.mjs scripts/review/staff-accounts.mjs ./scripts/review/
 COPY --chown=node:node scripts/review/admin-review.mjs scripts/review/admin-review-action.mjs scripts/review/admin-selection.mjs scripts/review/preview-admin-order-store.mjs scripts/review/preview-admin-private-store.mjs scripts/review/preview-bridge-intake.mjs scripts/review/preview-admin-document.mjs ./scripts/review/
+# Private evidence readers. No Projects writer, release route or local CRM.
+COPY --chown=node:node public/crossover-policy.js ./public/
+COPY --chown=node:node scripts/review/staff-inventory.mjs scripts/review/admin-order-store.mjs \
+    scripts/review/bridge-intake.mjs scripts/review/bridge-accounts.mjs scripts/review/bridge-resolutions.mjs \
+    scripts/review/bridge-staff.mjs scripts/review/bridge-staff-events.mjs ./scripts/review/
 ENV PORT=8080
 EXPOSE 8080
 USER node

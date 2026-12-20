@@ -18,7 +18,14 @@ const assets=[...financeAssets,'db-app.js','db-index.html','db-invalidate.js','d
 const runtime=['assigned-invoices.mjs','hosted-access-app.mjs','hosted-access-db.mjs','hosted-access-provider.mjs','hosted-access-result.mjs','hosted-access-runtime.mjs','hosted-config.mjs','hosted-provider.mjs','hosted-runtime.mjs','hosted-sign-in.mjs','native-active-reader.mjs','native-archive-reader.mjs','native-order-projections.mjs','native-payment-projection.mjs','native-read-routes.mjs','protected-native-ui.mjs','request-error.mjs','serve-hosted.mjs'];
 runtime.push('finance-binding.mjs','hosted-combined-provider.mjs');
 runtime.push('hosted-history.mjs','hosted-document.mjs','review/monday-history-detail.mjs');
-const sourceFiles=['package.json','package-lock.json',...assets.map(name=>'public/'+name),...runtime.map(name=>'scripts/'+name)];
+const serverPolicies=['admin-order-checklist.js','sale-submission-policy.js','order-review-policy.js','crossover-policy.js'];
+runtime.push('admin-exchange.mjs','order-review-model.mjs','review-corrections.mjs','sale-submission.mjs');
+runtime.push(...['preview-admin-document','preview-admin-order-store','preview-admin-private-store',
+  'admin-review-action','admin-review','admin-selection','staff-grid','staff-stc','job-instruction','staff-accounts',
+  'assigned-assessment','amendment-assessment','amendment-source','preview-bridge-intake','staff-inventory',
+  'admin-order-store','bridge-intake','bridge-accounts','bridge-resolutions','bridge-staff','bridge-staff-events'
+].map(name=>'review/'+name+'.mjs'));
+const sourceFiles=['package.json','package-lock.json',...[...assets,...serverPolicies].map(name=>'public/'+name),...runtime.map(name=>'scripts/'+name)];
 const root=new URL('../',import.meta.url);
 const read=async name=>(await readFile(new URL(name,root),'utf8')).replaceAll('\r\n','\n');
 const context=(await read('.dockerignore')).trim().split('\n');
@@ -45,7 +52,7 @@ for(const from of assets.filter(name=>name.endsWith('.js'))){
     assert.ok(assets.includes(dependency),from+' dependency omitted from context');
   }
 }
-for(const from of sourceFiles.filter(name=>name.endsWith('.mjs'))){
+for(const from of sourceFiles.filter(name=>/\.m?js$/.test(name))){
   for(const [,dependency] of (await read(from)).matchAll(/(?:from |import\()['"](\.\.?\/[^'"]+)['"]/g)){
     const path=new URL(dependency,new URL(from,root)).href.slice(root.href.length);
     assert.ok(sourceFiles.includes(path),from+' dependency omitted from context');
@@ -54,7 +61,8 @@ for(const from of sourceFiles.filter(name=>name.endsWith('.mjs'))){
 for(const [,path] of (await read('public/db-index.html')).matchAll(/(?:src|href)="\/([^"]+)"/g)){
   assert.ok(assets.includes(path),'Native HTML asset omitted from context');
 }
-assert.ok(!sourceFiles.some(name=>/fixture|\/tests\/|client-api|revocation-store|start-local|serve-native-hosted/i.test(name)));
+assert.ok(!sourceFiles.some(name=>/fixture|\/tests\/|client-api|revocation-store|start-local|serve-native-hosted|sample-orders|client-model|admin-actions|bridge-action|bridge-evidence/i.test(name)));
+for(const reader of ['bridge-staff-events','staff-inventory'])await import('./review/'+reader+'.mjs');
 console.log('Protected Docker context contains the explicit Finance and native read dependency graph, non-root launcher and locked dependency.');
 if(process.argv.length===3&&process.argv[2]==='--package-only')process.exit(0);
 

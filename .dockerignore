@@ -22,6 +22,10 @@ public/**
 !public/sales.css
 !public/sidebar.js
 !public/styles.css
+!public/admin-order-checklist.js
+!public/sale-submission-policy.js
+!public/order-review-policy.js
+!public/crossover-policy.js
 !scripts
 scripts/**
 !scripts/assigned-invoices.mjs
@@ -47,8 +51,6 @@ scripts/**
 !scripts/protected-native-ui.mjs
 !scripts/request-error.mjs
 !scripts/serve-hosted.mjs
-!public/admin-order-checklist.js
-!public/sale-submission-policy.js
 !scripts/admin-exchange.mjs
 !scripts/review/preview-admin-document.mjs
 !scripts/review/preview-admin-order-store.mjs
@@ -66,5 +68,11 @@ scripts/**
 !scripts/order-review-model.mjs
 !scripts/review-corrections.mjs
 !scripts/sale-submission.mjs
-!public/order-review-policy.js
 !scripts/review/preview-bridge-intake.mjs
+!scripts/review/staff-inventory.mjs
+!scripts/review/admin-order-store.mjs
+!scripts/review/bridge-intake.mjs
+!scripts/review/bridge-accounts.mjs
+!scripts/review/bridge-resolutions.mjs
+!scripts/review/bridge-staff.mjs
+!scripts/review/bridge-staff-events.mjs

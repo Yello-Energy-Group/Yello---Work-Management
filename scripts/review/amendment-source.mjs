@@ -33,6 +33,18 @@ function products(contract,snapshot){
   need(has('Panels')||(!has('Inverter 1')&&!has('Inverter 2')&&!has('Racking')));
 }
 
+// Use the exact same reviewed aliases as the amendment checklist. Normalise
+// a copy so the original signed values and evidence stamps stay unchanged.
+export function signedProductRequirements(contract,snapshot){
+  const copy=structuredClone(contract);
+  products(copy,snapshot);
+  return copy.products.map(({group},index)=>{
+    const p=snapshot.products[index];
+    need(p.capacity==null||text(p.capacity));
+    return {index,group,signedGroup:p.group,name:p.name,quantity:p.quantity,capacity:p.capacity??null};
+  });
+}
+
 function submissionHistory(history,sourceId,sourceVersion){
   const time=s=>typeof s==='string'&&Number.isFinite(Date.parse(s))&&/([+]00:00|Z)$/.test(s);
   need(Array.isArray(history)&&history.length===sourceVersion);

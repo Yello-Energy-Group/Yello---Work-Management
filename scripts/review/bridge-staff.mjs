@@ -2,7 +2,7 @@
 // locked transaction. Metadata only. No grant, release or Systems decision.
 import * as admin from '../../public/admin-order-checklist.js';
 import {command,savedApprovalId,requireCorrectionClearance} from './admin-order-store.mjs';
-import {updateAdmin} from '../admin-actions.mjs';
+import {updateAdmin} from './admin-review-action.mjs';
 import {signedAdminInput,verifySignedProjection} from './bridge-intake.mjs';
 import {verifyCorrections} from './bridge-resolutions.mjs';
 import {readStaffPrice} from './bridge-accounts.mjs';
@@ -36,6 +36,16 @@ export async function staffHandoffSources(tx,order){
   const history=await rows('select * from wm_endpoint.admin_order_event where event_id=$1 order by revision');
   let r=input.record;
   for(const h of history){
+    requireCurrent(h.revision===r.revision+1&&['review','check','remove','approve'].includes(h.operation));
+    // Match the protected Admin history reader. Only replay a saved terminal
+    // decision. The checklist action itself may never authorise approval.
+    if(h.operation==='approve'){
+      requireCurrent(h===history.at(-1)&&r.adminWork?.review&&!r.adminWork.approval&&
+        admin.adminOrderChecks(r).every(item=>admin.savedOrderCheck(r,item)));
+      r.adminWork.approval={actor:h.actor,at:iso(h.happened_at)};
+      r.revision=h.revision;
+      continue;
+    }
     r=updateAdmin(r,command(h.operation,r.revision,h.item,h.document_id,h.page),
       {actor:h.actor,role:'management'},iso(h.happened_at));
     r.events.at(-1).id=h.action_id;

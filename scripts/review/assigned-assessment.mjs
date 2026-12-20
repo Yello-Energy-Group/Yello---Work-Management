@@ -2,11 +2,48 @@
 import {isDeepStrictEqual as same} from 'node:util';
 import {activeReview} from '../../public/order-review-policy.js';
 import {amendmentSource} from './amendment-source.mjs';
-import {priceItems,replayAssessment,signatureDates,signedPageItems} from './amendment-assessment.mjs';
+import {mandatoryFiles,priceItems,replayAssessment,signatureDates,signedPageItems,supportingRule} from './amendment-assessment.mjs';
 
 const need=ok=>{if(!ok)throw Error('Amendment assessment unavailable');};
 const uuid=v=>typeof v==='string'&&/^[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(v);
 const keys=(o,list)=>o&&Object.keys(o).sort().join(',')===list;
+
+// Both issuing and consuming a page proof resolve the same private file.
+// Only accept a slot and page number with the proof for that rendered page.
+export function assessmentPageProof(input,item,file,page,seal){
+  const d=input.documents[file],doc=input.record.documents[file],rule=supportingRule(item.itemId);
+  if(!Number.isSafeInteger(file)||file<0||file>7||!Number.isSafeInteger(page)||page<1||page>500||
+     !d||!doc||d.id!==doc.id||d.eventId!==input.eventId||doc.orderVersion!==1)return null;
+  if(item.itemId==='mandatory-documents'){
+    if(!item.files.includes(file)||d.id!==(file===0?input.sourceId:input.sourceId+':'+doc.label))return null;
+  }else if(file===0){
+    if(d.id!==input.sourceId||doc.label!=='Signed Contract'||(rule&&!rule.compareSigned))return null;
+  }else if(!rule?.labels.includes(doc.label)||d.id!==input.sourceId+':'+doc.label)return null;
+  return seal(['assessment-page',item.binding,file,d.id,d.sha256,page]);
+}
+function matchReference(original,item,action,seal){
+  if(item.itemId==='mandatory-documents'){
+    need(keys(action,'binding,confirmed,itemId,pages,revision,step')&&Array.isArray(action.pages)&&
+      action.pages.length===item.files.length);
+    const [signed,...comparisons]=action.pages.map((ref,i)=>{
+      need(keys(ref,'file,page,proof')&&ref.file===item.files[i]&&typeof ref.proof==='string'&&
+        ref.proof===assessmentPageProof(original,item,ref.file,ref.page,seal));
+      return {documentId:original.documents[ref.file].id,location:'Page '+ref.page};
+    });
+    return {...signed,referenceMethod:'source-reference',comparisons};
+  }
+  const rule=supportingRule(item.itemId),file=rule?action.file:0;
+  const shape=rule?(rule.compareSigned?'binding,confirmed,file,itemId,page,proof,revision,signedPage,signedProof,step':
+    'binding,confirmed,file,itemId,page,proof,revision,step'):'binding,confirmed,itemId,page,proof,revision,step';
+  need(keys(action,shape)&&(!rule||file>0)&&typeof action.proof==='string'&&
+    action.proof===assessmentPageProof(original,item,file,action.page,seal));
+  const ref={documentId:original.documents[file].id,location:'Page '+action.page,referenceMethod:'source-reference'};
+  if(rule?.compareSigned){
+    need(typeof action.signedProof==='string'&&action.signedProof===assessmentPageProof(original,item,0,action.signedPage,seal));
+    ref.comparisons=[{documentId:original.sourceId,location:'Page '+action.signedPage}];
+  }
+  return ref;
+}
 
 // The authenticated caller holds the Admin transaction and original order
 // lock. A saved assessment and the ordinary six Admin checks are independent.
@@ -33,11 +70,13 @@ export async function assignedAssessment({tx,args,scope,original,revision,correc
       same(p.available,supported.filter(item=>p.available.includes(item.id)).map(item=>item.id)));
     const binding=seal([...args,scope,original.sourceId,original.sourceVersion,revision,corrections.sequence,
       p.batch,p.until,stamp,p.steps.length,p.steps.at(-1)?.step_id??null,p.available,p.threads]);
-    const items=supported.filter(item=>p.available.includes(item.id)).map(({id:itemId,value})=>({
-      itemId,binding:seal(['signed-item',binding,itemId,value]),state:round?.answers[itemId]?.state??null,
-      ...(itemId==='signed-status'?signatureDates(value):{}),
-      revisionNote:null,responses:[],resolutions:[]
-    }));
+    const items=supported.filter(item=>p.available.includes(item.id)).map(item=>{
+      const {id:itemId,value}=item;
+      return {itemId,binding:seal(['signed-item',binding,itemId,value]),state:round?.answers[itemId]?.state??null,
+        ...(itemId==='signed-status'?signatureDates(value):{}),
+        ...(itemId==='mandatory-documents'?{files:mandatoryFiles(source,item)}:{}),
+        revisionNote:null,responses:[],resolutions:[]};
+    });
     need(items.length>0&&Object.entries(round?.answers??{}).every(([id,answer])=>
       answer.state==='Needs Fix'||items.some(item=>item.itemId===id&&item.state==='Checked')));
     for(const [index,c] of history.entries()){
@@ -96,13 +135,10 @@ export async function assignedAssessment({tx,args,scope,original,revision,correc
       if(item.state==='Checked')answered--;
     }
   }else{
-    need(step==='match'&&keys(action,'binding,confirmed,itemId,page,proof,revision,step')&&
-      corrections.openCount===0&&item.state===null&&Number.isSafeInteger(action.page)&&action.page>=1&&action.page<=500&&
-      action.proof===seal(['signed-page',item.binding,original.documents[0].sha256,action.page]));
+    need(step==='match'&&corrections.openCount===0&&item.state===null);
     state='Checked';
     answered++;
-    command={action:'review-answer',revision:current.revision,itemId,state,
-      documentId:original.sourceId,location:'Page '+action.page,referenceMethod:'source-reference'};
+    command={action:'review-answer',revision:current.revision,itemId,state,...matchReference(original,item,action,seal)};
   }
   const after=await rpc(packet.batch,current.revision,current.stamp,JSON.stringify(command));
   need(after?.batch===packet.batch&&after.acceptedOn===packet.acceptedOn&&same(after.files,packet.files)&&same(after.history,packet.history)&&

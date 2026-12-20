@@ -5,6 +5,7 @@ import {renderDocument} from '../hosted-document.mjs';
 import * as admin from '../../public/admin-order-checklist.js';
 import {updateAdmin} from './admin-review-action.mjs';
 import {bindAdminSelection} from './admin-selection.mjs';
+import {assessmentPageProof} from './assigned-assessment.mjs';
 import {adminDocumentPage} from './preview-admin-document.mjs';
 import {inspectUpload} from './staff-grid.mjs';
 import {inspectStc} from './staff-stc.mjs';
@@ -123,9 +124,12 @@ export function createAdminReview(deps,transport,key){
       const rendered=await adminDocumentPage({read:transport.read,renderDocument},
         {native,actor,provider,root,event:input.eventId,submission:input.sourceId,assignment,
          sourceVersion:sv,orderVersion:1,document:d.id,digest:d.sha256},page);
-      const assessmentProofs=file===0&&input.assessment?.revision>0&&d.id===input.sourceId
-        ?input.assessment.items.filter(item=>item.state===null).map(({itemId,binding})=>
-          ({itemId,proof:sealAssessment(['signed-page',binding,d.sha256,page])})):[];
+      const assessmentProofs=[];
+      if(input.assessment?.revision>0)for(const item of input.assessment.items){
+        if(item.state!==null)continue;
+        const token=assessmentPageProof(input,item,file,page,sealAssessment);
+        if(token)assessmentProofs.push({itemId:item.itemId,proof:token});
+      }
       return {output:{page,pages:rendered.pages,image:rendered.image,proof:proof(input,file,page),
           ...(assessmentProofs.length?{assessmentProofs}: {})},
         until:Math.min(until,rendered.until),finance:false};

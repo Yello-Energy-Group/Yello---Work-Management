@@ -8,13 +8,19 @@ import {supplied} from '../../public/sale-submission-policy.js';
 import {signedPrices} from './staff-accounts.mjs';
 
 const check=ok=>{if(!ok)throw Error('Assessment unavailable or stale');};
-// Only rubric items evidenced by one original signed page. Keep separate
-// document comparisons and controlled amendment targets out of this list.
+// Additional original documents may be compared only for these rubric items.
+// The bill is the NMI source even when Sales transcribed it from another file.
+const supporting=new Map([
+  ['field-Legal Name',{labels:['Identification'],compareSigned:true}],
+  ['client-address',{labels:['Identification','Electricity Bill'],compareSigned:true}],
+  ['field-NMI',{labels:['Electricity Bill'],compareSigned:false}]
+]);
+export const supportingRule=id=>supporting.get(id);
 export const priceItems=Object.freeze(['price-Total Price','price-OFP Balance','price-Extra Balance','price-Deposit','final-balance']);
 const productItems=['pv-match','battery-match','racking-match','extra-product-match'];
 const instructions='field-Site Instructions / Rep Advice';
 const signedItems=['Email 1','Contact 1','Site Type','System Type','Phase Type','Roof Type','Height','Building Type']
-  .map(key=>'field-'+key).concat(priceItems,productItems,'signed-status',instructions);
+  .map(key=>'field-'+key).concat(priceItems,productItems,'signed-status',instructions,'mandatory-documents',...supporting.keys());
 const present=(v,max=300)=>typeof v==='string'&&supplied(v)&&[...v].length<=max&&
   !/^(?:unknown|n\/a|not applicable|unavailable|-|—)$/i.test(v.trim());
 
@@ -32,12 +38,36 @@ export function signatureDates(value){
   const current=value['Sale Submission History'].at(-1);
   return {signedOn:value['Signed Contract Date'],submittedOn:inputDate(current.recordedAt).slice(0,10)};
 }
+// Use the exact order of the existing comparison rubric, not upload order.
+// A document label cannot fill two slots or stand in for a missing source.
+export function mandatoryFiles(source,item){
+  const labels=['Signed Contract',...item.comparisons.map(c=>c.sources.length===1?c.sources[0]:null)];
+  const indexes=labels.map(label=>source.documents.findIndex(d=>d.label===label&&d.bytes>0));
+  if(indexes[0]!==0||indexes.includes(-1)||new Set(indexes).size!==labels.length||
+     labels.length!==item.value.length||new Set(item.value.map(d=>d.sha256)).size!==labels.length)return null;
+  return indexes;
+}
 export function signedPageItems(source,original){
   // Use the same cent-level checks as Accounts. A missing or inconsistent
   // price group leaves unrelated signed fields reviewable.
   let amounts;
   try{amounts=signedPrices(original);}catch{amounts=null;}
   return reviewItems(source).filter(item=>{
+    if(item.id==='mandatory-documents')return mandatoryFiles(source,item)!==null;
+    const rule=supportingRule(item.id);
+    if(rule){
+      const comparisons=item.comparisons??[];
+      if(item.invalid||comparisons.length!==Number(rule.compareSigned)||
+        (rule.compareSigned&&(comparisons[0].sources.length!==1||comparisons[0].sources[0]!=='Signed Contract'))||
+        item.sources.length!==rule.labels.length||!rule.labels.every(label=>item.sources.includes(label))||
+        !source.documents.some(d=>rule.labels.includes(d.label)&&d.id===original.sourceId+':'+d.label&&d.bytes>0))
+        return false;
+      if(item.id==='client-address')return item.value.Location===original.snapshot.location&&
+        ['Location','Suburb','Postcode'].every(key=>present(item.value[key]));
+      if(item.id==='field-NMI')return item.value===original.snapshot.nmi&&typeof item.value==='string'&&
+        /^[0-9]{10}$/.test(item.value)&&new Set(item.value).size>1;
+      return present(item.value);
+    }
     if(!signedItems.includes(item.id)||(item.id!==instructions&&item.sources.length!==1)||item.sources[0]!=='Signed Contract'||
       item.comparisons?.length||item.invalid)return false;
     if(item.id==='signed-status'){

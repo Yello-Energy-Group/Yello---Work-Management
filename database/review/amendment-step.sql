@@ -22,6 +22,8 @@ declare
  progress jsonb;later jsonb;scope_key uuid;batch uuid;head integer;src record;
  files jsonb;steps jsonb;packet jsonb;file_count integer;cmd jsonb:=command;threads jsonb;
  available text[]:='{}';item text:=cmd->>'itemId';field_id text;val jsonb;
+ support_ids constant text[]:=array['field-Legal Name','client-address','field-NMI','mandatory-documents'];
+ sources jsonb:='{}';
  terms jsonb;prices_ok boolean:=false;
  product jsonb;category text;prompt text;flag text;capacity text;system_type text;
  groups_seen text[]:='{}';invalid_prompts text[]:='{}';sold_prompts text[]:='{}';
@@ -89,6 +91,9 @@ begin
      and d.label in ('PV Design','Meter Pic','Site Legend','Strata Approval','Electricity Bill','Identification','Battery Location')
  ) f where f.sha=f.wanted and f.size>0;
  if jsonb_array_length(files) is distinct from file_count+1 then raise insufficient_privilege;end if;
+ if src.supporting ?| array['Identification','Electricity Bill'] then
+   sources:=wm_endpoint.amendment_support_sources(e);
+ end if;
  -- Only the complete signed no-extras terms qualify for these five checks.
  -- ofpCents is the distinct OFP price. A deposit term proves no receipt.
  terms:=src.price_details;
@@ -152,6 +157,10 @@ begin
  end if;
  -- Match the signed-row projection and supplied() without returning contact values.
  foreach field_id in array wm_endpoint.amendment_items() loop
+   if field_id=any(support_ids) then
+     if sources ? field_id then available:=array_append(available,field_id);end if;
+     continue;
+   end if;
    if field_id=any(product_ids) then
      if 'field-System Type'=any(available) and field_id=any(sold_prompts) and field_id<>all(invalid_prompts)
      then available:=array_append(available,field_id);end if;
@@ -181,8 +190,10 @@ begin
  end loop;
  if exists(select from wm_endpoint.amendment_step k where k.batch_id=batch
      and k.command->>'itemId'=any(wm_endpoint.amendment_items())
-     and not (k.command->>'itemId'=any(available))
-     and (k.command->>'action'='correction-create' or k.command->>'state'='Checked'))
+     and ((not (k.command->>'itemId'=any(available))
+       and (k.command->>'action'='correction-create' or k.command->>'state'='Checked'))
+       or (k.command->>'itemId'=any(support_ids) and k.command->>'state'='Checked'
+         and not wm_endpoint.amendment_support_match(sources,src.source_id,k.command,k.revision-1))))
  then raise insufficient_privilege;end if;
  if not opening then
    if batch<>expected_batch or head<>expected_revision or head>=256
@@ -219,6 +230,9 @@ begin
        or coalesce(cmd->>'cause','') not in ('Rep Submission','Later Change','Review Correction')
        or jsonb_typeof(cmd->'note') is distinct from 'string' or btrim(cmd->>'note',whitespace)=''
        or length(cmd->>'note')>2000
+     then raise insufficient_privilege;end if;
+   elsif cmd->>'state'='Checked' and item=any(support_ids) then
+     if not wm_endpoint.amendment_support_match(sources,src.source_id,cmd,head)
      then raise insufficient_privilege;end if;
    elsif cmd->>'state'='Checked' then
      if cmd-array['action','revision','itemId','state','documentId','location','referenceMethod']<>'{}'::jsonb

@@ -782,7 +782,7 @@ async function assignedProjectReview(host,route,record,view){
   }
   function unavailable(){
     state=shown=gridPage=null;
-    if(route.reviewPosition){delete route.reviewPosition.draft;delete route.reviewPosition.staffDraft;}
+    if(route.reviewPosition){delete route.reviewPosition.current;delete route.reviewPosition.draft;delete route.reviewPosition.staffDraft;}
     if(valid(view))group.replaceChildren(node('p','Review unavailable. Refresh to check the saved order.'));
   }
   async function save(action){
@@ -857,28 +857,102 @@ async function assignedProjectReview(host,route,record,view){
     }catch{unavailable();}
     finally{busy=false;}
   }
-  async function open(file,page){
+  async function reviewTag(assessment){
+    if(!route.reviewPosition||!assessment?.revision||!globalThis.crypto?.subtle)return null;
+    // An equality check for navigation only. No API accepts this value.
+    const hash=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(assessment.binding));
+    return [...new Uint8Array(hash)].map(v=>v.toString(16).padStart(2,'0')).join('');
+  }
+  async function pageData(file,page){
+    const data=await read('/file/'+file+'/'+page);
+    if(!valid(view)||data.page!==page||!Number.isInteger(data.pages)||data.pages<page||data.pages>500||
+       !data.image?.startsWith('/9j/')||!data.proof)throw Error();
+    const image=node('img');
+    image.alt=state.files[file].label+', page '+page;
+    image.src='data:image/jpeg;base64,'+data.image;
+    await image.decode();
+    if(!valid(view))throw Error();
+    return {data,image};
+  }
+  async function revisit(assessment,positions,required,file){
+    const refs=new Map();
+    let comparison;
+    // Only revisit pages previously seen in this unchanged review. Each
+    // request rechecks the live assignment before and after rendering.
+    for(const [slot,page] of positions.pages){
+      if(slot===file)continue;
+      if(!Number.isInteger(page)||page<1||page>500||
+         !(required?.files.includes(slot)||(slot===0&&positions.compare)))throw Error();
+      const {data}=await pageData(slot,page);
+      const proofs=new Map();
+      for(const p of data.assessmentProofs??[]){
+        if(!assessmentToken(p.proof)||proofs.has(p.itemId)||
+           !assessment.items.some(i=>i.itemId===p.itemId&&i.state===null))throw Error();
+        proofs.set(p.itemId,p.proof);
+      }
+      if(required?.files.includes(slot)){
+        if(!proofs.has(required.itemId))throw Error();
+        refs.set(slot,{file:slot,page,proof:proofs.get(required.itemId)});
+      }
+      if(slot===0&&positions.compare){
+        const signed=new Map([...proofs].filter(([id])=>comparisonItems.has(id)));
+        if(!signed.size)throw Error();
+        comparison={assessment,page,refs:signed};
+      }
+    }
+    return {comparison,requiredPages:{assessment,refs}};
+  }
+  async function open(file,page,restore=null){
     if(!valid(view)||!state||busy)return;
+    let prior=shown?.comparison,viewed=shown?.requiredPages;
     busy=true;shown=gridPage=null;
     group.replaceChildren(node('p','Opening document…'));
     try{
-      const data=await read('/file/'+file+'/'+page);
+      const assessment=assessmentFor(state),tag=await reviewTag(assessment);
+      const required=assessment?.items.find(item=>item.itemId==='mandatory-documents'&&item.state===null);
+      const resume=tag&&restore?.tag===tag;
+      if(resume){
+        const fresh=await revisit(assessment,restore,required,file);
+        prior=fresh.comparison;viewed=fresh.requiredPages;
+      }
       if(!valid(view))return;
-      if(data.page!==page||!Number.isInteger(data.pages)||data.pages<page||data.pages>500||
-         !data.image?.startsWith('/9j/')||!data.proof)throw Error();
-      const image=node('img');
-      image.alt=state.files[file].label+', page '+page;
-      image.src='data:image/jpeg;base64,'+data.image;
-      await image.decode();
+      const {data,image}=await pageData(file,page);
       if(!valid(view))return;
       shown={file,page,pages:data.pages,image,proof:data.proof};
-      const assessment=assessmentFor(state),proofs=data.assessmentProofs;
-      if(file===0&&state.files[0].index===0&&state.files[0].type==='application/pdf'&&
-         assessment?.revision>0&&Array.isArray(proofs)&&proofs.length<=assessment.items.length&&
+      const proofs=data.assessmentProofs,doc=state.files[file];
+      const signed=file===0&&doc.type==='application/pdf';
+      const support=Number.isInteger(file)&&file>0&&file<=7&&
+        ['Identification','Electricity Bill','PV Design','Battery Location'].includes(doc.label)&&
+        ['application/pdf','image/jpeg','image/png'].includes(doc.type)&&state.files.filter(f=>f.label===doc.label).length===1;
+      if((signed||support)&&doc.index===file&&assessment?.revision>0&&Array.isArray(proofs)&&
+         proofs.length&&proofs.length<=assessment.items.length&&
          proofs.every(p=>p&&Object.keys(p).sort().join(',')==='itemId,proof'&&assessmentToken(p.proof)&&
            assessment.items.some(item=>item.itemId===p.itemId&&item.state===null))&&
-         new Set(proofs.map(p=>p.itemId)).size===proofs.length&&new Set(proofs.map(p=>p.proof)).size===proofs.length)
+         new Set(proofs.map(p=>p.itemId)).size===proofs.length&&new Set(proofs.map(p=>p.proof)).size===proofs.length){
         shown.assessmentProofs=new Map(proofs.map(p=>[p.itemId,p.proof]));
+        // Retain only the two original page references for the current comparison.
+        // Closing, saving or remounting the review discards them with the viewer.
+        if(signed&&(!restore||resume)){
+          const refs=new Map([...shown.assessmentProofs].filter(([id])=>comparisonItems.has(id)));
+          if(refs.size)shown.comparison={assessment,page,refs};
+        }else if(support&&['Identification','Electricity Bill'].includes(doc.label)&&prior?.assessment===assessment)
+          shown.comparison=prior;
+      }
+      if((!restore||resume)&&assessment?.revision>0&&required&&mandatoryDocuments(state,required)){
+        const refs=viewed?.assessment===assessment?viewed.refs:new Map();
+        const proof=shown.assessmentProofs?.get(required.itemId);
+        if(required.files.includes(file)){
+          if(assessmentToken(proof))refs.set(file,{file,page,proof});
+          else refs.clear();
+        }
+        shown.requiredPages={assessment,refs};
+      }
+      if(tag){
+        const pages=new Map();
+        for(const ref of shown.requiredPages?.refs.values()??[])pages.set(ref.file,ref.page);
+        if(shown.comparison)pages.set(0,shown.comparison.page);
+        if(pages.size)shown.positions={tag,pages:[...pages],compare:Boolean(shown.comparison)};
+      }
       draw();
     }catch{unavailable();}
     finally{busy=false;}
@@ -1210,14 +1284,16 @@ async function assignedProjectReview(host,route,record,view){
     const last=rows.at(-1);
     return last.request===before.revisionNote&&last.reason===reason&&sameReplies(before.responses,last.responses);
   }
-  const assessmentFields=['Email 1','Contact 1','Site Type','System Type','Phase Type','Roof Type','Height','Building Type'];
+  const comparisonItems=new Set(['field-Legal Name','client-address']);
+  const assessmentFields=['Email 1','Contact 1','Site Type','System Type','Phase Type','Roof Type','Height','NMI','Building Type'];
   const productFields=new Map([['pv-match','PV Match'],['battery-match','Battery Match'],
     ['racking-match','Racking Match'],['extra-product-match','Extra Product Match']]);
   const priceFields=new Map([['price-Total Price','Total Price'],['price-OFP Balance','OFP Balance'],
     ['price-Extra Balance','Extra Balance'],['price-Deposit','Deposit'],['final-balance','Balance Price Correct']]);
   const instructions='Site Instructions / Rep Advice';
-  const assessmentLabels=new Map([['signed-status','Contract Signed'],...assessmentFields.map(field=>['field-'+field,field]),
-    ...productFields,...priceFields,['field-'+instructions,instructions]]);
+  const assessmentLabels=new Map([['field-Legal Name','Legal Name'],['client-address','Location, Suburb, Postcode'],
+    ['signed-status','Contract Signed'],...assessmentFields.map(field=>['field-'+field,field]),
+    ...productFields,...priceFields,['mandatory-documents','Mandatory Document Match'],['field-'+instructions,instructions]]);
   const assessmentIds=[...assessmentLabels.keys()];
   const fieldLabel=item=>assessmentLabels.get(item.itemId);
   const signedText=(value,max=300)=>typeof value==='string'&&value.trim()&&[...value].length<=max&&
@@ -1290,17 +1366,46 @@ async function assignedProjectReview(host,route,record,view){
     return 'OFP Balance '+money(balance)+' · Extra Balance '+money(extra)+' · Final OFP Balance '+money(final)+
       ' · OFP Pay Mode '+mode+(notes==null?'':' · Payment Notes · '+notes);
   }
+  function mandatoryDocuments(data,item){
+    const {products,systemType}=record.signed??{};
+    if(!Array.isArray(products)||!products.length||typeof systemType!=='string'||
+       !products.every(p=>productGroups.has(p?.group)&&Number.isSafeInteger(p.quantity)&&p.quantity>0))return null;
+    const panels=products.some(p=>['Panel','Panels','Solar panel'].includes(p.group));
+    const battery=products.some(p=>productGroups.get(p.group)==='battery-match');
+    if(systemType.includes('PV')!==panels||systemType.includes('Battery')!==battery)return null;
+    const labels=['Signed Contract','Identification','Electricity Bill'];
+    if(panels)labels.push('PV Design');
+    if(battery)labels.push('Battery Location');
+    if(!Array.isArray(item.files)||item.files.length!==labels.length||item.files[0]!==0||
+       !labels.every((label,i)=>{
+         const index=item.files[i],doc=data.files[index];
+         return Number.isInteger(index)&&index>=0&&index<=7&&doc?.index===index&&doc.label===label&&
+           data.files.filter(f=>f.label===label).length===1&&
+           (i===0?doc.type==='application/pdf':['application/pdf','image/jpeg','image/png'].includes(doc.type));
+       }))return null;
+    return labels;
+  }
   function signedValue(data,item){
+    if(item.itemId==='mandatory-documents')return mandatoryDocuments(data,item)?.join(' · ')??null;
     if(priceFields.has(item.itemId))return signedPriceValue(data,item);
     if(productFields.has(item.itemId))return signedProducts(data,item);
     const signature=item.itemId==='signed-status';
     const field=signature?'Legal Name':fieldLabel(item);
-    const area=field==='System Type'?'equipment':field===instructions?'instructions':'client';
+    const area=field==='System Type'?'equipment':field===instructions?'instructions':field==='NMI'?'grid':'client';
     const checks=data.checks.filter(check=>check.id===area);
-    const fields=checks.length===1&&Array.isArray(checks[0].values)?
-      checks[0].values.filter(row=>Array.isArray(row)&&row[0]===field):[];
-    const value=fields.length===1?fields[0][1]:null;
+    if(checks.length!==1||!Array.isArray(checks[0].values))return null;
+    const readField=key=>{
+      const fields=checks[0].values.filter(row=>Array.isArray(row)&&row[0]===key);
+      return fields.length===1&&fields[0].length===2?fields[0][1]:null;
+    };
+    if(item.itemId==='client-address'){
+      const address=['Location','Suburb','Postcode'].map(readField);
+      if(!address.every(v=>signedText(v))||(record.signed?.location!=null&&record.signed.location!==address[0]))return null;
+      return address.join(', ');
+    }
+    const value=readField(field);
     if(!signedText(value,field===instructions?1500:300))return null;
+    if(field==='NMI'&&(!/^\d{10}$/.test(value)||new Set(value).size<2||value!==record.signed?.nmi))return null;
     if(signature){
       if(!signedDay(item.signedOn)||!signedDay(item.submittedOn)||item.signedOn>item.submittedOn||
          !Number.isSafeInteger(record.sourceVersion)||record.sourceVersion<1)return null;
@@ -1313,6 +1418,7 @@ async function assignedProjectReview(host,route,record,view){
   }
   function validFinding(item,revision){
     const keys=item?.itemId==='signed-status'?'binding,itemId,resolutions,responses,revisionNote,signedOn,state,submittedOn':
+      item?.itemId==='mandatory-documents'?'binding,files,itemId,resolutions,responses,revisionNote,state':
       'binding,itemId,resolutions,responses,revisionNote,state';
     return item&&Object.keys(item).sort().join(',')===keys&&
       assessmentToken(item.binding)&&[null,'Checked','Needs Fix','Revision'].includes(item.state)&&
@@ -1339,6 +1445,26 @@ async function assignedProjectReview(host,route,record,view){
     if(answered>a.answered||a.answered-answered>45-s.items.length)return;
     return s;
   }
+  function matchEvidence(item){
+    const proof=shown?.assessmentProofs?.get(item.itemId);
+    if(!assessmentToken(proof))return null;
+    const {page,file,comparison}=shown,label=state.files[file].label;
+    if(item.itemId==='mandatory-documents'){
+      const viewed=shown.requiredPages;
+      if(viewed?.assessment!==state.assessment||!mandatoryDocuments(state,item)||!item.files.includes(file)||
+         viewed.refs.get(file)?.proof!==proof||viewed.refs.get(file)?.page!==page)return null;
+      const pages=item.files.map(index=>viewed.refs.get(index));
+      if(pages.some((p,i)=>!p||p.file!==item.files[i]||!assessmentToken(p.proof))||
+         new Set(pages.map(p=>p.proof)).size!==pages.length)return null;
+      return {pages};
+    }
+    if(item.itemId==='field-NMI')return file>0&&label==='Electricity Bill'?{file,page,proof}:null;
+    if(!comparisonItems.has(item.itemId))return file===0?{page,proof}:null;
+    if(file===0||comparison?.assessment!==state.assessment||
+       !(label==='Identification'||(item.itemId==='client-address'&&label==='Electricity Bill')))return null;
+    const signedProof=comparison.refs.get(item.itemId);
+    return assessmentToken(signedProof)&&signedProof!==proof?{file,page,proof,signedPage:comparison.page,signedProof}:null;
+  }
   async function saveAssessment(control,s,step,item,note){
     const resolving=step==='resolve';
     if(!valid(view)||!state||busy||!control.isConnected||assessmentFor(state)!==s||
@@ -1351,10 +1477,9 @@ async function assignedProjectReview(host,route,record,view){
     }
     let expected=null;
     if(step==='match'){
-      const proof=shown?.assessmentProofs?.get(item.itemId);
-      if(item.state!==null||state.corrections.openCount!==0||shown?.file!==0||
-         !shown.image.isConnected||!assessmentToken(proof))return;
-      assessment.page=shown.page;assessment.proof=proof;expected='Checked';
+      const evidence=matchEvidence(item);
+      if(item.state!==null||state.corrections.openCount!==0||!evidence||!shown.image.isConnected)return;
+      Object.assign(assessment,evidence);expected='Checked';
     }else if(step==='revise'||resolving){
       if(!assessmentNote(note)||note.length>1500)return;
       assessment.note=note;expected=resolving?null:'Revision';
@@ -1373,6 +1498,7 @@ async function assignedProjectReview(host,route,record,view){
       for(const [i,before] of s.items.entries()){
         const after=saved.items[i],target=before===item;
         if(after.itemId!==before.itemId||after.binding===before.binding||signedValue(next,after)!==signedValue(state,before)||
+           (before.itemId==='mandatory-documents'&&JSON.stringify(before.files)!==JSON.stringify(after.files))||
            after.state!==(target?expected:before.state)||
            after.revisionNote!==(target?(expected==='Revision'?note:null):before.revisionNote)||
            !savedResolutions(before,after,target&&resolving?note:undefined)||
@@ -1433,9 +1559,12 @@ async function assignedProjectReview(host,route,record,view){
       group.append(start);
       return;
     }
-    if(visible.some(item=>item.state===null))group.append(node('p',state.corrections.openCount?
-      'Resolve open Admin corrections before matching.':shown?.assessmentProofs?.size?
-      'Compare each value with the signed contract on page '+shown.page+'.':'Open the original signed contract to match values.'));
+    if(state.corrections.openCount&&visible.some(item=>item.state===null))
+      group.append(node('p','Resolve open Admin corrections before matching.'));
+    else if(visible.some(item=>item.state===null&&!comparisonItems.has(item.itemId)&&
+      item.itemId!=='field-NMI'&&item.itemId!=='mandatory-documents'))
+      group.append(node('p',shown?.file===0&&shown.assessmentProofs?.size?
+        'Compare the signed values with contract page '+shown.page+'.':'Open the original signed contract to match signed values.'));
     for(const item of visible)assessmentRow(s,item);
   }
   function assessmentRow(s,item){
@@ -1446,8 +1575,8 @@ async function assignedProjectReview(host,route,record,view){
     matched.type=revision.type='checkbox';
     matched.checked=item.state==='Checked';revision.checked=item.state==='Revision';
     const locked=revision.checked||item.state==='Needs Fix';
-    const page=shown?.file===0&&shown.assessmentProofs?.has(item.itemId);
-    matched.disabled=locked||(!matched.checked&&(state.corrections.openCount>0||!page));
+    const evidence=matchEvidence(item);
+    matched.disabled=locked||(!matched.checked&&(state.corrections.openCount>0||!evidence));
     revision.disabled=locked;
     matched.onchange=()=>{
       const checked=matched.checked;
@@ -1463,6 +1592,20 @@ async function assignedProjectReview(host,route,record,view){
     revLabel.append(revision,document.createTextNode(' Revision'));
     row.append(matchLabel,revLabel);
     if(item.state==='Needs Fix')row.append(node('span',' Needs Fix · Read only'));
+    else if(item.state===null&&!state.corrections.openCount){
+      if(item.itemId==='mandatory-documents'){
+        const outstanding=item.files.filter(file=>!shown?.requiredPages?.refs.has(file)).map(file=>state.files[file].label);
+        row.append(node('small',' Check the client, site, version and legibility of each file. '+
+          (outstanding.length?'Still to view · '+outstanding.join(', '):evidence?
+            'Select Matched only after reviewing all required documents.':'Reopen a required document to match.')));
+      }else if(comparisonItems.has(item.itemId)){
+        const source=item.itemId==='client-address'?'Identification or Electricity Bill':'Identification';
+        const page=shown?.comparison?.refs.has(item.itemId)?shown.comparison.page:null;
+        row.append(node('small',evidence?' Compare contract page '+page+' with '+state.files[shown.file].label+' page '+shown.page+'.':
+          page?' Contract page '+page+' selected. Open '+source+'.':' Open the signed contract page, then '+source+'.'));
+      }else if(item.itemId==='field-NMI')row.append(node('small',evidence?
+        ' Compare the signed NMI with Electricity Bill page '+shown.page+'.':' Open Electricity Bill to compare the signed NMI.'));
+    }
     group.append(row);
   }
   function history(){
@@ -1512,7 +1655,9 @@ async function assignedProjectReview(host,route,record,view){
     // Never carry the image, proof or a permission across a refresh.
     if(route.reviewPosition)route.reviewPosition.current={
       revision:state.revision,check:check.id,file:shown?.file,page:shown?.page,
-      label:shown&&state.files[shown.file].label,gridKind:gridPage?.kind,gridStage:state.grid?.stage
+      label:shown&&state.files[shown.file].label,
+      ...(gridPage?{gridKind:gridPage.kind,gridStage:state.grid?.stage}:{}),
+      ...(shown?.positions?{positions:shown.positions}:{})
     };
     group.replaceChildren(node('h3','Project review'));
     amendmentProgress();
@@ -1663,7 +1808,7 @@ async function assignedProjectReview(host,route,record,view){
     }
     if(index>=0&&prior.gridKind&&prior.gridStage===gridFor(state)?.stage)await openGridFile(prior.gridKind);
     else if(index>=0&&Number.isInteger(prior.file)&&state.files[prior.file]?.label===prior.label&&
-       Number.isInteger(prior.page)&&prior.page>0&&prior.page<=500)await open(prior.file,prior.page);
+       Number.isInteger(prior.page)&&prior.page>0&&prior.page<=500)await open(prior.file,prior.page,prior.positions??{});
   }catch{if(route.reviewPosition)delete route.reviewPosition.draft;}
 }
 

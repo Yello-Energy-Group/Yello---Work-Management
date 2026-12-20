@@ -34,11 +34,11 @@ create trigger keep_amendment_step before update or delete on wm_endpoint.amendm
 -- new batch cannot close it. Each resolution points back to its own request.
 create function wm_endpoint.amendment_items() returns text[]
  language sql immutable security invoker set search_path=pg_catalog,pg_temp as $items$
- select array['signed-status','field-Email 1','field-Contact 1','field-Site Type','field-System Type',
-   'field-Phase Type','field-Roof Type','field-Height','field-Building Type',
+ select array['field-Legal Name','client-address','signed-status','field-Email 1','field-Contact 1','field-Site Type','field-System Type',
+   'field-Phase Type','field-Roof Type','field-Height','field-NMI','field-Building Type',
    'pv-match','battery-match','racking-match','extra-product-match',
    'price-Total Price','price-OFP Balance','price-Extra Balance','price-Deposit','final-balance',
-   'field-Site Instructions / Rep Advice']
+   'mandatory-documents','field-Site Instructions / Rep Advice']
 $items$;
 revoke all on function wm_endpoint.amendment_items()
  from public,anon,authenticated,service_role,wm_preview_app;
@@ -139,6 +139,105 @@ alter table wm_endpoint.amendment_receipt enable row level security;
 revoke all on wm_endpoint.amendment_receipt from public,anon,authenticated,service_role,wm_preview_app;
 create trigger keep_amendment_receipt before update or delete on wm_endpoint.amendment_receipt
  for each row execute function wm_endpoint.preserve_bridge_source();
+-- Private item-to-document IDs only. Recheck the receipt and evidence when
+-- clearing a hold as well as on the assigned manager's read and write.
+create function wm_endpoint.amendment_support_sources(ev uuid) returns jsonb
+ language plpgsql stable security invoker set search_path=pg_catalog,pg_temp as $sources$
+declare
+ r record;labels text[];eligible jsonb:='{}';valid text[]:='{}';v record;
+ sold text[];system_type text;required text[]:=array['Identification','Electricity Bill'];
+ whitespace constant text:=U&'\0009\000A\000B\000C\000D\0020\00A0\1680\2000\2001\2002\2003\2004\2005\2006\2007\2008\2009\200A\2028\2029\202F\205F\3000\FEFF';
+begin
+ select s.id,s.snapshot,s.rep,f.session_id,b.supporting,h.admin_details,h.verified_items,h.nmi_source
+ into strict r from wm_endpoint.first_direct_intake i
+ join wm_endpoint.bridge_sales_documents b on b.event_id=i.event_id and b.submission=i.source_id
+ join wm_endpoint.admin_correction_origin c on c.event_id=i.event_id and c.root_id=i.root_id
+   and c.submission=i.source_id and c.contract_sha256=b.contract_sha256
+ join sales_intake.sale l on l.sale_id=i.sale_id and l.root_id=i.root_id and l.client_id=i.client_id
+ join sales_intake.signed_submission s on s.id=i.source_id and s.sale_id=l.sale_id and s.revision=i.source_version
+ join sales_intake.staff_qualified_deal q on q.lead_id=l.lead_id and q.actor=s.rep and q.client_id=i.client_id
+ join sales_intake.staff_lead_origin o on o.lead_id=q.lead_id and o.actor=q.actor and o.request_id=q.creation_id
+ join sales_intake.rep_contract f on f.id=s.id and f.actor=s.rep
+ join sales_intake.pdf_attestation p on p.submission=s.id and p.reviewer=s.rep
+   and p.session_id=f.session_id and p.accepted_on=s.accepted_on
+ join sales_intake.rep_verification h on h.submission=f.id and h.actor=f.actor
+   and h.session_id=f.session_id and h.digest=b.contract_sha256
+ where i.event_id=ev and i.order_version=1 and i.approval_path='direct'
+   and c.provenance='Staff direct receipt '||i.receipt_id::text||' from qualification '||q.event_id::text
+   and p.confirmations='{"signature":true,"productsQuantities":true,"customerSite":true,"prices":true,"revisionAmendments":true}'::jsonb;
+ select array_agg(d.label order by d.label) into labels from sales_intake.support_review d
+ where d.submission=r.id and d.actor=r.rep and d.session_id=r.session_id
+   and d.digest=r.supporting->>d.label and d.digest=encode(sha256(d.content),'hex');
+ for v in select * from (values ('Legal Name',r.admin_details->'Legal Name'),('Location',r.snapshot->'location'),
+   ('Suburb',r.admin_details->'Suburb'),('Postcode',r.admin_details->'Postcode')) supplied(k,val) loop
+   if r.verified_items->v.k='true'::jsonb and jsonb_typeof(v.val)='string' and length(v.val#>>'{}') between 1 and 300
+     and lower(btrim(v.val#>>'{}',whitespace)) not in ('','not given','not supplied','optional · not supplied',
+       'not selected','not used','awaiting','select yes or no','no instructions recorded',
+       'unknown','n/a','not applicable','unavailable','-','—')
+   then valid:=array_append(valid,v.k);end if;
+ end loop;
+ if 'Legal Name'=any(valid) and 'Identification'=any(labels) then
+   eligible:=jsonb_build_object('field-Legal Name',jsonb_build_array(r.id::text||':Identification'));
+ end if;
+ if valid @> array['Location','Suburb','Postcode'] and labels && array['Identification','Electricity Bill'] then
+   eligible:=eligible||jsonb_build_object('client-address',(select jsonb_agg(r.id::text||':'||k)
+     from unnest(labels) k where k in ('Identification','Electricity Bill')));
+ end if;
+ if 'Electricity Bill'=any(labels) and jsonb_typeof(r.snapshot->'nmi')='string'
+   and r.snapshot->>'nmi' ~ '^[0-9]{10}$' and translate(r.snapshot->>'nmi',left(r.snapshot->>'nmi',1),'')<>''
+   and r.verified_items->'Grid Provider'='true'::jsonb
+   and (r.nmi_source='Signed Contract' or (r.nmi_source in ('PV Design','Meter Pic','Site Legend') and r.nmi_source=any(labels)))
+ then eligible:=eligible||jsonb_build_object('field-NMI',jsonb_build_array(r.id::text||':Electricity Bill'));end if;
+ -- The signed contract is primary. Derive required comparisons from sold
+ -- products only after reconciling every group with the signed system.
+ system_type:=r.snapshot->>'systemType';
+ if labels @> required and jsonb_typeof(r.snapshot->'products')='array'
+   and system_type in ('PV Only','Battery Only','Cabinet Only','EV Only','PV + Battery','PV + EV',
+     'Battery + EV','Cabinet + PV','Cabinet + EV','PV + Battery + EV','Cabinet + PV + EV') then
+   select array_agg(case p->>'group' when 'Panel' then 'Panels' when 'Solar panel' then 'Panels'
+      when 'Battery storage' then 'Battery' when 'Racking Kits' then 'Racking' else p->>'group' end)
+   into sold from jsonb_array_elements(r.snapshot->'products') p;
+   if sold <@ array['Panels','Battery','Cabinet','EV Charger','Inverter 1','Inverter 2','Racking']
+     and (system_type like '%PV%')=('Panels'=any(sold))
+     and (system_type like '%Battery%')=('Battery'=any(sold))
+     and (system_type like '%Cabinet%')=('Cabinet'=any(sold))
+     and (system_type like '%EV%')=('EV Charger'=any(sold))
+     and ('Panels'=any(sold) or not sold && array['Inverter 1','Inverter 2','Racking']) then
+     if 'Panels'=any(sold) then required:=array_append(required,'PV Design');end if;
+     if 'Battery'=any(sold) then required:=array_append(required,'Battery Location');end if;
+     if labels @> required then
+       eligible:=eligible||jsonb_build_object('mandatory-documents',(select jsonb_agg(r.id::text||':'||k order by n)
+         from unnest(required) with ordinality f(k,n)));
+     end if;
+   end if;
+ end if;
+ return eligible;
+exception when no_data_found or too_many_rows then return '{}'::jsonb;
+end$sources$;
+revoke all on function wm_endpoint.amendment_support_sources(uuid)
+ from public,anon,authenticated,service_role,wm_preview_app;
+create function wm_endpoint.amendment_support_match(sources jsonb,original uuid,cmd jsonb,prior integer) returns boolean
+ language sql immutable security invoker set search_path=pg_catalog,pg_temp as $match$
+ select (case when cmd->>'itemId'='mandatory-documents' then
+   sources ? 'mandatory-documents' and cmd->>'location' ~ '^Page ([1-9][0-9]?|[1-4][0-9]{2}|500)$'
+   and cmd=jsonb_build_object('action','review-answer','revision',prior,'itemId','mandatory-documents',
+     'state','Checked','referenceMethod','source-reference','documentId',original,'location',cmd->>'location',
+     'comparisons',(select jsonb_agg(jsonb_build_object('documentId',d.id,'location',d.page) order by d.n)
+       from (select id,n,cmd->'comparisons'->(n::integer-1)->>'location' as page
+         from jsonb_array_elements_text(sources->'mandatory-documents') with ordinality f(id,n)) d
+       having count(*) between 2 and 4 and bool_and(coalesce(d.page,'') ~ '^Page ([1-9][0-9]?|[1-4][0-9]{2}|500)$')))
+   and jsonb_typeof(cmd->'comparisons')='array'
+ else (sources->(cmd->>'itemId')) ? (cmd->>'documentId')
+   and cmd->>'location' ~ '^Page ([1-9][0-9]?|[1-4][0-9]{2}|500)$'
+   and (cmd->>'itemId'='field-NMI' or cmd#>>'{comparisons,0,location}' ~ '^Page ([1-9][0-9]?|[1-4][0-9]{2}|500)$')
+   and cmd=(jsonb_build_object('action','review-answer','revision',prior,'itemId',cmd->>'itemId','state','Checked',
+      'referenceMethod','source-reference','documentId',cmd->>'documentId','location',cmd->>'location')
+      ||case when cmd->>'itemId'='field-NMI' then '{}'::jsonb else
+        jsonb_build_object('comparisons',jsonb_build_array(jsonb_build_object(
+          'documentId',original,'location',cmd#>>'{comparisons,0,location}'))) end) end) is true
+$match$;
+revoke all on function wm_endpoint.amendment_support_match(jsonb,uuid,jsonb,integer)
+ from public,anon,authenticated,service_role,wm_preview_app;
 -- Only a fresh check on the same item can clear its hold. Never recycle a
 -- previously prepared batch or use a new check to close a Rep correction.
 create function wm_endpoint.amendment_blocked(k uuid,b uuid) returns boolean
@@ -152,8 +251,11 @@ create function wm_endpoint.amendment_blocked(k uuid,b uuid) returns boolean
    where f.prior_event=a.prior_event and (b is null or f.batch_id=b) and t.journal_no>d.journal_no
      and t.command->>'action'='review-answer' and t.command->>'itemId'=d.command->>'itemId'
      and t.command->>'state'='Checked' and t.command->>'referenceMethod'='source-reference'
-     and t.command->>'documentId'=w.source_id::text
-     and t.command->>'location' ~ '^Page ([1-9][0-9]?|[1-4][0-9]{2}|500)$'))
+     and case when t.command->>'itemId' in ('field-Legal Name','client-address','field-NMI','mandatory-documents')
+       then wm_endpoint.amendment_support_match(wm_endpoint.amendment_support_sources(w.event_id),
+              w.source_id,t.command,t.revision-1)
+       else t.command->>'documentId'=w.source_id::text
+         and t.command->>'location' ~ '^Page ([1-9][0-9]?|[1-4][0-9]{2}|500)$' end))
 $blocked$;
 revoke all on function wm_endpoint.amendment_blocked(uuid,uuid)
  from public,anon,authenticated,service_role,wm_preview_app;

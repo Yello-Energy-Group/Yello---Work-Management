@@ -5,16 +5,16 @@ import {parseNativeRoute} from '../native-read-routes.mjs';
 const uuid=/^[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}$/;
 const need=value=>{if(!value)throw Error('Instruction unavailable');};
 
-// Job Workspace access and allocation authority are checked separately.
+// Intake or Job Workspace visibility and allocation authority are checked separately.
 // A caller cannot nominate a writer, instruction ID, event or assignment.
 export function createJobInstruction({readNative,rpc,key,db}){
   return async function jobInstruction(req,native){
     try{
-      const path=/^\/api\/job-instruction\/([a-f0-9-]{36})\/([1-9][0-9]{0,9})\/1$/.exec(req.url);
+      const path=/^\/api\/job-instruction\/([a-f0-9-]{36})\/([1-9][0-9]{0,9})\/1(\/first)?$/.exec(req.url);
       need(path&&uuid.test(path[1])&&Number(path[2])<=2147483647&&/^[a-f0-9]{64}$/.test(native)&&
         req.headers['sec-fetch-site']==='same-origin'&&req.headers['x-wm-instruction']==='1'&&
         (req.method==='GET'||req.method==='POST'));
-      const root=path[1],sv=Number(path[2]);
+      const root=path[1],sv=Number(path[2]),first=path[3]==='/first';
       let action=null;
       if(req.method==='POST'){
         need(req.headers['content-type']==='application/json'&&!req.headers['content-encoding']);
@@ -35,10 +35,13 @@ export function createJobInstruction({readNative,rpc,key,db}){
         return [native,s.userId,s.providerId,root,sv];
       };
       const args=await session();
-      const route=parseNativeRoute({method:'GET',url:'/api/job-workspace/'+root+'?view=workspace&sourceVersion='+sv+'&orderVersion=1'},'https://work.invalid');
-      const access=await readNative(native,route),job=access.output.job;
+      const route=first?{area:'admin',intake:true,id:root,version:{p_sv:sv,p_ov:1}}:
+        parseNativeRoute({method:'GET',url:'/api/job-workspace/'+root+'?view=workspace&sourceVersion='+sv+'&orderVersion=1'},'https://work.invalid');
+      const access=await readNative(native,route),job=first?access.output.record:access.output.job;
       need(job?.id===root&&job.sourceVersion===sv&&job.orderVersion===1&&job.releaseCurrent===false);
-      const instructions=job.jobFacts.filter(f=>f.kind==='instruction').sort((a,b)=>Date.parse(b.at)-Date.parse(a.at));
+      if(first)need(job.jobStatus==='New Order'&&job.signed?.kind==='Approved Submission'&&
+        Array.isArray(job.signed.outstanding)&&job.signed.outstanding.length===0);
+      const instructions=first?[]:job.jobFacts.filter(f=>f.kind==='instruction').sort((a,b)=>Date.parse(b.at)-Date.parse(a.at));
       const current=instructions[0];
       need(!current||current.sourceVersion===sv&&current.orderVersion===1&&
         (!instructions[1]||Date.parse(current.at)>Date.parse(instructions[1].at)));
@@ -47,7 +50,7 @@ export function createJobInstruction({readNative,rpc,key,db}){
         const read=()=>tx.jobInstruction([...args,null,null,null,null]);
         const before=await read();
         need(before.head===(current?.id??null));
-        const binding=createHmac('sha256',key).update(JSON.stringify(['job-instruction-v1',args,before])).digest('base64url');
+        const binding=createHmac('sha256',key).update(JSON.stringify(['job-instruction-v2',first,args,before])).digest('base64url');
         const id=action?randomUUID():before.head;
         if(action){
           need(action.binding===binding);

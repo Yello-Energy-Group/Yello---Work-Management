@@ -2088,7 +2088,7 @@ async function assignedProjectReview(host,route,record,view){
   }catch{if(route.reviewPosition)delete route.reviewPosition.draft;}
 }
 
-function order(route,r,protectedReadOnly,view) {
+function order(route,r,protectedReadOnly,view,canAllocate=false) {
   const block=node('section'),s=r.signed,page=route.page||'client',tabs=node('nav',null,'mg-status-filters');
   for(const [slug,label] of Object.entries(orderPages))tabs.append(link(label,routeHash(route.section,r,slug)));
   block.append(link('Back to register',routeHash(route.section==='job-source'?'job-management':route.section)),node('h2',s.clientName),tabs);
@@ -2125,11 +2125,20 @@ function order(route,r,protectedReadOnly,view) {
   if(route.area==='rep-clients')block.append(node('h3','Shared notes'),timeline(r.events,route.section));
   if(route.section==='job-source')block.append(link('Back to job',routeHash('job-management',r)));
   if(route.area==='admin')block.append(details([['Submission',s.kind],['Outstanding items',s.outstanding?.join(', ')||'None recorded'],['Release',r.releaseCurrent?'Verified':'Unavailable']]));
-  if(protectedNative&&protectedReadOnly&&page==='client')void assignedProjectReview(block,route,r,view);
+  if(protectedNative&&protectedReadOnly&&page==='client'){
+    if(canAllocate&&route.section==='job-crossover-check'&&route.area==='admin'&&r.id===route.id&&
+       route.version==='?sourceVersion='+r.sourceVersion+'&orderVersion=1'&&
+       r.orderVersion===1&&r.releaseCurrent===false&&r.jobStatus==='New Order'&&
+       s.kind==='Approved Submission'&&s.outstanding?.length===0){
+      const control=node('div');block.append(control);
+      void instructionForm(control,r,view,true);
+    }
+    void assignedProjectReview(block,route,r,view);
+  }
   return block;
 }
-async function instructionForm(host,r,view){
-  const path='/api/job-instruction/'+r.id+'/'+r.sourceVersion+'/1';
+async function instructionForm(host,r,view,first=false){
+  const path='/api/job-instruction/'+r.id+'/'+r.sourceVersion+'/1'+(first?'/first':'');
   const headers={'X-WM-Instruction':'1'};
   let binding;
   try{({binding}=await request(view,path,{headers}));}catch{return;}
@@ -2137,7 +2146,7 @@ async function instructionForm(host,r,view){
   function assessmentKey(v){return typeof v==='string'&&/^[\w-]{43}$/.test(v);}
   const form=node('form'),label=node('label','Assigned electrician '),select=node('select');
   const custom=node('label','Electrician name '),other=node('input');
-  const submit=node('button','Save instructions','sales-button'),status=node('p');
+  const submit=node('button',first?'Save first assignment':'Save instructions','sales-button'),status=node('p');
   status.setAttribute('role','status');
   select.required=true;
   for(const value of ['','Matthew','Shane','Scott','Other']){
@@ -2146,7 +2155,8 @@ async function instructionForm(host,r,view){
   custom.hidden=true;other.maxLength=100;
   select.onchange=()=>{custom.hidden=select.value!=='Other';other.required=!custom.hidden;other.value='';};
   label.append(select);custom.append(other);
-  form.append(label,custom,node('p','Saving replaces the current assignment and requires a new STC comparison. Previous instructions stay in history.'),submit,status);
+  form.append(label,custom,node('p',first?'Save the first electrician assignment here. Make later changes in Job Workspace under Current instructions.':
+    'Saving replaces the current assignment and requires a new STC comparison. Previous instructions stay in history.'),submit,status);
   form.onsubmit=async event=>{
     event.preventDefault();
     if(!valid(view)||!form.isConnected||submit.disabled||!select.value)return;
@@ -2156,7 +2166,10 @@ async function instructionForm(host,r,view){
     try{
       const saved=await request(view,path,{method:'POST',headers:{...headers,'Content-Type':'application/json'},body});
       if(saved.saved!==true)throw Error();
-      if(valid(view)&&form.isConnected)await mount();
+      if(valid(view)&&form.isConnected){
+        if(first)host.replaceChildren(node('p','First electrician assignment saved.'),link('Open current instructions',routeHash('job-management',r)));
+        else await mount();
+      }
     }catch{if(valid(view)&&form.isConnected)status.textContent='Save could not be confirmed. Reopen the job to check the current instruction.';}
   };
   host.append(form);
@@ -2301,7 +2314,7 @@ async function mount(draft,previousReview){
       else if(route.area==='payments')content=payments(route,data,view,protectedReadOnly);
       else if(route.area==='activity')content=await activity(route,data,view,session.actor,draft,protectedReadOnly);
       else if(!route.id && route.area==='clients')content=salesScreen(route,data.records,view);
-      else if(route.id)content=route.section==='job-source'?order(route,data.job,protectedReadOnly):route.area==='job-workspace'?job(data.job,session.role,view,protectedReadOnly,session.jobInstructions===true):order(route,data.record,protectedReadOnly,view);
+      else if(route.id)content=route.section==='job-source'?order(route,data.job,protectedReadOnly):route.area==='job-workspace'?job(data.job,session.role,view,protectedReadOnly,session.jobInstructions===true):order(route,data.record,protectedReadOnly,view,session.role==='management'&&session.jobInstructions===true);
       else content=register(route,data.records||data.jobs,view);
     }
     if(!valid(view))return;

@@ -91,12 +91,8 @@ begin
    and not exists(select from wm_endpoint.job_fact j where j.root_id=z and j.kind in ('release','booking','schedule','completion','signoff') and j.verified)
    and not exists(select from wm_endpoint.staff_stc_event st where st.event_id=e and st.actor=x)
  for update of s,f for share of access_row,m,t,g,u,h;
- -- This path cannot bring a new order into Job Workspace or use a payment fact.
- perform 1 from wm_endpoint.job_fact j where j.root_id=z and j.source_version=sv and j.order_version=1
-   and j.kind in ('conversation','instruction') and j.verified and j.source_kind='workflow'
-   and j.audience in ('shared','staff','management') and j.recorded_at<=clock_timestamp()
- for share;
- if not found then raise insufficient_privilege;end if;
+ -- The first instruction can itself be the first Management workflow fact.
+ -- The locked head below must still be empty on an initial save (expected null).
  select id,recorded_at into current_id,previous_at from wm_endpoint.job_fact
  where root_id=z and kind='instruction' order by recorded_at desc,id limit 1;
  -- Never silently replace general job advice with an electrician-only entry.

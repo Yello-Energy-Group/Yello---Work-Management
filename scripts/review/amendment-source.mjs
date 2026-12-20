@@ -126,6 +126,10 @@ export function amendmentSource(input,{acceptedOn,files,history,grid=null,stc=nu
     const value=submission[area][key];
     if(text(value))r.fields[key]=key==='Building Type'?[value]:value;
   }
+  if(submission.inspectionChoices){
+    r.fields['Site Visit']=submission.inspectionChoices.site;
+    r.fields['Remote Site Visit']=submission.inspectionChoices.remote;
+  }
   if(text(submission.siteInstructions))r.fields['Site Instructions / Rep Advice']=submission.siteInstructions;
   // The original rubric derives final balance. Do not let this manufacture a
   // missing signed amount or treat an old OFP price as a balance.

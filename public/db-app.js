@@ -965,7 +965,7 @@ async function assignedProjectReview(host,route,record,view){
       const proofs=data.assessmentProofs,doc=state.files[file];
       const signed=file===0&&doc.type==='application/pdf';
       const support=Number.isInteger(file)&&file>0&&file<=7&&
-        ['Identification','Electricity Bill','PV Design','Battery Location','Strata Approval'].includes(doc.label)&&
+        ['Identification','Electricity Bill','PV Design','Battery Location','Strata Approval','Site Legend'].includes(doc.label)&&
         ['application/pdf','image/jpeg','image/png'].includes(doc.type)&&state.files.filter(f=>f.label===doc.label).length===1;
       if((signed||support)&&doc.index===file&&assessment?.revision>0&&Array.isArray(proofs)&&
          proofs.length&&proofs.length<=assessment.items.length&&
@@ -1411,7 +1411,7 @@ async function assignedProjectReview(host,route,record,view){
   const instructions='Site Instructions / Rep Advice';
   const assessmentLabels=new Map([['field-Legal Name','Legal Name'],['client-address','Location, Suburb, Postcode'],
     ['signed-status','Contract Signed'],...assessmentFields.map(field=>['field-'+field,field]),
-    ['grid-approval','Grid Approval Done'],...Array.from(designFiles,([id,label])=>[id,label+' Approved']),
+    ['inspection-done','Inspection Done'],['grid-approval','Grid Approval Done'],...Array.from(designFiles,([id,label])=>[id,label+' Approved']),
     ['ev-location','EV charger Location'],...productFields,...stcFields,...priceFields,...extraFields,
     ['mandatory-documents','Mandatory Document Match'],['field-'+instructions,instructions]]);
   const assessmentIds=[...assessmentLabels.keys()];
@@ -1579,13 +1579,19 @@ async function assignedProjectReview(host,route,record,view){
     if(productFields.has(item.itemId))return signedProducts(data,item);
     const signature=item.itemId==='signed-status';
     const field=signature?'Legal Name':fieldLabel(item);
-    const area=field==='System Type'?'equipment':field===instructions?'instructions':field==='NMI'?'grid':'client';
+    const area=field==='System Type'?'equipment':field===instructions||item.itemId==='inspection-done'?'instructions':field==='NMI'?'grid':'client';
     const checks=data.checks.filter(check=>check.id===area);
     if(checks.length!==1||!Array.isArray(checks[0].values))return null;
     const readField=key=>{
       const fields=checks[0].values.filter(row=>Array.isArray(row)&&row[0]===key);
       return fields.length===1&&fields[0].length===2?fields[0][1]:null;
     };
+    if(item.itemId==='inspection-done'){
+      const notes=readField('Site Visit Notes');
+      return readField('Site Visit (rep)')==='Visit Done'&&signedText(notes,1500)&&
+        !readField('Remote Site Visit (rep)')&&!readField('Remote Visit Notes')&&
+        data.files.filter(f=>f.label==='Site Legend').length===1?'Visit Done (rep) · '+notes:null;
+    }
     if(item.itemId==='client-address'){
       const address=['Location','Suburb','Postcode'].map(readField);
       if(!address.every(v=>signedText(v))||(record.signed?.location!=null&&record.signed.location!==address[0]))return null;
@@ -1670,6 +1676,7 @@ async function assignedProjectReview(host,route,record,view){
       return {pages};
     }
     if(designFiles.has(item.itemId))return designDocument(state,item)?.index===file?{file,page,proof}:null;
+    if(item.itemId==='inspection-done')return file>0&&label==='Site Legend'?{file,page,proof}:null;
     if(item.itemId==='field-NMI')return file>0&&label==='Electricity Bill'?{file,page,proof}:null;
     if(!compareSigned(item.itemId,state.assessment))return file===0?{page,proof}:null;
     if(file===0||comparison?.assessment!==state.assessment||
@@ -1780,7 +1787,7 @@ async function assignedProjectReview(host,route,record,view){
     if(state.corrections.openCount&&visible.some(item=>item.state===null))
       group.append(node('p','Resolve open Admin corrections before matching.'));
     else if(visible.some(item=>item.state===null&&!compareSigned(item.itemId,s)&&(!designFiles.has(item.itemId)||notApplicable(item))&&
-      item.itemId!=='field-NMI'&&item.itemId!=='mandatory-documents'&&item.itemId!=='grid-approval'&&!stcFields.has(item.itemId)))
+      item.itemId!=='field-NMI'&&item.itemId!=='inspection-done'&&item.itemId!=='mandatory-documents'&&item.itemId!=='grid-approval'&&!stcFields.has(item.itemId)))
       group.append(node('p',shown?.file===0&&shown.assessmentProofs?.size?
         'Compare the signed values with contract page '+shown.page+'.':'Open the original signed contract to match signed values.'));
     for(const item of visible)assessmentRow(s,item);
@@ -1849,6 +1856,9 @@ async function assignedProjectReview(host,route,record,view){
           page?' Contract page '+page+' selected. Open '+source+'.':' Open the signed contract page, then '+source+'.'));
       }else if(designFiles.has(item.itemId))row.append(node('small',evidence?
         ' Confirm only if page '+evidence.page+' shows the approval.':' Open '+designFiles.get(item.itemId)+' to review approval.'));
+      else if(item.itemId==='inspection-done')row.append(node('small',evidence?
+        ' Match only if Site Legend page '+shown.page+' documents the completed inspection and agrees with the notes.':
+        ' Open Site Legend to verify the inspection findings. A booking or request is insufficient.'));
       else if(item.itemId==='field-NMI')row.append(node('small',evidence?
         ' Compare the signed NMI with Electricity Bill page '+shown.page+'.':' Open Electricity Bill to compare the signed NMI.'));
     }

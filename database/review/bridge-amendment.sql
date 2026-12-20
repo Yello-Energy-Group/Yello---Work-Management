@@ -36,7 +36,7 @@ create function wm_endpoint.amendment_items() returns text[]
  language sql immutable security invoker set search_path=pg_catalog,pg_temp as $items$
  select array['field-Legal Name','client-address','signed-status','field-Email 1','field-Contact 1','field-Site Type','field-System Type',
    'field-Phase Type','field-Roof Type','field-Height','field-NMI','field-Building Type','field-Strata Managed',
-   'grid-approval','pv-design','battery-location','ev-location','pv-match','battery-match','racking-match','extra-product-match',
+   'inspection-done','grid-approval','pv-design','battery-location','ev-location','pv-match','battery-match','racking-match','extra-product-match',
    'stc-correct','stc-product','stc-client','stc-site',
    'price-Total Price','price-OFP Balance','price-Extra Balance','price-Deposit','final-balance',
    'extras-given','extras-match','mandatory-documents','field-Site Instructions / Rep Advice']
@@ -149,7 +149,8 @@ declare
  sold text[];system_type text;required text[]:=array['Identification','Electricity Bill'];
  whitespace constant text:=U&'\0009\000A\000B\000C\000D\0020\00A0\1680\2000\2001\2002\2003\2004\2005\2006\2007\2008\2009\200A\2028\2029\202F\205F\3000\FEFF';
 begin
- select s.id,s.snapshot,s.rep,f.session_id,b.supporting,h.admin_details,h.verified_items,h.nmi_source
+ select s.id,s.snapshot,s.rep,f.session_id,b.supporting,h.admin_details,h.verified_items,h.nmi_source,
+   to_jsonb(h)->'inspection_choices' as inspection
  into strict r from wm_endpoint.first_direct_intake i
  join wm_endpoint.bridge_sales_documents b on b.event_id=i.event_id and b.submission=i.source_id
  join wm_endpoint.admin_correction_origin c on c.event_id=i.event_id and c.root_id=i.root_id
@@ -189,6 +190,19 @@ begin
    and r.verified_items->'Grid Provider'='true'::jsonb
    and (r.nmi_source='Signed Contract' or (r.nmi_source in ('PV Design','Meter Pic','Site Legend') and r.nmi_source=any(labels)))
  then eligible:=eligible||jsonb_build_object('field-NMI',jsonb_build_array(r.id::text||':Electricity Bill'));end if;
+ -- The rep report only enables a manual comparison. Require a distinct
+ -- Site Legend from this submission. No remote, waiver or booking inference.
+ if r.inspection='{"site":"Visit Done","remote":[]}'::jsonb
+   and r.verified_items @> '{"Site Visit":true,"Remote Site Visit":true,"Visit notes or confirmed not required":true}'::jsonb
+   and jsonb_typeof(r.admin_details->'Site Visit Notes')='string'
+   and length(r.admin_details->>'Site Visit Notes') between 1 and 1500
+   and lower(btrim(r.admin_details->>'Site Visit Notes',whitespace)) not in ('','not given','not supplied',
+     'optional · not supplied','not selected','not used','awaiting','select yes or no','no instructions recorded',
+     'unknown','n/a','not applicable','unavailable','-','—')
+   and r.admin_details->'Remote Visit Notes'='null'::jsonb and 'Site Legend'=any(labels)
+   and (select count(*) from jsonb_each_text(r.supporting) d where d.value=r.supporting->>'Site Legend')=1
+   and not exists(select from sales_intake.rep_verification h where h.submission=r.id and h.digest=r.supporting->>'Site Legend')
+ then eligible:=eligible||jsonb_build_object('inspection-done',jsonb_build_array(r.id::text||':Site Legend'));end if;
  -- The signed contract is primary. Derive required comparisons from sold
  -- products only after reconciling every group with the signed system.
  system_type:=r.snapshot->>'systemType';
@@ -248,11 +262,11 @@ create function wm_endpoint.amendment_support_match(sources jsonb,original uuid,
    and jsonb_typeof(cmd->'comparisons')='array'
  else (sources->(cmd->>'itemId')) ? (cmd->>'documentId')
    and cmd->>'location' ~ '^Page ([1-9][0-9]?|[1-4][0-9]{2}|500)$'
-   and (cmd->>'itemId' in ('field-NMI','pv-design','battery-location')
+   and (cmd->>'itemId' in ('field-NMI','pv-design','battery-location','inspection-done')
      or cmd#>>'{comparisons,0,location}' ~ '^Page ([1-9][0-9]?|[1-4][0-9]{2}|500)$')
    and cmd=(jsonb_build_object('action','review-answer','revision',prior,'itemId',cmd->>'itemId','state','Checked',
       'referenceMethod','source-reference','documentId',cmd->>'documentId','location',cmd->>'location')
-      ||case when cmd->>'itemId' in ('field-NMI','pv-design','battery-location') then '{}'::jsonb else
+      ||case when cmd->>'itemId' in ('field-NMI','pv-design','battery-location','inspection-done') then '{}'::jsonb else
         jsonb_build_object('comparisons',jsonb_build_array(jsonb_build_object(
           'documentId',original,'location',cmd#>>'{comparisons,0,location}'))) end) end) is true
 $match$;
@@ -644,7 +658,7 @@ create function wm_endpoint.amendment_blocked(k uuid,b uuid) returns boolean
        when t.command->>'itemId' in ('stc-correct','stc-product','stc-client','stc-site')
        then wm_endpoint.amendment_stc_match((select s.proof from current_stc s where s.event_id=w.event_id),
          w.source_id,t.command,t.revision-1)
-       when t.command->>'itemId' in ('field-Legal Name','client-address','field-NMI','mandatory-documents')
+       when t.command->>'itemId' in ('field-Legal Name','client-address','field-NMI','mandatory-documents','inspection-done')
        then wm_endpoint.amendment_support_match(wm_endpoint.amendment_support_sources(w.event_id),
               w.source_id,t.command,t.revision-1)
        else t.command->>'documentId'=w.source_id::text
@@ -673,6 +687,10 @@ begin
  then raise insufficient_privilege;end if;
  if item=any(wm_endpoint.amendment_equipment_items()) and op='review-answer' and new.command->>'state' is distinct from 'Needs Fix'
    and not wm_endpoint.amendment_equipment_match(a.prior_event,a.source_id,new.command,new.revision-1)
+ then raise insufficient_privilege;end if;
+ if item='inspection-done' and op='review-answer' and new.command->>'state' is distinct from 'Needs Fix'
+   and not wm_endpoint.amendment_support_match(wm_endpoint.amendment_support_sources(a.prior_event),
+     a.source_id,new.command,new.revision-1)
  then raise insufficient_privilege;end if;
  if item='field-Strata Managed' and op='review-answer' and new.command->>'state' is distinct from 'Needs Fix'
    and not wm_endpoint.amendment_strata_match(wm_endpoint.amendment_strata(a.prior_event,a.source_id),

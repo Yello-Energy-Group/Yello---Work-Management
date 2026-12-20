@@ -22,7 +22,7 @@ declare
  progress jsonb;later jsonb;scope_key uuid;batch uuid;head integer;src record;
  files jsonb;steps jsonb;packet jsonb;file_count integer;cmd jsonb:=command;threads jsonb;
  available text[]:='{}';item text:=cmd->>'itemId';field_id text;val jsonb;
- support_ids constant text[]:=array['field-Legal Name','client-address','field-NMI','pv-design','battery-location','mandatory-documents'];
+ support_ids constant text[]:=array['field-Legal Name','client-address','field-NMI','inspection-done','pv-design','battery-location','mandatory-documents'];
  sources jsonb:='{}';strata text;grid jsonb:='null';grid_read jsonb;
  stc_read jsonb:='null';stc jsonb:='null';
  stc_ids constant text[]:=array['stc-correct','stc-product','stc-client','stc-site'];
@@ -209,7 +209,7 @@ begin
      if cmd<>jsonb_build_object('action','review-start','revision',0) then raise insufficient_privilege;end if;
    elsif (item=any(available)) is not true and
      (item=any(stc_ids) or item=any(price_ids) or item=any(extras_ids) or item=any(equipment_ids)
-       or item in ('field-Strata Managed','grid-approval','signed-status','field-Site Instructions / Rep Advice')
+       or item in ('field-Strata Managed','inspection-done','grid-approval','signed-status','field-Site Instructions / Rep Advice')
        or cmd->>'action' is distinct from 'review-answer' or cmd->>'state' is distinct from 'Needs Fix') then
      raise insufficient_privilege;
    elsif cmd->>'action'='review-draft' then

@@ -15,6 +15,7 @@ const supporting=new Map([
   ['field-Legal Name',{labels:['Identification'],compareSigned:true}],
   ['client-address',{labels:['Identification','Electricity Bill'],compareSigned:true}],
   ['field-NMI',{labels:['Electricity Bill'],compareSigned:false}],
+  ['inspection-done',{labels:['Site Legend'],compareSigned:false}],
   ['pv-design',{labels:['PV Design'],compareSigned:false,group:'Panels'}],
   ['battery-location',{labels:['Battery Location'],compareSigned:false,group:'Battery'}]
 ]);
@@ -83,6 +84,15 @@ export function mandatoryFiles(source,item){
      labels.length!==item.value.length||new Set(item.value.map(d=>d.sha256)).size!==labels.length)return null;
   return indexes;
 }
+function inspectionFile(record){
+  const f=record.fields,remote=f['Remote Site Visit'];
+  if(f['Site Visit']!=='Visit Done'||!Array.isArray(remote)||remote.length||
+    !present(f['Site Visit Notes'],1500)||f['Remote Visit Notes']!=null)return null;
+  const docs=record.documents.filter(d=>d.label==='Site Legend');
+  const doc=docs[0];
+  return docs.length===1&&doc.id===record.contractEvidence.documentId+':Site Legend'&&doc.orderVersion===1&&
+    doc.bytes>0&&record.documents.filter(d=>d.sha256===doc.sha256).length===1?doc.id:null;
+}
 export function signedPageItems(source,original){
   // Use the same cent-level checks as Accounts. A missing or inconsistent
   // price group leaves unrelated signed fields reviewable.
@@ -111,6 +121,8 @@ export function signedPageItems(source,original){
       return Object.values(item.value).every(v=>present(v));
     }
     if(item.id==='mandatory-documents')return mandatoryFiles(source,item)!==null;
+    if(item.id==='inspection-done')return !item.invalid&&!item.optional&&item.sources.includes('Site Legend')&&
+      inspectionFile(source)===original.sourceId+':Site Legend';
     const rule=supportingRule(item.id);
     if(rule){
       const comparisons=item.comparisons??[];
@@ -191,6 +203,11 @@ function validate(c,revision){
 
 function apply(record,actor,command,prior){
   validate(command,record.revision);
+  if(command.action==='review-answer'&&command.itemId==='inspection-done'&&command.state!=='Needs Fix'){
+    check(command.state==='Checked'&&typeof command.documentId==='string'&&command.documentId===inspectionFile(record)&&
+      command.referenceMethod==='source-reference'&&/^Page ([1-9][0-9]?|[1-4][0-9]{2}|500)$/.test(command.location)&&
+      Object.keys(command).length===7);
+  }
   if(command.action==='review-answer'&&command.itemId==='field-Strata Managed'&&command.state!=='Needs Fix'){
     const yes=record.fields['Strata Managed']==='Yes',page=/^Page ([1-9][0-9]?|[1-4][0-9]{2}|500)$/;
     check(command.state==='Checked'&&command.documentId===record.contractEvidence.documentId&&

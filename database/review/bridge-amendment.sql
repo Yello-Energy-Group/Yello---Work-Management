@@ -36,7 +36,7 @@ create function wm_endpoint.amendment_items() returns text[]
  language sql immutable security invoker set search_path=pg_catalog,pg_temp as $items$
  select array['field-Legal Name','client-address','signed-status','field-Email 1','field-Contact 1','field-Site Type','field-System Type',
    'field-Phase Type','field-Roof Type','field-Height','field-NMI','field-Building Type',
-   'grid-approval','pv-match','battery-match','racking-match','extra-product-match',
+   'grid-approval','pv-design','battery-location','pv-match','battery-match','racking-match','extra-product-match',
    'price-Total Price','price-OFP Balance','price-Extra Balance','price-Deposit','final-balance',
    'mandatory-documents','field-Site Instructions / Rep Advice']
 $items$;
@@ -191,7 +191,7 @@ begin
  -- The signed contract is primary. Derive required comparisons from sold
  -- products only after reconciling every group with the signed system.
  system_type:=r.snapshot->>'systemType';
- if labels @> required and jsonb_typeof(r.snapshot->'products')='array'
+ if jsonb_typeof(r.snapshot->'products')='array'
    and system_type in ('PV Only','Battery Only','Cabinet Only','EV Only','PV + Battery','PV + EV',
      'Battery + EV','Cabinet + PV','Cabinet + EV','PV + Battery + EV','Cabinet + PV + EV') then
    select array_agg(case p->>'group' when 'Panel' then 'Panels' when 'Solar panel' then 'Panels'
@@ -205,6 +205,24 @@ begin
      and ('Panels'=any(sold) or not sold && array['Inverter 1','Inverter 2','Racking']) then
      if 'Panels'=any(sold) then required:=array_append(required,'PV Design');end if;
      if 'Battery'=any(sold) then required:=array_append(required,'Battery Location');end if;
+     -- Each approval needs its own page review. A complete attachment set
+     -- is neither a prerequisite for that review nor an approval.
+     if r.verified_items->'System Type'='true'::jsonb
+       and r.verified_items->'System type and all signed product rows'='true'::jsonb
+       and not exists(select from jsonb_array_elements(r.snapshot->'products') p where
+         (jsonb_typeof(p->'quantity')='number' and p->>'quantity' ~ '^[1-9][0-9]{0,7}$'
+           and jsonb_typeof(p->'name')='string' and length(p->>'name') between 1 and 300
+           and lower(btrim(p->>'name',whitespace)) not in ('','not given','not supplied','optional · not supplied',
+             'not selected','not used','awaiting','select yes or no','no instructions recorded',
+             'unknown','n/a','not applicable','unavailable','-','—')) is not true)
+     then
+       if 'Panels'=any(sold) and 'PV Design'=any(labels)
+         and r.verified_items->'Panel quantity, size, model and brand if sold'='true'::jsonb
+       then eligible:=eligible||jsonb_build_object('pv-design',jsonb_build_array(r.id::text||':PV Design'));end if;
+       if 'Battery'=any(sold) and 'Battery Location'=any(labels)
+         and r.verified_items->'Battery quantity, size, model and brand if sold'='true'::jsonb
+       then eligible:=eligible||jsonb_build_object('battery-location',jsonb_build_array(r.id::text||':Battery Location'));end if;
+     end if;
      if labels @> required then
        eligible:=eligible||jsonb_build_object('mandatory-documents',(select jsonb_agg(r.id::text||':'||k order by n)
          from unnest(required) with ordinality f(k,n)));
@@ -229,10 +247,11 @@ create function wm_endpoint.amendment_support_match(sources jsonb,original uuid,
    and jsonb_typeof(cmd->'comparisons')='array'
  else (sources->(cmd->>'itemId')) ? (cmd->>'documentId')
    and cmd->>'location' ~ '^Page ([1-9][0-9]?|[1-4][0-9]{2}|500)$'
-   and (cmd->>'itemId'='field-NMI' or cmd#>>'{comparisons,0,location}' ~ '^Page ([1-9][0-9]?|[1-4][0-9]{2}|500)$')
+   and (cmd->>'itemId' in ('field-NMI','pv-design','battery-location')
+     or cmd#>>'{comparisons,0,location}' ~ '^Page ([1-9][0-9]?|[1-4][0-9]{2}|500)$')
    and cmd=(jsonb_build_object('action','review-answer','revision',prior,'itemId',cmd->>'itemId','state','Checked',
       'referenceMethod','source-reference','documentId',cmd->>'documentId','location',cmd->>'location')
-      ||case when cmd->>'itemId'='field-NMI' then '{}'::jsonb else
+      ||case when cmd->>'itemId' in ('field-NMI','pv-design','battery-location') then '{}'::jsonb else
         jsonb_build_object('comparisons',jsonb_build_array(jsonb_build_object(
           'documentId',original,'location',cmd#>>'{comparisons,0,location}'))) end) end) is true
 $match$;
@@ -300,7 +319,7 @@ create function wm_endpoint.amendment_blocked(k uuid,b uuid) returns boolean
      and t.command->>'state'='Checked' and t.command->>'referenceMethod'='source-reference'
      and case when t.command->>'itemId'='grid-approval'
        then wm_endpoint.amendment_grid_match(wm_endpoint.amendment_grid_source(w.event_id),t.command,t.revision-1)
-       when t.command->>'itemId' in ('field-Legal Name','client-address','field-NMI','mandatory-documents')
+       when t.command->>'itemId' in ('field-Legal Name','client-address','field-NMI','pv-design','battery-location','mandatory-documents')
        then wm_endpoint.amendment_support_match(wm_endpoint.amendment_support_sources(w.event_id),
               w.source_id,t.command,t.revision-1)
        else t.command->>'documentId'=w.source_id::text

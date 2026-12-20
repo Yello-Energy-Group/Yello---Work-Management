@@ -13,7 +13,9 @@ const check=ok=>{if(!ok)throw Error('Assessment unavailable or stale');};
 const supporting=new Map([
   ['field-Legal Name',{labels:['Identification'],compareSigned:true}],
   ['client-address',{labels:['Identification','Electricity Bill'],compareSigned:true}],
-  ['field-NMI',{labels:['Electricity Bill'],compareSigned:false}]
+  ['field-NMI',{labels:['Electricity Bill'],compareSigned:false}],
+  ['pv-design',{labels:['PV Design'],compareSigned:false,group:'Panels'}],
+  ['battery-location',{labels:['Battery Location'],compareSigned:false,group:'Battery'}]
 ]);
 export const supportingRule=id=>supporting.get(id);
 export const priceItems=Object.freeze(['price-Total Price','price-OFP Balance','price-Extra Balance','price-Deposit','final-balance']);
@@ -65,6 +67,15 @@ export function signedPageItems(source,original){
         item.sources.length!==rule.labels.length||!rule.labels.every(label=>item.sources.includes(label))||
         !source.documents.some(d=>rule.labels.includes(d.label)&&d.id===original.sourceId+':'+d.label&&d.bytes>0))
         return false;
+      if(rule.group){
+        // The file enables a separate manual review. Neither the rep's
+        // upload nor another answer constitutes a design approval.
+        const lines=source.contracts[0].products.filter(p=>p.group===rule.group);
+        const [doc]=item.value;
+        return !item.optional&&lines.length>0&&lines.every(p=>present(p.fields.Name))&&
+          item.value.length===1&&doc.id===original.sourceId+':'+rule.labels[0]&&doc.orderVersion===1&&
+          doc.bytes>0&&source.documents.filter(d=>d.sha256===doc.sha256).length===1;
+      }
       if(item.id==='client-address')return item.value.Location===original.snapshot.location&&
         ['Location','Suburb','Postcode'].every(key=>present(item.value[key]));
       if(item.id==='field-NMI')return item.value===original.snapshot.nmi&&typeof item.value==='string'&&

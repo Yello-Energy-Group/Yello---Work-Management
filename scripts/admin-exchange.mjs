@@ -4,7 +4,7 @@ import {stcResult} from './review/staff-stc.mjs';
 const orderText='select wm_access.wm_admin_order($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14) as result';
 const spec={
  amendmentStep:['wm_amendment_step','text,uuid,uuid,uuid,uuid,int4,uuid,int4,text,jsonb',
-  'plpgsql','off',1048576,'5e5019e5e7bc3f0c0ac3781ebe9251a1cbab4c80996168f7015d625b9ac536d6'],
+  'plpgsql','off',1048576,'9a0e13642cf3726ba81bc575feaf5bedda9b832b89209bfb0d9f77c53bc38ed5'],
  amendmentProgress:['wm_amendment_progress','text,uuid,uuid,uuid,uuid,int4',
   'plpgsql','off',1024,'4a0077e70cd225e09d9ec4834e7d868a27b7026735206ded8b65519b89afd139'],
  staffAccounts:['wm_staff_accounts','text,uuid,uuid,uuid,uuid,int4,text,text,uuid,uuid,text',

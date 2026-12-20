@@ -22,7 +22,7 @@ declare
  progress jsonb;later jsonb;scope_key uuid;batch uuid;head integer;src record;
  files jsonb;steps jsonb;packet jsonb;file_count integer;cmd jsonb:=command;threads jsonb;
  available text[]:='{}';item text:=cmd->>'itemId';field_id text;val jsonb;
- support_ids constant text[]:=array['field-Legal Name','client-address','field-NMI','mandatory-documents'];
+ support_ids constant text[]:=array['field-Legal Name','client-address','field-NMI','pv-design','battery-location','mandatory-documents'];
  sources jsonb:='{}';grid jsonb:='null';grid_read jsonb;
  terms jsonb;prices_ok boolean:=false;
  product jsonb;category text;prompt text;flag text;capacity text;system_type text;
@@ -91,7 +91,7 @@ begin
      and d.label in ('PV Design','Meter Pic','Site Legend','Strata Approval','Electricity Bill','Identification','Battery Location')
  ) f where f.sha=f.wanted and f.size>0;
  if jsonb_array_length(files) is distinct from file_count+1 then raise insufficient_privilege;end if;
- if src.supporting ?| array['Identification','Electricity Bill'] then
+ if src.supporting ?| array['Identification','Electricity Bill','PV Design','Battery Location'] then
    sources:=wm_endpoint.amendment_support_sources(e);
  end if;
  -- Grid evidence stays outside the original signed-document set and stamp.
@@ -237,7 +237,8 @@ begin
    if head=0 then
      if cmd<>jsonb_build_object('action','review-start','revision',0) then raise insufficient_privilege;end if;
    elsif (item=any(available)) is not true and
-     (item=any(price_ids) or item=any(product_ids) or item in ('grid-approval','signed-status','field-Site Instructions / Rep Advice')
+     (item=any(price_ids) or item=any(product_ids)
+       or item in ('grid-approval','pv-design','battery-location','signed-status','field-Site Instructions / Rep Advice')
        or cmd->>'action' is distinct from 'review-answer' or cmd->>'state' is distinct from 'Needs Fix') then
      raise insufficient_privilege;
    elsif cmd->>'action'='review-draft' then

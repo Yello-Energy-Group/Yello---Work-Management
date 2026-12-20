@@ -1306,6 +1306,7 @@ async function assignedProjectReview(host,route,record,view){
     return last.request===before.revisionNote&&last.reason===reason&&sameReplies(before.responses,last.responses);
   }
   const comparisonItems=new Set(['field-Legal Name','client-address']);
+  const designFiles=new Map([['pv-design','PV Design'],['battery-location','Battery Location']]);
   const assessmentFields=['Email 1','Contact 1','Site Type','System Type','Phase Type','Roof Type','Height','NMI','Building Type'];
   const productFields=new Map([['pv-match','PV Match'],['battery-match','Battery Match'],
     ['racking-match','Racking Match'],['extra-product-match','Extra Product Match']]);
@@ -1314,7 +1315,8 @@ async function assignedProjectReview(host,route,record,view){
   const instructions='Site Instructions / Rep Advice';
   const assessmentLabels=new Map([['field-Legal Name','Legal Name'],['client-address','Location, Suburb, Postcode'],
     ['signed-status','Contract Signed'],...assessmentFields.map(field=>['field-'+field,field]),
-    ['grid-approval','Grid Approval Done'],...productFields,...priceFields,
+    ['grid-approval','Grid Approval Done'],...Array.from(designFiles,([id,label])=>[id,label+' Approved']),
+    ...productFields,...priceFields,
     ['mandatory-documents','Mandatory Document Match'],['field-'+instructions,instructions]]);
   const assessmentIds=[...assessmentLabels.keys()];
   const fieldLabel=item=>assessmentLabels.get(item.itemId);
@@ -1388,7 +1390,7 @@ async function assignedProjectReview(host,route,record,view){
     return 'OFP Balance '+money(balance)+' · Extra Balance '+money(extra)+' · Final OFP Balance '+money(final)+
       ' · OFP Pay Mode '+mode+(notes==null?'':' · Payment Notes · '+notes);
   }
-  function mandatoryDocuments(data,item){
+  function soldDocuments(){
     const {products,systemType}=record.signed??{};
     if(!Array.isArray(products)||!products.length||typeof systemType!=='string'||
        !products.every(p=>productGroups.has(p?.group)&&Number.isSafeInteger(p.quantity)&&p.quantity>0))return null;
@@ -1398,6 +1400,18 @@ async function assignedProjectReview(host,route,record,view){
     const labels=['Signed Contract','Identification','Electricity Bill'];
     if(panels)labels.push('PV Design');
     if(battery)labels.push('Battery Location');
+    return labels;
+  }
+  function designDocument(data,item){
+    const label=designFiles.get(item.itemId);
+    if(!soldDocuments()?.includes(label))return null;
+    const index=data.files.findIndex(f=>f.label===label),doc=data.files[index];
+    return index>0&&index<=7&&doc.index===index&&data.files.filter(f=>f.label===label).length===1&&
+      ['application/pdf','image/jpeg','image/png'].includes(doc.type)?doc:null;
+  }
+  function mandatoryDocuments(data,item){
+    const labels=soldDocuments();
+    if(!labels)return null;
     if(!Array.isArray(item.files)||item.files.length!==labels.length||item.files[0]!==0||
        !labels.every((label,i)=>{
          const index=item.files[i],doc=data.files[index];
@@ -1408,6 +1422,10 @@ async function assignedProjectReview(host,route,record,view){
     return labels;
   }
   function signedValue(data,item){
+    if(designFiles.has(item.itemId)){
+      const doc=designDocument(data,item);
+      return doc?'Check approval evidence in '+doc.label+' against this job and its current products.':null;
+    }
     if(item.itemId==='grid-approval'){
       const g=staffFor(data);
       if(!g||g.stage<4||g.provider!==record.signed?.gridProvider||g.nmi!==record.signed?.nmi||
@@ -1492,6 +1510,7 @@ async function assignedProjectReview(host,route,record,view){
          new Set(pages.map(p=>p.proof)).size!==pages.length)return null;
       return {pages};
     }
+    if(designFiles.has(item.itemId))return designDocument(state,item)?.index===file?{file,page,proof}:null;
     if(item.itemId==='field-NMI')return file>0&&label==='Electricity Bill'?{file,page,proof}:null;
     if(!comparisonItems.has(item.itemId))return file===0?{page,proof}:null;
     if(file===0||comparison?.assessment!==state.assessment||
@@ -1596,7 +1615,7 @@ async function assignedProjectReview(host,route,record,view){
     }
     if(state.corrections.openCount&&visible.some(item=>item.state===null))
       group.append(node('p','Resolve open Admin corrections before matching.'));
-    else if(visible.some(item=>item.state===null&&!comparisonItems.has(item.itemId)&&
+    else if(visible.some(item=>item.state===null&&!comparisonItems.has(item.itemId)&&!designFiles.has(item.itemId)&&
       item.itemId!=='field-NMI'&&item.itemId!=='mandatory-documents'&&item.itemId!=='grid-approval'))
       group.append(node('p',shown?.file===0&&shown.assessmentProofs?.size?
         'Compare the signed values with contract page '+shown.page+'.':'Open the original signed contract to match signed values.'));
@@ -1647,7 +1666,9 @@ async function assignedProjectReview(host,route,record,view){
         const page=shown?.comparison?.refs.has(item.itemId)?shown.comparison.page:null;
         row.append(node('small',evidence?' Compare contract page '+page+' with '+state.files[shown.file].label+' page '+shown.page+'.':
           page?' Contract page '+page+' selected. Open '+source+'.':' Open the signed contract page, then '+source+'.'));
-      }else if(item.itemId==='field-NMI')row.append(node('small',evidence?
+      }else if(designFiles.has(item.itemId))row.append(node('small',evidence?
+        ' Confirm only if page '+evidence.page+' shows the approval.':' Open '+designFiles.get(item.itemId)+' to review approval.'));
+      else if(item.itemId==='field-NMI')row.append(node('small',evidence?
         ' Compare the signed NMI with Electricity Bill page '+shown.page+'.':' Open Electricity Bill to compare the signed NMI.'));
     }
     group.append(row);

@@ -146,6 +146,8 @@ The private adapter accepts the existing Verify button and Confirm final rep cal
 
 #### Protected Systems decisions on a direct first order
 
+The [private evidence process](../private/evidence/README.md) uses the owner-only lookup installed on 21 December 2026. An eligible order, restricted database login and private host are required before activation. The web deployment cannot run this process.
+
 **Test installation recorded 21 December 2026.** Both private installers below have already committed in yello-crm-test. Do not replay them there. For a clean authorised installation in the Supabase editor, append `--dashboard` to both generator commands. This emits explicit table protections and preserves LF function bodies when pasted on Windows. Keep the fingerprint checks enabled. A failed transaction must be checked against catalog metadata before proceeding.
 
 Only the test preview server was given execution of the three outer operations below. Confirm the server pins in `scripts/admin-exchange.mjs`, no direct privileges on the ten new tables or recheck view, and no execution of the underlying bridge or guard. Keep both switches limited to the protected Patrick handoff preview. The initial activation had zero active designations, eligible direct orders, opening counts or evidence packets. It did not authorise a person, attest to stock, save an outcome or release work.

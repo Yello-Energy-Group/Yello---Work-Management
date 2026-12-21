@@ -66,17 +66,51 @@ export async function readWorkStock(tx,order){
     confirmedAt:iso(h.happened_at),expiresAt:null,reference:h.reference,lines}};
 }
 
+// Packing cannot be carried across a new release, even for the same exact hold.
+// Persist the server-verified release on every immutable line. Unbound old slips
+// remain stock history but cannot be used to authorise a dispatch.
+async function packingRelease(tx,key,expected,hold){
+  need(uuid(expected.releaseId)&&uuid(expected.stamp));
+  const release=one(await tx.query(`select j.id as "releaseId",r.stamp
+    from wm_endpoint.job_fact j join wm_endpoint.readiness r using(root_id,source_version,order_version)
+    join wm_endpoint.bridge_evidence b using(root_id,source_version,order_version,stamp)
+    join wm_endpoint.bridge_confirmation c on c.release_id=j.id and c.stamp=r.stamp
+    join wm_endpoint.bridge_source i on i.event_id=$4 and i.kind='inventory'
+      and i.id::text=b.verification_ids->>'inventory'
+    where j.root_id=$1 and j.source_version=$2 and j.order_version=$3
+      and j.verified and j.kind='release' and j.readiness_stamp=r.stamp and r.ready
+      and b.withdrawn_at is null and b.open_findings=0 and c.cancelled_at is null
+      and j.source_kind='workflow' and j.audience='staff' and j.signer=c.actor::text
+      and c.designation in ('systems','owner') and c.confirmed_at=j.recorded_at
+      and c.confirmed_at<c.expires_at and c.confirmed_at<=clock_timestamp()
+      and i.happened_at<=c.confirmed_at and i.happened_at>=$5 and i.proof->>'reservation'=$6
+      and not exists(select from wm_endpoint.job_fact closed where closed.root_id=j.root_id
+        and closed.verified and closed.kind in ('completion','signoff'))
+    for share of j,r,b,c,i`,[key.root,key.sourceVersion,key.orderVersion,key.eventId,hold.completedAt,hold.stamp]));
+  need(release.releaseId===expected.releaseId&&release.stamp===expected.stamp);
+  return release;
+}
+
 async function readPacking(tx,key){
   const hold=await currentReservation(tx,key,readWorkStock);
-  // The release is verified separately by requireStockForAction. The slip
-  // follows the exact allocation, never the job name or a previous hold.
   const p=one(await tx.query(`select x.packed,a.actor,a.happened_at,a.reference
     from wm_endpoint.stock_result x join wm_endpoint.stock_action a on a.id=x.id
-    where x.operation='pack' and a.operation='pack' and x.hold_id=$1`,[hold.reservationId]));
-  return {status:'packed',releaseId:key.releaseId,reservation:hold.stamp,slipId:p.reference,
-    packedBy:p.actor,packedAt:iso(p.happened_at),lines:p.packed};
+    join wm_endpoint.stock_scope s on s.id=a.scope_id and s.actor=a.actor
+      and s.task='packing' and s.event_id=$2
+    where x.operation='pack' and a.operation='pack' and x.hold_id=$1`,[hold.reservationId,key.eventId]));
+  need(Array.isArray(p.packed)&&p.packed.length===hold.lines.length&&p.packed.length>0);
+  const {releaseId,stamp,reservation}=p.packed[0];
+  need(releaseId===key.releaseId&&reservation===hold.stamp);
+  await packingRelease(tx,key,{releaseId,stamp},hold);
+  const lines=p.packed.map(({releaseId:id,stamp:proof,reservation:held,...line})=>{
+    need(id===releaseId&&proof===stamp&&held===reservation);
+    return line;
+  });
+  return {status:'packed',releaseId,reservation,slipId:p.reference,
+    packedBy:p.actor,packedAt:iso(p.happened_at),lines};
 }
-export function requireWorkDispatch(tx,key,{releaseId,stamp}){
+export async function requireWorkDispatch(tx,key,{releaseId,stamp}){
+  one(await tx.query('select id from wm_endpoint.root where id=$1 for update',[key.root]));
   return requireStockForAction(tx,key,{operation:'dispatch',releaseId,stamp},readWorkStock,readPacking);
 }
 
@@ -125,9 +159,14 @@ async function finish(tx,key,request){
   const h=await currentReservation(tx,key,readWorkStock);
   need(h.reservationId===holdId);
   const packing=operation==='pack';
-  if(packing)need(same(lines,h.lines.map(({matched,...l})=>l)));
+  let packed=null;
+  if(packing){
+    need(same(lines,h.lines.map(({matched,...l})=>l)));
+    const release=await packingRelease(tx,key,request,h);
+    packed=JSON.stringify(lines.map(line=>({...line,...release,reservation:h.stamp})));
+  }
   await tx.query('insert into wm_endpoint.stock_result(id,hold_id,operation,packed) values($1,$2,$3,$4::jsonb)',
-    [id,holdId,operation,packing?JSON.stringify(lines):null]);
+    [id,holdId,operation,packed]);
   if(!packing)await tx.query(`update wm_endpoint.bridge_evidence set withdrawn_at=clock_timestamp()
     where root_id=$1 and source_version=$2 and order_version=$3 and withdrawn_at is null`,
     [key.root,key.sourceVersion,key.orderVersion]);
@@ -160,7 +199,7 @@ export function stockRegister({db,authorize,onReserve}){
     const opening=operation==='opening';
     need(uuid(id)&&text(reference)&&request.verified===true&&['opening','confirm','withdraw','pack'].includes(operation));
     exact(request,'id operation reference verified '+(opening?'sku model group capacity units':
-      operation==='confirm'?'key contractDigest lines':operation==='pack'?'key holdId lines':'key holdId'));
+      operation==='confirm'?'key contractDigest lines':operation==='pack'?'key holdId lines releaseId stamp':'key holdId'));
     if(opening)need(text(request.sku)&&text(request.model)&&text(request.group)&&
       (request.capacity===null||text(request.capacity))&&Number.isSafeInteger(request.units)&&request.units>=0);
     else{

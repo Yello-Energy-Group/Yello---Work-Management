@@ -1,6 +1,10 @@
 export function isAssignedInvoiceId(value){
   // Preserve the original identifier from either assigned-invoice source.
-  return typeof value==='string'&&/^(?:YEG-\d{6}|WM-SALE-\d{3})(?![\s\S])/.test(value);
+  // Staff intake pads to at least six digits and caps issuance at MAX_SAFE_INTEGER.
+  // Validate the shape only. Assignment and access come from the scoped reader.
+  if(typeof value!=='string')return false;
+  if(/^(?:YEG-\d{6}|WM-SALE-\d{3})(?![\s\S])/.test(value))return true;
+  return /^YEG-[1-9]\d{6,15}(?![\s\S])/.test(value)&&Number.isSafeInteger(Number(value.slice(4)));
 }
 
 export function projectAssignedInvoices(rows,saleId){

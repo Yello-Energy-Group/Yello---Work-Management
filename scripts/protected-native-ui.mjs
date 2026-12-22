@@ -119,7 +119,7 @@ export function createProtectedNativeUi(capability,{financeEntry=false}={}){
 
   return {
     authAction,markTransition,json,signOutRetryPath,
-    landing:role=>role==='rep'?'/#job-management':role==='management'?'/':null,
+    landing:role=>role==='projects'&&capability.projectVisits&&capability.projectRoster?'/#install-management/job-scheduling':role==='rep'?'/#job-management':role==='management'?'/':null,
     rejectSignIn(response,status){
       const {path}=signInFailures.get(status)??signInFailures.get(503);
       response.writeHead(303,{Location:path});
@@ -152,7 +152,7 @@ export function createProtectedNativeUi(capability,{financeEntry=false}={}){
       if(get&&path==='/api/session'){
         const session=await capability.readNative(id,null,archiveReads);
         const {actor,role}=session.output;
-        if(typeof actor!=='string'||!actor||!['management','rep'].includes(role))
+        if(typeof actor!=='string'||!actor||(!['management','rep'].includes(role)&&!(role==='projects'&&capability.projectVisits&&capability.projectRoster)))
           throw new AccessError(503,'Work Management is unavailable.');
         const archives={};
         if(archiveReads&&role==='management'&&session.archives){
@@ -162,9 +162,14 @@ export function createProtectedNativeUi(capability,{financeEntry=false}={}){
         }
         const archiveCapability=Object.keys(archives).length?{archives}:{};
         return json(response,{...session,output:{actor,role,protectedReadOnly:true,...archiveCapability,
+          ...(role==='projects'&&{visitPlanning:true,crewRoster:true}),
           ...(role==='management'&&capability.systemsReview?{systemsReview:true}:{}),
           ...(role==='management'&&capability.jobInstruction?{jobInstructions:true}:{})}});
       }
+      if(path?.startsWith('/api/project-visits/')&&request.url===path&&capability.projectVisits)
+        return json(response,await capability.projectVisits(request,id));
+      if(path?.startsWith('/api/project-roster/')&&request.url===path&&capability.projectRoster)
+        return json(response,await capability.projectRoster(request,id));
       if(path?.startsWith('/api/systems-review/')&&path===request.url&&capability.systemsReview){
         return json(response,await capability.systemsReview(request,id));
       }

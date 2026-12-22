@@ -81,3 +81,5 @@ scripts/**
 !scripts/review/staff-bridge-input.mjs
 !scripts/review/staff-systems.mjs
 !scripts/review/systems-interface.mjs
+!scripts/review/project-visits.mjs
+!scripts/review/project-roster.mjs

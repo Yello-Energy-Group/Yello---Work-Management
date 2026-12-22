@@ -1,3 +1,5 @@
+import {createProjectVisits} from './review/project-visits.mjs';
+import {createRoster} from './review/project-roster.mjs';
 import {createAdminReview} from './review/admin-review.mjs';
 import {createJobInstruction} from './review/job-instruction.mjs';
 import {createSystemsInterface} from './review/systems-interface.mjs';
@@ -19,7 +21,7 @@ const digest = value => {
 const denied = () => ({status:'denied'});
 const expired = () => ({status:'unauthenticated'});
 
-export function createCombinedProvider({auth,rpc,key,assignedInvoices,archiveTrial=false,adminTransport=null,jobInstructions=false,systemsReview=false,projectsSubmit=false}={}){
+export function createCombinedProvider({auth,rpc,key,assignedInvoices,archiveTrial=false,projectDb=null,adminTransport=null,jobInstructions=false,systemsReview=false,projectsSubmit=false}={}){
   if(typeof auth!=='function'||typeof rpc!=='function'||!Buffer.isBuffer(key)||key.length!==32||
     typeof assignedInvoices!=='boolean') throw unavailable();
   const lookupFinanceBinding=createFinanceLookup(rpc);
@@ -106,16 +108,20 @@ export function createCombinedProvider({auth,rpc,key,assignedInvoices,archiveTri
     }
   };
   if(typeof archiveTrial!=='boolean')throw unavailable();
+  if(projectDb!==null&&typeof projectDb?.transaction!=='function')throw unavailable();
+  const projectPlanning=projectDb!==null;
   let adminReview;
   const nativeReader=deps=>{
     if(archiveTrial&&adminTransport)adminReview=createAdminReview(deps,adminTransport,key);
-    return (archiveTrial?hostedHistory:createNativeActiveReader)(deps);
+    return (archiveTrial?hostedHistory:createNativeActiveReader)({...deps,projectPlanning});
   };
   const native=createHostedAccessProvider({auth,rpc,key,nativeReader});
   const jobInstruction=jobInstructions===true&&archiveTrial&&adminTransport&&
     createJobInstruction({readNative:native.readNative,rpc,key,db:adminTransport.db});
   const nativeAccess=Object.freeze({version:'wm-native-active-v1',signIn:native.signIn,
     ...(jobInstruction&&{jobInstruction}),
+    ...(projectPlanning&&{projectVisits:createProjectVisits({rpc,key,readNative:native.readNative,db:projectDb}),
+      projectRoster:createRoster({rpc,key,readNative:native.readNative,db:projectDb})}),
     ...(systemsReview===true&&archiveTrial&&adminTransport&&{systemsReview:
       createSystemsInterface({readNative:native.readNative,rpc,key,db:adminTransport.db,projectsSubmit})}),
     signOut:native.signOut,readNative:native.readNative,assignedInvoices,archiveReads:archiveTrial,...(adminReview&&{adminReview})});

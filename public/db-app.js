@@ -607,6 +607,226 @@ function jobpackDetails(route,record) {
 }
 let salesFilter;
 let drilldown;
+function jobpackStatus(value,session){
+  if(session.role!=='projects')return value;
+  return value==='Visit booked'?'Visit booked · Customer confirmed':
+    ['Visit proposed','Ready to Schedule'].includes(value)?value:null;
+}
+function coordinatorRegister(route,records,view,session) {
+  const paged=pager(view),block=node('section'),rows=node('div'),count=node('p');
+  const search=node('input');search.type='search';search.setAttribute('aria-label','Search client or Sale ID');
+  count.setAttribute('role','status');
+  const columns=[
+    ['Client Name',r=>link(r.clientName,routeHash(session.role==='projects'?'install-management/'+route.page:'job-management',r))],
+    ...(session.role==='projects'?[['Status',r=>jobpackStatus(r.scheduleStatus,session)??'Review required']]:
+      [['OFP Value',r=>r.ofpCents==null?'—':money(r.ofpCents)]]),
+    ['System Type',r=>r.systemType?.trim()||'-'],
+    ...(session.role==='projects'?[]:[['Status',r=>jobpackStatus(r.scheduleStatus,session)??'Release verified']]),
+    ['Sale ID',r=>r.saleId],
+    ['Source version',r=>r.sourceVersion],['Order version',r=>r.orderVersion],
+    ['Details',r=>link('Signed Products',routeHash('install-management/'+route.page,r))],
+  ];
+  function draw(){
+    if(!valid(view))return;
+    const query=search.value.trim().toLowerCase();
+    const filtered=records.filter(r=>[r.clientName,r.saleId].some(value=>value.toLowerCase().includes(query)));
+    count.textContent=filtered.length+' of '+records.length+' released orders';
+    rows.replaceChildren(paged(columns,filtered));
+  }
+  search.addEventListener('input',draw);
+  if(session.role==='projects'&&route.page==='job-scheduling'){
+    if(session.crewRoster===true)crewPanel(block,view);
+  }
+  block.append(node('p',session.role==='projects'&&session.visitPlanning===true?
+    'Open a released order to plan visits. A proposal needs customer confirmation before it becomes a booking.':
+    'All listed orders have a verified release. Scheduling does not confirm a visit. Booking dates, crew, availability and day reasons are unavailable in the database view.'),
+    search,count,rows);
+  draw();return block;
+}
+// Only the protected roster reader supplies crew labels and availability.
+function crewPanel(parent,view,record,visit){
+ const manager=!visit,box=node('section'),calendar=node('input'),rows=node('div');
+ const today=()=>new Intl.DateTimeFormat('sv-SE',{timeZone:'Australia/Sydney',year:'numeric',month:'2-digit',day:'2-digit'}).format();
+ const base='/api/project-roster/'+(manager?'manager':[record.id,record.sourceVersion,visit.id,visit.revision].join('/'))+'/';
+ const headers={'X-WM-Roster':'1'};
+ let version=0;
+ const active=stamp=>valid(view)&&version===stamp&&box.isConnected;
+ async function load(action){
+   const stamp=++version,day=manager?calendar.value:visit.day;
+   if(!day||day<today()){rows.replaceChildren(node('p','Choose today or a later Sydney date.'));return;}
+   rows.replaceChildren(node('p',action?'Saving…':'Checking availability…'));
+   calendar.disabled=!!action;
+   try{
+    const data=await request(view,base+day,action?{method:'POST',headers:{...headers,'Content-Type':'application/json'},body:JSON.stringify(action)}:{headers});
+    if(!active(stamp))return;
+    if(data.day!==day||!Array.isArray(data.crews)||typeof data.binding!=='string')throw Error();
+    if(manager&&!box.isConnected)return;
+    box.hidden=false;
+    rows.replaceChildren();
+    if(action)rows.append(node('p','Saved for '+day+'.'));
+    const save=(operation,ids,note=null)=>{if(active(stamp))load({operation,ids,note,binding:data.binding});};
+    if(!data.crews.length){
+      rows.append(node('p',manager?'No verified crews in this roster.':'No available crews for this date.'));
+    }else if(manager){
+      for(const c of data.crews){
+        const line=node('div');
+        line.append(node('strong',c.label+' · '+({available:'Available',unavailable:'Off roster',exception:'Exception approved',unknown:'Not recorded'})[c.state]));
+        if(c.state==='unknown')line.append(button('Mark available',()=>save('available',[c.id])));
+        if(c.state!=='unavailable')line.append(button('Mark off roster',()=>save('unavailable',[c.id])));
+        else{
+          const label=node('label','Exception reason '),reason=node('input');
+          reason.maxLength=256;label.append(reason);
+          const approve=button('Approve for this date',()=>save('exception',[c.id],reason.value.trim()));
+          approve.disabled=true;reason.oninput=()=>{approve.disabled=!reason.value.trim();};
+          line.append(label,approve);
+        }
+        rows.append(line);
+      }
+    }else{
+      const inputs=[],saveTeam=button('Save crew selection',()=>save('select',inputs.filter(i=>i.checked).map(i=>i.value)));
+      saveTeam.disabled=true;
+      for(const c of data.crews){
+        const label=node('label'),input=node('input');
+        input.type='checkbox';input.value=c.id;input.checked=c.selected;
+        input.onchange=()=>{saveTeam.disabled=!inputs.some((i,index)=>i.checked!==data.crews[index].selected);};
+        inputs.push(input);label.append(input,document.createTextNode(' '+c.label));rows.append(label);
+      }
+      rows.append(saveTeam,node('p','Crew selection does not dispatch anyone.'));
+    }
+    rows.append(button('Refresh availability',()=>load()));
+   }catch{
+     if(!active(stamp))return;
+     if(manager&&box.hidden)return;
+     rows.replaceChildren(node('p',action?'Save unconfirmed. Refresh the roster before trying again.':'Roster unavailable.'),button('Refresh availability',()=>load()));
+   }finally{if(active(stamp))calendar.disabled=false;}
+ }
+ box.append(node('h4',manager?'Crew roster':'Available crews'));
+ if(manager){
+    box.hidden=true;
+    const label=node('label','Sydney date ');
+    calendar.type='date';calendar.min=today();calendar.value=today();calendar.onchange=()=>load();
+    label.append(calendar);box.append(label);
+ }
+ box.append(rows);parent.append(box);load();
+}
+
+function coordinatorDetails(route,record,view,session) {
+  if(route.id!==record.id||route.version!=='?sourceVersion='+record.sourceVersion+'&orderVersion='+record.orderVersion)
+    throw Error('Jobpack version unavailable.');
+  const block=node('section'),planning=session.role==='projects'&&session.visitPlanning===true&&route.page==='job-scheduling'&&
+    Number.isSafeInteger(record.sourceVersion)&&record.sourceVersion>0&&record.orderVersion===1;
+  block.append(link('Back to Jobpack','#install-management/'+route.page),node('h2',record.clientName),
+    details([['Site Type',record.siteType],['System Type',record.systemType],
+      ...(!planning&&record.scheduleStatus?[['Scheduling',jobpackStatus(record.scheduleStatus,session)]]:[])]),
+    record.products==null?node('p','Signed products unavailable.'):
+      table([['Product',p=>p.name],['Quantity',p=>p.quantity],['Capacity',p=>p.capacity]],record.products));
+  if(planning)projectVisits(block,record,view,session.crewRoster===true);
+  return block;
+}
+function projectVisits(block,record,view,roster){
+  const host=node('div'),path='/api/project-visits/'+record.id+'/'+record.sourceVersion+'/1';
+  const headers={'X-WM-Visits':'1'},uuid=/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i;
+  const today=()=>new Intl.DateTimeFormat('sv-SE',{timeZone:'Australia/Sydney',year:'numeric',month:'2-digit',day:'2-digit'}).format();
+  const dayOk=d=>typeof d==='string'&&/^\d{4}-\d\d-\d\d$/.test(d)&&Number.isFinite(Date.parse(d))&&
+    new Date(d).toISOString().slice(0,10)===d;
+  const textOk=(s,max)=>typeof s==='string'&&s.length>0&&s===s.trim()&&[...s].length<=max&&!/[\x00-\x1f\x7f-\x9f\ud800-\udfff]/u.test(s);
+  const channels=['phone','email','sms','in-person'];
+  function checked(data){
+    const seen=new Set();
+    if(typeof data?.binding!=='string'||!/^[A-Za-z0-9_-]{43}$/.test(data.binding)||!Array.isArray(data.visits))throw Error();
+    for(const v of data.visits){
+      if(typeof v?.id!=='string'||!uuid.test(v.id)||seen.has(v.id)||!Number.isSafeInteger(v.revision)||v.revision<1||
+         !['proposed','confirmed','cancelled'].includes(v.state)||!textOk(v.work,100)||
+         (v.state==='cancelled'?v.day!==null:!dayOk(v.day)))throw Error();
+      seen.add(v.id);
+    }
+    return data;
+  }
+  function checkSave(before,after,body){
+    const adding=body.operation==='propose';
+    if(before.binding===after.binding||after.visits.length!==before.visits.length+Number(adding))throw Error();
+    const remaining=new Map(after.visits.map(v=>[v.id,v]));
+    for(const v of before.visits){
+      if(v.id===body.visitId)continue;
+      const copy=remaining.get(v.id);
+      if(!copy||copy.purpose!==v.purpose||copy.revision!==v.revision||copy.work!==v.work||copy.day!==v.day||copy.state!==v.state)throw Error();
+      remaining.delete(v.id);
+    }
+    const [saved]=remaining.values();
+    if(remaining.size!==1||(!adding&&saved.id!==body.visitId)||saved.revision!==body.revision+1||
+       saved.purpose!==body.purpose||saved.work!==body.work||saved.day!==body.day||
+       saved.state!==({propose:'proposed',move:'proposed',confirm:'confirmed',cancel:'cancelled'})[body.operation])throw Error();
+  }
+  function failed(){
+    if(valid(view))host.replaceChildren(node('p','Visit status unavailable. Reopen this Jobpack to check the saved visits before trying again.'));
+  }
+  function draw(data){
+    if(!valid(view))return;
+    host.replaceChildren(node('p','Sydney dates. A booking records customer confirmation only. Crew selection is separate. No dispatch or customer notice is sent here.'));
+    if(!data.visits.length)host.append(node('p','No visits recorded.'));
+    const editor=node('div');
+    function edit(operation,v){
+      const purpose=node('select');
+      const confirming=operation==='confirm',cancel=operation==='cancel',moving=operation==='move';
+      const form=node('form'),date=node('input'),work=node('input'),channel=node('select'),reference=node('input'),yes=node('input');
+      function field(label,input){
+        const wrap=node('label',label+' ');input.required=true;wrap.append(input);form.append(wrap);
+      }
+      if(v)form.append(node('p',v.work+' · '+v.day+' · Visit '+v.id));
+      if(!v){work.maxLength=100;field('Work planned',work);}
+      if(!confirming&&!cancel){
+        if(moving)form.append(node('p','Moving this visit creates a proposal. The new date needs fresh customer confirmation.'));
+        date.type='date';date.min=today();field(moving?'New Sydney date':'Proposed Sydney date',date);
+      }
+      if(confirming){
+        purpose.append(new Option('Choose a purpose',''),new Option('Installation','installation'),new Option('Other visit','other'));
+        field('Visit purpose',purpose);
+        channel.append(new Option('Select a channel',''),new Option('Phone','phone'),new Option('Email','email'),
+          new Option('SMS','sms'),new Option('In person','in-person'));
+        field('Customer confirmation channel',channel);
+        reference.maxLength=160;field('Customer confirmation reference',reference);
+        yes.type='checkbox';field('I verified that the customer confirmed this work and date.',yes);
+        purpose.onchange=channel.onchange=reference.oninput=()=>{yes.checked=false;};
+      }
+      const warning=node('p');warning.setAttribute('role','status');
+      const submit=node('button',({propose:'Save proposal',move:'Save new proposal',confirm:'Record customer confirmation',cancel:'Yes, cancel this visit'})[operation],'sales-button');
+      submit.type='submit';
+      form.append(warning,submit,button('Go back',()=>editor.replaceChildren()));
+      form.onsubmit=async event=>{
+        event.preventDefault();
+        if(!valid(view)||!form.isConnected||submit.disabled)return;
+        const body={binding:data.binding,operation,visitId:v?.id??null,revision:v?.revision??0,
+          day:cancel?null:confirming?v.day:date.value,work:v?.work??work.value.trim(),
+          purpose:confirming?purpose.value:null,channel:confirming?channel.value:null,reference:confirming?reference.value.trim():null};
+        if(!textOk(body.work,100)||(!cancel&&(!dayOk(body.day)||body.day<today()))||(moving&&body.day===v.day)||
+           (confirming&&(v.state!=='proposed'||!yes.checked||!channels.includes(body.channel)||!textOk(body.reference,160)))){
+          warning.textContent='Check the work, Sydney date and any required customer confirmation.';return;
+        }
+        submit.disabled=true;host.replaceChildren(node('p','Saving visit…'));
+        try{
+          const after=checked(await request(view,path,{method:'POST',headers:{...headers,'Content-Type':'application/json'},body:JSON.stringify(body)}));
+          checkSave(data,after,body);draw(after);
+        }catch{failed();}
+      };
+      editor.replaceChildren(form);form.querySelector('input,select,button')?.focus();
+    }
+    for(const v of data.visits){
+      const row=node('div');
+      row.append(node('strong',v.work+' · '+(v.day?v.day+' · ':'')+
+        ({proposed:'Proposed',confirmed:'Visit booked · Customer confirmed · '+(v.purpose==='installation'?'Installation':v.purpose==='other'?'Other visit':'Purpose not recorded'),cancelled:'Cancelled'})[v.state]),
+        node('p','Visit '+v.id+' · Revision '+v.revision));
+      if(v.state!=='cancelled'){
+        if(roster&&v.day>=today())crewPanel(row,view,record,v);
+        if(v.state==='proposed'&&v.day>=today())row.append(button('Confirm with evidence',()=>edit('confirm',v)));
+        row.append(button('Move visit',()=>edit('move',v)),button('Cancel visit',()=>edit('cancel',v)));
+      }
+      host.append(row);
+    }
+    host.append(button('Propose a visit',()=>edit('propose')),editor);
+  }
+  block.append(node('h3','Visits'),host);host.append(node('p','Checking saved visits…'));
+  request(view,path,{headers}).then(checked).then(draw).catch(failed);
+}
 function salesScreen(route,records,view) {
   const paged=pager(view);
   const today=salesPeriod({}).period;
@@ -2421,9 +2641,16 @@ async function mount(draft,previousReview){
   try {
     const session=await checkSession(view);
     const protectedReadOnly=session.protectedReadOnly===true;
+    const projects=session.role==='projects';
+    const scheduling='#install-management/job-scheduling';
+    if(projects&&location.hash!==scheduling&&!location.hash.startsWith(scheduling+'/')){
+      location.replace(scheduling);return;
+    }
     const defaultHash=protectedReadOnly&&session.role==='rep'?'#job-management':'';
     const archives=protectedNative&&protectedReadOnly&&session.role==='management'?session.archives:undefined;
     const route=parseHash(location.hash||defaultHash,session.role,finance,archives);
+    if(projects&&(!route.jobpack||route.page!=='job-scheduling'||
+       location.hash!==scheduling+(route.id?'/'+route.id+route.version:'')))throw Error('Jobpack unavailable.');
     const reviewPosition=protectedNative&&protectedReadOnly&&session.role==='management'&&
       route.section==='job-crossover-check'&&route.area==='admin'&&route.id&&session.actor
       ?{actor:session.actor,generation,hash:location.hash}:null;
@@ -2452,7 +2679,8 @@ async function mount(draft,previousReview){
           throw error;
         });
       if(selection&&protectedReadOnly)data.records=matchRecordedSalesVersions(data.records,selection);
-      if(route.jobpack)content=route.id?jobpackDetails(route,data.record):jobpackRegister(route,data.records,view);
+      if(projects)content=route.id?coordinatorDetails(route,data.record,view,session):coordinatorRegister(route,data.records,view,session);
+      else if(route.jobpack)content=route.id?jobpackDetails(route,data.record):jobpackRegister(route,data.records,view);
       else if(route.signedPayments)content=signedPaymentOrders(route,data,view,protectedReadOnly);
       else if(route.area==='payments')content=payments(route,data,view,protectedReadOnly);
       else if(route.area==='activity')content=await activity(route,data,view,session.actor,draft,protectedReadOnly);
@@ -2471,7 +2699,7 @@ async function mount(draft,previousReview){
     if(role==='management' && route.area==='payments')
       shortcuts.push(link('Signed payment orders',routeHash('payment-management',null,'signed-orders')));
     if(route.signedPayments && finance)shortcuts.push(link('Payment Register',routeHash('payment-management')));
-    if(role==='projects'||role==='management'){
+    if(role==='management'){
       if(route.section!=='release-inbox')shortcuts.push(link('Release Inbox','#release-inbox'));
       if(route.section==='job-management'||route.section==='release-inbox')
         shortcuts.push(link('Front Jobpack','#install-management/front-jobs-pick'));
@@ -2480,6 +2708,7 @@ async function mount(draft,previousReview){
       }
     }
     function destination(id,group){
+      if(projects)return !group&&id==='install-management/job-scheduling'?scheduling:null;
       if(group)return null;
       if(protectedReadOnly&&['assigned-records','admin-management','job-crossover-check'].includes(id)&&
         !(role==='management'&&id==='job-crossover-check'))return null;

@@ -162,6 +162,7 @@ export function projectsSignedDetail(record) {
 // Only these wm_records states describe scheduling for the current release.
 // Other job statuses can include earlier-version facts. Never infer a visit.
 function jobpackSchedule(record,role) {
+  if(role==='projects')return {scheduleStatus:['Visit booked','Visit proposed','Ready to Schedule'].includes(record.jobStatus)?record.jobStatus:null};
   if(role!=='management')return {};
   const status=record.jobStatus;
   return {scheduleStatus:status==='Scheduled'||status==='Ready to Schedule'?status:null};
@@ -194,7 +195,7 @@ export async function readReleaseInbox(url,id,rpc,role) {
     if (!validSignedCents(ofpCents))
       throw new RequestError(503,'Jobpack unavailable.');
     return {id,saleId:requiredText(saleId),sourceVersion,orderVersion,
-      clientName:requiredText(signed?.clientName),systemType:optionalText(signed?.systemType),ofpCents:ofpCents??null,
+      clientName:requiredText(signed?.clientName),systemType:optionalText(signed?.systemType),...(role!=='projects'&&{ofpCents:ofpCents??null}),
       ...jobpackSchedule(record,role)};
   })};
   return {records:records.map(record=>workspaceRecord(record,false))};

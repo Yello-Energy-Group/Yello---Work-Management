@@ -9,7 +9,7 @@ export const accessLandings=Object.freeze({
 });
 const uuid=/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/;
 const isObject=value=>value!==null&&typeof value==='object'&&!Array.isArray(value);
-export const isRole=role=>typeof role==='string'&&Object.hasOwn(accessLandings,role);
+export const isRole=role=>typeof role==='string'&&(role==='projects'||Object.hasOwn(accessLandings,role));
 const rejected=()=>new AccessError(401,'Sign-in was rejected.');
 export const unavailable=()=>new AccessError(503,'Work Management is unavailable.');
 

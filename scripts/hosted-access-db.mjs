@@ -67,6 +67,35 @@ select session_user='wm_preview_app' and current_user='wm_preview_app'
             (reader_role<>'authenticated' or a.grantee<>'service_role'::regrole))))
   ,false)) as ready from expected join pg_proc p on p.oid=to_regprocedure(signature)`;
 
+export const projectReadiness=`with expected(signature,body_hash,reader_role) as (values
+  ('wm_access.wm_roster(text,uuid,uuid,uuid,int4,uuid,int4,text,text,jsonb,text,text)','720ed4a5facc25acf153ca35d624c257c8c09f9c51fdb31f5d35dba4fc0fb1f2','wm_preview_app'),
+  ('wm_access.wm_project_visits(text,uuid,uuid,uuid,int4,text,uuid,int4,text,text,text,text,text)','bf056a2d1fec9177d7784f05b940f2781187031239c9ef4290043ee20c59365a','wm_preview_app'),
+  ('wm_access.wm_access_open(text,uuid,uuid,timestamptz,timestamptz,timestamptz,text)','9e2f95212767ecd660af2600cae07e34705ba2da638f96060c2e6caa90cb3bc2','wm_preview_app'),
+  ('wm_access.wm_access_read(text,text,text)','294de72b2e912cda4f3d3faf2726b95119d56a0d72a518918a5341f45950004d','wm_preview_app'),
+  ('public.wm_records(text,uuid,integer,integer,jsonb)','acc4527e76803574d89ef3bf086d52ab78dc049a5de06247855adaf5ac246cfe','authenticated')
+)
+select session_user='wm_preview_app' and current_user='wm_preview_app'
+  and current_setting('transaction_read_only')='on'
+  and count(*)=5 and bool_and(coalesce(
+    p.proowner='postgres'::regrole and p.prosecdef and p.prorettype=case when signature='wm_access.wm_access_open(text,uuid,uuid,timestamptz,timestamptz,timestamptz,text)' then 'text'::regtype else 'jsonb'::regtype end
+    and not p.proretset and p.prolang=(select oid from pg_language where lanname=case when signature='wm_access.wm_access_open(text,uuid,uuid,timestamptz,timestamptz,timestamptz,text)' then 'sql' else 'plpgsql' end)
+    and p.proconfig=array[case when reader_role='wm_preview_app'
+      then 'search_path=pg_catalog, pg_temp' else 'search_path=""' end]
+    and encode(sha256(convert_to(p.prosrc,'UTF8')),'hex')=body_hash
+    and has_function_privilege(reader_role,p.oid,'EXECUTE')
+    and has_function_privilege('wm_preview_app',p.oid,'EXECUTE')=(reader_role='wm_preview_app')
+    and not has_function_privilege('anon',p.oid,'EXECUTE')
+    and not has_function_privilege('wm_preview_worker',p.oid,'EXECUTE')
+    and (reader_role='authenticated' or (
+      not has_function_privilege('authenticated',p.oid,'EXECUTE')
+      and not has_function_privilege('service_role',p.oid,'EXECUTE')))
+    and p.proacl is not null and not exists (
+      select from aclexplode(p.proacl) a where a.grantee<>p.proowner
+        and (a.is_grantable or a.grantor<>p.proowner or
+          (a.grantee<>reader_role::regrole and
+            (reader_role<>'authenticated' or a.grantee<>'service_role'::regrole))))
+  ,false)) as ready from expected join pg_proc p on p.oid=to_regprocedure(signature)`;
+
 const replyLimit=name=>name==='proposal'?16781312:name==='document'?6800000:maxJsonReplyBytes;
 function statement(role,name){
   if(name==='readiness')return readiness;
@@ -198,13 +227,13 @@ export function createAdminTransport(config,{enabled=false,...options}={}){
   });
 }
 
-function transport(config,{createClient,timeoutMs=8000,offline=false},adminOnly){
+function transport(config,{createClient,timeoutMs=8000,offline=false,projectPlanning=false},adminOnly){
   const {host,port,user,role,password,ca}=config;
   if(!Object.hasOwn(operations,role)||((offline||createClient!==undefined)&&typeof createClient!=='function')||
     !Number.isInteger(timeoutMs)||timeoutMs<1||timeoutMs>8000){
     throw Error('Invalid hosted Work Management transport.');
   }
-  const statements=new Map(operations[role].map(name=>[name,statement(role,name)]));
+  const statements=new Map(operations[role].map(name=>[name,projectPlanning===true&&name==='readiness'?projectReadiness:statement(role,name)]));
   const limit=role==='wm_preview_worker'?8:4;
   let active=0;
   return async (name,values)=>{

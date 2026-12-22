@@ -60,7 +60,7 @@ async function reconciledHistory(rpc,args){
   return {until:row.until,output};
 }
 
-export function createNativeActiveReader({rpc,unseal,verify,exchange,archiveReader}){
+export function createNativeActiveReader({rpc,unseal,verify,exchange,archiveReader,projectPlanning=false}){
   return async function readNative(id,route,discoverArchives=false){
     if(!id)throw signedOut();
     let until=Infinity;
@@ -87,7 +87,9 @@ export function createNativeActiveReader({rpc,unseal,verify,exchange,archiveRead
       const invoice=route?.area==='payments';
       const archive=route?.area==='archive';
       const invoiceRoleAllowed=allowsNativeRole({area:'payments'},binding.role);
-      const roleAllowed=role=>archive?role==='management':route?allowsNativeRole(route,role):['management','rep'].includes(role);
+      const roleAllowed=role=>role==='projects'?
+        projectPlanning===true&&(!route||(route.area==='job-management'&&route.view==='jobpack'&&
+          (route.id===null||route.version?.p_ov===1))):archive?role==='management':route?allowsNativeRole(route,role):['management','rep'].includes(role);
       if(!roleAllowed(binding.role))throw denied();
       let token,claims;
       try{token=unseal(binding.token,id);claims=verify(token);}
@@ -135,6 +137,8 @@ export function createNativeActiveReader({rpc,unseal,verify,exchange,archiveRead
         }
         if(!body?.scope||Object.keys(body.scope).length!==4)throw unavailable();
         confirmScope(body.scope);
+        if(binding.role==='projects'&&(!Array.isArray(body.records)||body.records.some(row=>
+          row.orderVersion!==1||row.releaseCurrent!==true||!Number.isSafeInteger(row.sourceVersion)||row.sourceVersion<1)))throw denied();
         return validateNativeRows(route,{count:body.count,records:body.records});
       }
       await read('identity');

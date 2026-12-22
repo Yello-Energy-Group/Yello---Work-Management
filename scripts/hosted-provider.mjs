@@ -9,13 +9,16 @@ export async function loadHostedProvider(config,settings){
   const transport=boundedTransport(config.supabaseUrl,globalThis.fetch,8000);
   const auth=(path,options,readJson)=>transport(path,{...options,
     headers:{...options.headers,apikey:config.publishableKey}},readJson);
-  const rpc=createDatabaseRpc(databaseConfig(settings,config.projectRef,false));
+  const projectPlanning=settings.WORK_CRM_PROJECT_PLANNING==='enabled';
+  const rpc=createDatabaseRpc(databaseConfig(settings,config.projectRef,false),{projectPlanning});
   await rpc('readiness',[]);
   const archiveTrial=config.projectRef==='bbkgwqoigmznxirztkii'&&
     config.origin==='https://yello-work-management-git-patrick-han-ba116d-yello-energy-group.vercel.app';
   const adminTransport=archiveTrial&&settings.WORK_CRM_ADMIN_REVIEW==='enabled'
     ?createAdminTransport(databaseConfig(settings,config.projectRef,false),{enabled:true}):null;
-  const provider=createCombinedProvider({auth,rpc,key:config.sessionKey,assignedInvoices:true,archiveTrial,adminTransport,
+  if(projectPlanning&&!archiveTrial)throw Error('Unexpected Projects preview.');
+  const projectDb=projectPlanning?createAdminTransport(databaseConfig(settings,config.projectRef,false),{enabled:true}).db:null;
+  const provider=createCombinedProvider({auth,rpc,projectDb,key:config.sessionKey,assignedInvoices:true,archiveTrial,adminTransport,
     systemsReview:!!adminTransport&&settings.WORK_CRM_SYSTEMS_REVIEW==='enabled',
     projectsSubmit:!!adminTransport&&settings.WORK_CRM_PROJECTS_SUBMIT==='enabled',
     jobInstructions:!!adminTransport&&settings.WORK_CRM_JOB_INSTRUCTION==='enabled'});

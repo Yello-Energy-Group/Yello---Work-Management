@@ -1,3 +1,4 @@
+import {stockClient} from './review/stock-client.mjs';
 import {once} from 'node:events';
 import {pathToFileURL} from 'node:url';
 import {readHostedConfig} from './hosted-config.mjs';
@@ -7,6 +8,9 @@ import {createDisposableNativeCapability} from './hosted-access-runtime.mjs';
 
 export async function startHostedWorkManagement(env,{disposable,financeFixture,tls}={}){
   const config=readHostedConfig(env);
+  const stockCommand=stockClient(env,config);
+  if(stockCommand!==null&&disposable)
+    throw Error('Invalid private stock command.');
   if(financeFixture!==undefined&&(!disposable||financeFixture?.version!==hostedProviderVersion))
     throw Error('Explicit disposable Work Management Finance provider required.');
   let provider;
@@ -24,7 +28,7 @@ export async function startHostedWorkManagement(env,{disposable,financeFixture,t
       WORK_CRM_DB_HOST:env.WORK_CRM_DB_HOST,
       WORK_CRM_DB_PASSWORD:env.WORK_CRM_DB_PASSWORD,
       WORK_CRM_DB_TLS_CA:env.WORK_CRM_DB_TLS_CA
-    });
+    },{stockCommand});
     if(provider?.version!==hostedProviderVersion)throw Error('Invalid protected Work Management provider.');
   }
   const server=createHostedServer(config,provider,{tls});

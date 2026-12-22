@@ -1,3 +1,5 @@
+import {bindStock} from './review/stock-client.mjs';
+import {stockRoute} from './review/stock-route.mjs';
 import {createProjectVisits} from './review/project-visits.mjs';
 import {createRoster} from './review/project-roster.mjs';
 import {createAdminReview} from './review/admin-review.mjs';
@@ -21,7 +23,7 @@ const digest = value => {
 const denied = () => ({status:'denied'});
 const expired = () => ({status:'unauthenticated'});
 
-export function createCombinedProvider({auth,rpc,key,assignedInvoices,archiveTrial=false,projectDb=null,adminTransport=null,jobInstructions=false,systemsReview=false,projectsSubmit=false}={}){
+export function createCombinedProvider({auth,rpc,key,assignedInvoices,archiveTrial=false,projectDb=null,stockCommand=null,adminTransport=null,jobInstructions=false,systemsReview=false,projectsSubmit=false}={}){
   if(typeof auth!=='function'||typeof rpc!=='function'||!Buffer.isBuffer(key)||key.length!==32||
     typeof assignedInvoices!=='boolean') throw unavailable();
   const lookupFinanceBinding=createFinanceLookup(rpc);
@@ -120,6 +122,7 @@ export function createCombinedProvider({auth,rpc,key,assignedInvoices,archiveTri
     createJobInstruction({readNative:native.readNative,rpc,key,db:adminTransport.db});
   const nativeAccess=Object.freeze({version:'wm-native-active-v1',signIn:native.signIn,
     ...(jobInstruction&&{jobInstruction}),
+    ...(stockCommand!==null&&{accountsStock:stockRoute(bindStock(stockCommand,native.readNative,rpc))}),
     ...(projectPlanning&&{projectVisits:createProjectVisits({rpc,key,readNative:native.readNative,db:projectDb}),
       projectRoster:createRoster({rpc,key,readNative:native.readNative,db:projectDb})}),
     ...(systemsReview===true&&archiveTrial&&adminTransport&&{systemsReview:

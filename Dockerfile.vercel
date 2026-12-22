@@ -34,7 +34,7 @@ COPY --chown=node:node scripts/review/staff-inventory.mjs scripts/review/stock-e
     scripts/review/bridge-intake.mjs scripts/review/bridge-accounts.mjs scripts/review/bridge-resolutions.mjs \
     scripts/review/bridge-staff.mjs scripts/review/bridge-staff-events.mjs scripts/review/staff-bridge-input.mjs scripts/review/staff-systems.mjs scripts/review/systems-interface.mjs ./scripts/review/
 # Private modules. Scheduling requires a verified provider and explicit configuration.
-COPY --chown=node:node scripts/review/project-visits.mjs scripts/review/project-roster.mjs ./scripts/review/
+COPY --chown=node:node scripts/review/stock-client.mjs scripts/review/stock-route.mjs scripts/review/project-visits.mjs scripts/review/project-roster.mjs ./scripts/review/
 ENV PORT=8080
 EXPOSE 8080
 USER node

@@ -2436,7 +2436,100 @@ async function systemsPanel(host,route,r,view){
   }
   render();
 }
-function order(route,r,protectedReadOnly,view,canAllocate=false,canCheck=false) {
+// Original signed product lines only. Never default a count or infer an SKU.
+function stockPanel(host,record,view){
+ const panel=node('section'),path='/api/accounts-stock/'+record.id+'/'+record.sourceVersion+'/1';
+ const headers={'X-WM-Stock':'1'};
+ const live=()=>valid(view)&&panel.isConnected;
+ const call=action=>request(view,path,action?{method:'POST',headers:{...headers,'Content-Type':'application/json'},body:JSON.stringify(action)}:{headers});
+ const input=(parent,label,type='text')=>{
+  const wrapper=node('label',label+' '),el=node('input');el.type=type;
+  wrapper.append(el);parent.append(wrapper);return el;
+ };
+ const fail=()=>{if(live())panel.replaceChildren(node('p','Stock could not be verified. Reopen this order before trying again.'))};
+ const save=async action=>{
+  if(!live())return;
+  panel.replaceChildren(node('p','Saving stock evidence…'));
+  try{
+   const receipt=await call(action);
+   if(!live())return;
+   if(action.operation==='opening'){
+    const saved=await call({operation:'balance',index:action.index,sku:action.sku});
+    if(!saved.recorded||saved.units!==action.units||!receipt.recorded||saved.sku!==action.sku)throw Error();
+    if(live())await refresh('Opening count saved · '+saved.sku+' · '+saved.units);
+   }else await refresh('Reservation saved. Systems verification is still required.',action.skus);
+  }catch{fail()}
+ };
+ async function refresh(message,expected){
+  const current=await call();
+  if(!live())return;
+  if(current.saleId!==record.saleId||current.lines.length!==record.signed.products?.length||
+    (expected&&JSON.stringify(current.held)!==JSON.stringify(expected)))throw Error();
+  const body=node('div'),inputs=[];
+  for(const l of current.lines){
+   const p=record.signed.products[l.index];
+   if(p.name!==l.name||p.quantity!==l.quantity||(p.capacity??null)!==l.capacity)throw Error();
+   const row=node('div');body.append(row);
+   row.append(node('p',[l.name,l.group,l.capacity,'Signed quantity '+l.quantity].filter(Boolean).join(' · ')));
+   const held=current.held?.[l.index],details=node('div');
+   if(held)row.append(node('p','Reserved · '+held+' × '+l.quantity));
+   const sku=held?null:input(row,'SKU');
+   if(sku){
+    inputs.push(sku);
+    sku.oninput=()=>{details.replaceChildren();if(confirm)confirm.checked=false};
+   }
+   row.append(button('Check opening count',async()=>{
+    const code=held||sku.value.trim();if(!code||!live())return;
+    details.replaceChildren(node('p','Checking count…'));
+    try{
+     const item=await call({operation:'balance',index:l.index,sku:code});
+     if(!live()||!row.isConnected||(sku&&code!==sku.value.trim()))return;
+     if(item.sku!==code||item.index!==l.index)throw Error();
+     if(item.recorded){details.replaceChildren(node('p','Opening count '+item.units+' · Available '+item.available));return}
+     if(held)throw Error();
+     details.replaceChildren(node('p','No verified opening count recorded for this SKU.'));
+     const model=input(details,'Count sheet model'),group=input(details,'Product group'),capacity=input(details,'Capacity if applicable');
+     const units=input(details,'Verified units','number'),reference=input(details,'Accounts count reference');
+     units.min='0';units.step='1';
+     const verified=input(details,'I matched the SKU, product and count to the Accounts record.','checkbox');
+     const message=node('p');message.setAttribute('role','status');details.append(message);
+     units.oninput=reference.oninput=model.oninput=group.oninput=capacity.oninput=()=>{verified.checked=false;message.textContent=''};
+     details.append(button('Save opening count',()=>{
+      if(!details.isConnected||sku.value.trim()!==code)return;
+      if(model.value.trim()!==l.name||group.value.trim()!==l.group||(capacity.value.trim()||null)!==l.capacity){
+       message.textContent='The count sheet must match the signed model, group and capacity.';return;
+      }
+      if(!verified.checked||!reference.value.trim()||!/^\d+$/.test(units.value)||Number(units.value)>2147483647){
+       message.textContent='Enter whole units and a reference, then verify the count.';return;
+      }
+      save({operation:'opening',index:l.index,sku:code,binding:item.binding,id:crypto.randomUUID(),model:model.value.trim(),group:group.value.trim(),capacity:capacity.value.trim()||null,reference:reference.value.trim(),units:Number(units.value),verified:true});
+     }));
+    }catch{if(live()&&row.isConnected&&(held||code===sku.value.trim()))details.replaceChildren(node('p','Count unavailable for this SKU or assignment.'))}
+   }),details);
+  }
+  let confirm;
+  if(current.mayReserve&&!current.held){
+   const ref=input(body,'Reservation reference');
+   confirm=input(body,'I verified the SKU and signed quantity for each product.','checkbox');
+   const message=node('p');message.setAttribute('role','status');body.append(message);
+   ref.oninput=()=>{confirm.checked=false;message.textContent=''};
+   body.append(button('Confirm reservation',()=>{
+    const skus=inputs.map(x=>x.value.trim());
+    if(!body.isConnected)return;
+    if(!confirm.checked||!ref.value.trim()||skus.some(x=>!x)){
+     message.textContent='Enter each SKU and a reservation reference, then verify the quantities.';return;
+    }
+    save({operation:'confirm',id:crypto.randomUUID(),binding:current.binding,skus,reference:ref.value.trim(),verified:true});
+   }));
+  }
+  panel.replaceChildren(node('h3','Inventory'),body);
+  if(message)panel.append(node('p',message));
+ }
+ host.append(panel);
+ refresh().catch(()=>{if(live())panel.remove()});
+}
+
+function order(route,r,protectedReadOnly,view,canAllocate=false,canCheck=false,stockEnabled=false) {
   const reviewRoute=route.section==='job-crossover-check'&&route.area==='admin'||
     route.section==='job-source'&&route.area==='job-workspace'&&route.page?.startsWith('check-');
   const systems=protectedNative&&protectedReadOnly&&canCheck&&reviewRoute&&
@@ -2462,6 +2555,9 @@ function order(route,r,protectedReadOnly,view,canAllocate=false,canCheck=false) 
         ?[['Contract deposit (not a receipt)',money(r.contractDepositCents)]]:[])],
     outcome:[['Signed submission',s.kind],['Source version',r.sourceVersion],['Order version',r.orderVersion],['Outstanding items',s.outstanding?.join(', ')||'None recorded'],...outcomeStatus]};
   if(page==='products'){
+    if(stockEnabled&&protectedNative&&protectedReadOnly&&route.section==='job-crossover-check'&&route.area==='admin'&&
+      r.id===route.id&&route.version==='?sourceVersion='+r.sourceVersion+'&orderVersion=1'&&r.orderVersion===1&&
+      r.releaseCurrent===false&&s.kind==='Approved Submission'&&s.outstanding?.length===0)stockPanel(block,r,view);
     block.append(s.products==null?node('p','Signed products unavailable.'):
       table([['Product',p=>p.name],['Quantity',p=>p.quantity],['Capacity',p=>p.capacity]],s.products));
     block.append(details([['Extras',s.extras==null?'Unavailable':s.extras.join(', ')||'None recorded']]));
@@ -2685,7 +2781,7 @@ async function mount(draft,previousReview){
       else if(route.area==='payments')content=payments(route,data,view,protectedReadOnly);
       else if(route.area==='activity')content=await activity(route,data,view,session.actor,draft,protectedReadOnly);
       else if(!route.id && route.area==='clients')content=salesScreen(route,data.records,view);
-      else if(route.id)content=route.section==='job-source'?order(route,data.job,protectedReadOnly,view,false,session.role==='management'&&session.systemsReview===true):route.area==='job-workspace'?job(data.job,session.role,view,protectedReadOnly,session.jobInstructions===true):order(route,data.record,protectedReadOnly,view,session.role==='management'&&session.jobInstructions===true,session.role==='management'&&session.systemsReview===true);
+      else if(route.id)content=route.section==='job-source'?order(route,data.job,protectedReadOnly,view,false,session.role==='management'&&session.systemsReview===true):route.area==='job-workspace'?job(data.job,session.role,view,protectedReadOnly,session.jobInstructions===true):order(route,data.record,protectedReadOnly,view,session.role==='management'&&session.jobInstructions===true,session.role==='management'&&session.systemsReview===true,session.role==='management'&&session.accountsStock===true);
       else{
         content=register(route,data.records||data.jobs,view);
         if(route.section==='job-crossover-check'&&protectedReadOnly&&session.role==='management'&&session.systemsReview===true){

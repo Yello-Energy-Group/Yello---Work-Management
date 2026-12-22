@@ -162,10 +162,13 @@ export function createProtectedNativeUi(capability,{financeEntry=false}={}){
         }
         const archiveCapability=Object.keys(archives).length?{archives}:{};
         return json(response,{...session,output:{actor,role,protectedReadOnly:true,...archiveCapability,
+          ...(role==='management'&&capability.accountsStock&&{accountsStock:true}),
           ...(role==='projects'&&{visitPlanning:true,crewRoster:true}),
           ...(role==='management'&&capability.systemsReview?{systemsReview:true}:{}),
           ...(role==='management'&&capability.jobInstruction?{jobInstructions:true}:{})}});
       }
+      if(path?.startsWith('/api/accounts-stock/')&&request.url===path&&capability.accountsStock)
+        return json(response,await capability.accountsStock(request,id));
       if(path?.startsWith('/api/project-visits/')&&request.url===path&&capability.projectVisits)
         return json(response,await capability.projectVisits(request,id));
       if(path?.startsWith('/api/project-roster/')&&request.url===path&&capability.projectRoster)

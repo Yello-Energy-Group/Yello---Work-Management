@@ -82,4 +82,6 @@ scripts/**
 !scripts/review/staff-systems.mjs
 !scripts/review/systems-interface.mjs
 !scripts/review/project-visits.mjs
+!scripts/review/stock-route.mjs
+!scripts/review/stock-client.mjs
 !scripts/review/project-roster.mjs

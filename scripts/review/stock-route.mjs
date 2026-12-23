@@ -16,7 +16,7 @@ export function stockRoute(command){
     action=JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(Buffer.concat(chunks)));
     if(!['balance','opening','confirm'].includes(action?.operation))throw Error();
    }else if(req.method!=='GET')throw Error();
-   const {output,until}=await command(native,parts[1],Number(parts[2]),action);
+   const {output,until}=await command(native,parts[1],Number(parts[2]),action,req);
    if(!Number.isSafeInteger(until)||until<=Date.now()||typeof output?.binding!=='string'||!/^[A-Za-z0-9_-]{43}$/.test(output.binding))throw Error();
    const bind=output.binding;
    const text=(s,max=256)=>typeof s==='string'&&s.trim()===s&&s.length>0&&s.length<=max;

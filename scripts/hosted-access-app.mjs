@@ -1,3 +1,4 @@
+import {stockProbe} from './review/stock-client.mjs';
 import {createHash,randomBytes} from 'node:crypto';
 import {formatCrmDate} from '../public/crm-standards.js';
 import {AccessError,accessLandings} from './hosted-access-provider.mjs';
@@ -141,6 +142,7 @@ export function hostedAccessApp(origin,provider,{nativeRoute,nativeUi}={}){
       if(nativeUi&&request.headers.origin!==undefined&&
         (request.headers.origin!==origin.origin||request.headersDistinct.origin?.length!==1))
         throw new AccessError(403,'Same-origin request required.');
+      if(nativeUi&&rawPath==='/api/accounts-stock/ready'&&request.method==='GET'&&process.env.VERCEL_ENV==='preview')return stockProbe(request,response);
       const native=nativeRoute?.(request,origin);
       if(native){
         const result=await provider.readNative(session(request),native);

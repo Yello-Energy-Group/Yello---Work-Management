@@ -20,3 +20,16 @@ Use PEM certificate chains and keys. Without the enable flags both components st
 ## Acceptance and shutdown
 
 Use one eligible direct, unamended order with an independently verified count sheet. Reopen the saved quantities and check one pending Systems record. After testing, end the assignments, remove the web flag, redeploy the protected preview and stop the service. Apply [disable.sql](../database/review/accounts-stock/disable.sql) to close the login and remove schema access. Retire credentials. Retain stock history and Systems evidence. Disabling access does not cancel reservations.
+
+## Protected on-demand Sydney preview
+
+Use this path only for the shared test project. Leave the standalone certificate-based client disabled when using Vercel. No additional always-on machine is needed for this path.
+
+1. Keep Vercel authentication enabled for every domain on both projects. Restrict the service’s trusted sources to Work preview → stock preview. Verify the dedicated stock preview is READY in syd1, belongs to yello-work-stock-test and has a preview target. Never use a production-labelled deployment. Bind only that verified preview to yello-work-stock-test-preview-yello-energy-group.vercel.app before publishing the Work client.
+2. Leave WORK_CRM_STOCK unset. Verify the Work branch alias and its exact build. Under private/stock/on-demand install the locked packages with `npm ci --omit=dev --ignore-scripts`. Run `node bundle.mjs <Work-deployment-ID>` to pin the current Work build. Publish only the files listed in manifest.json from bundle/ to a protected stock preview. Verify the target before assigning its preview alias. The default package cannot open a database connection.
+3. GET /api/accounts-stock/ready on the canonical protected Work preview must return stock=identity. This checks signed workload identity only. The service accepts the exact project, owner, preview and deployment. Rebuild the pin after any Work redeployment. Do not forward cookies, log tokens or use a protection bypass.
+4. Before testing database connectivity, confirm the shared project's Sydney pooler and trust chain and the restricted wm_stock_runner login with a fixed expiry. Keep STOCK_DB_CA, STOCK_DB_PASSWORD and an independent 32-byte base64url STOCK_BINDING_KEY in the stock service's preview secret store only. Never set a service role key. Prepare an enabled package only within an approved test window with `node bundle.mjs <Work-deployment-ID> enabled`. Verify stock=connected before enabling the Work branch client. This result does not prove an assignment or a successful reservation.
+5. Set WORK_CRM_STOCK=preview-oidc only on the shared Work preview branch for the authorised test. Verify the new build, update the stock package's exact Work deployment pin and repeat the connection check. The service denies other builds. Verify one eligible order using the separate permissions described above. No stock on an unassigned order.
+
+To stop, move the service preview alias to a verified disabled package, disable the restricted database login and retire its connections and credentials. Remove the Work branch flag and redeploy. Retire the task assignments. Retain stock events and Systems history. Never repoint either preview at a production deployment.
+

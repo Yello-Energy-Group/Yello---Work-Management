@@ -1,0 +1,13 @@
+{
+  "name": "yello-stock-preview",
+  "version": "0.1.0",
+  "type": "module",
+  "private": true,
+  "engines": {
+    "node": ">=22"
+  },
+  "dependencies": {
+    "jose": "6.2.19",
+    "postgres": "4.2.0"
+  }
+}

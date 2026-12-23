@@ -86,14 +86,18 @@ export function stockClient(env,config){
 }
 export function bindStock(send,readNative,rpc){
  return async(native,root,sv,action,req)=>{
+  // The native actor label and the provider UUID are separate session fields.
+  // Keep the label local and send only the verified original-user identity.
+  let label;
   const identity=async()=>{
    const args=[native,'native-active-read',null];
    const r=await rpc('read',args);
    need(validAccessResult('read',args,r)&&r.status==='ok');
    const s=r.binding;
-   need(s.id===native&&s.role==='management'&&s.userId===s.actor);
+   need(s.id===native&&s.role==='management'&&(label===undefined||label===s.actor));
    const {output,until}=await readNative(native,null);
    need(output.role==='management'&&output.actor===s.actor&&Number.isSafeInteger(until)&&until>Date.now());
+   label=s.actor;
    return {actor:s.userId,provider:s.providerId,version:s.grantVersion,until:Math.min(until,s.expiresAt,s.providerExpiresAt,s.authExpiresAt??Infinity)};
   };
   const before=await identity();

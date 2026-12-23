@@ -8,7 +8,7 @@ import {adminExchange} from './admin-exchange.mjs';
 export const maxJsonReplyBytes=4*1024*1024;
 const textOid=25,cleanupMs=25;
 const signatures={
-  readiness:[],
+  readiness:[],accounts:['text','uuid','uuid','text'],
   archive:['text','uuid','uuid','text','text','text'],
   intake:['text','uuid','uuid','uuid','int4','int4'],
   reconciled:['text','uuid','uuid','uuid'],
@@ -21,7 +21,7 @@ const signatures={
   finish:['text','bool']
 };
 const operations={
-  wm_preview_app:['readiness','open','read','retire','finish','archive','document','proposal','reconciled','intake'],
+  wm_preview_app:['readiness','open','read','retire','finish','archive','document','proposal','reconciled','intake','accounts'],
   wm_preview_worker:['pending','finish']
 };
 
@@ -102,8 +102,8 @@ function statement(role,name){
   const args=signatures[name].map((type,index)=>'($'+(index+1)+'::pg_catalog.text)::pg_catalog.'+type);
   const call='wm_access.wm_access_'+name+'('+args.join(',')+')';
   const identity="session_user = '"+role+"' and current_user = '"+role+"'";
-  const doc=name==='document'||name==='proposal'||name==='reconciled'||name==='intake';
-  const fingerprints=name==='proposal'?[
+  const doc=name==='accounts'||name==='document'||name==='proposal'||name==='reconciled'||name==='intake';
+  const fingerprints=name==='accounts'?['f945a204044939232ad29cdecc8ec4dddde1b89ccf8cc5b769970c8f01530a77']:name==='proposal'?[
     '68c3b5d4106f29d71f76e0d347d480e8bb4056e3d03936610aca758815cfdc97',
     '6c30fe0b49f23fb345b41904017e52831b7881e5a1a70d671a2f557dca493106'
   ]:name==='intake'?[
@@ -147,6 +147,7 @@ function parseResult(name,values,rows){
   if(row?.overflow!==false||typeof row.payload!=='string'||Object.keys(row).length!==2
     ||Buffer.byteLength(row.payload,'utf8')>replyLimit(name))throw unavailable();
   const value=JSON.parse(row.payload);
+  if(name==='accounts')return value;
   if((name==='intake'||name==='reconciled')&&value===null)return null;
   if(name==='intake'||name==='proposal'||name==='reconciled'){
     if(!value||value.nativeSessionId!==values[0]||value.actorId!==values[1]||
@@ -273,8 +274,9 @@ function transport(config,{createClient,timeoutMs=8000,offline=false,projectPlan
       const result=await client.begin(async tx=>{
         requireTime();
         if(name==='adminOrder')await tx.unsafe('set transaction isolation level read committed, read write');
-        if(name==='adminDocument'||name==='intake'||name==='reconciled'||name==='proposal'||name==='document'||name==='archive'||name==='readiness'||(name==='read'&&['native-active-read','finance-binding'].includes(values[1])))
+        if(name==='accounts'||name==='adminDocument'||name==='intake'||name==='reconciled'||name==='proposal'||name==='document'||name==='archive'||name==='readiness'||(name==='read'&&['native-active-read','finance-binding'].includes(values[1])))
           await tx.unsafe('set transaction read only');
+        if(name==='accounts')await tx.unsafe("select pg_catalog.set_config('join_collapse_limit','1',true),pg_catalog.set_config('from_collapse_limit','1',true)");
         const remaining=Math.ceil(requireTime());
         await tx.unsafe(setupTransaction,[tx.typed(String(remaining),textOid)]);
         requireTime();

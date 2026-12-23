@@ -1,3 +1,5 @@
+import {isDeepStrictEqual} from 'node:util';
+import {assignedIntake} from './accounts.mjs';
 import {bindStock} from './review/stock-client.mjs';
 import {stockRoute} from './review/stock-route.mjs';
 import {createProjectVisits} from './review/project-visits.mjs';
@@ -23,9 +25,9 @@ const digest = value => {
 const denied = () => ({status:'denied'});
 const expired = () => ({status:'unauthenticated'});
 
-export function createCombinedProvider({auth,rpc,key,assignedInvoices,archiveTrial=false,projectDb=null,stockCommand=null,adminTransport=null,jobInstructions=false,systemsReview=false,projectsSubmit=false}={}){
+export function createCombinedProvider({auth,rpc,key,assignedInvoices,accounts=false,archiveTrial=false,projectDb=null,stockCommand=null,adminTransport=null,jobInstructions=false,systemsReview=false,projectsSubmit=false}={}){
   if(typeof auth!=='function'||typeof rpc!=='function'||!Buffer.isBuffer(key)||key.length!==32||
-    typeof assignedInvoices!=='boolean') throw unavailable();
+    typeof assignedInvoices!=='boolean'||typeof accounts!=='boolean'||(accounts&&(!assignedInvoices||!projectDb))) throw unavailable();
   const lookupFinanceBinding=createFinanceLookup(rpc);
   const access=createHostedAccessProvider({auth,rpc,key});
 
@@ -96,13 +98,22 @@ export function createCombinedProvider({auth,rpc,key,assignedInvoices,archiveTri
         if(result.status==='signed_out')return expired();
         if(result.status==='forbidden')return denied();
         if(!await binding(id,before))return expired();
-        if(detail&&result.status==='missing')return {status:'ok',rows:[]};
-        if(result.status!=='ok')throw unavailable();
-        const rows=(detail?[result.data]:result.data).map(row=>({
+        const missing=detail&&result.status==='missing';
+        if(!missing&&result.status!=='ok')throw unavailable();
+        const rows=(missing?[]:detail?[result.data]:result.data).map(row=>({
           sale_id:row.saleId,client_name:row.name,booked_date:row.bookedDate,
           completed_date:row.completedDate,invoice_no:row.amounts.invoiceNo,
           due_date:row.amounts.dueDate,invoice_cents:row.totalInvoice,paid_cents:row.paid
         }));
+        if(accounts&&(!detail||saleId.startsWith('YEG-'))){
+          const intake=await assignedIntake(rpc,before,saleId??null,async()=>{
+            if(!await binding(id,before))return false;
+            const current=await read(id,detail?'finance-detail':'finance-list',saleId??null,actorId);
+            return isDeepStrictEqual(result,current);
+          });
+          rows.push(...intake);
+        }
+        // Reject overlapping Sale IDs, including collisions between independently authorised sources.
         projectAssignedInvoices(rows,saleId);
         if(before.until<=Date.now())return expired();
         return {status:'ok',rows};

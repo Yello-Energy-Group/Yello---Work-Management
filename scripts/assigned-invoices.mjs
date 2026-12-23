@@ -20,7 +20,10 @@ export function projectAssignedInvoices(rows,saleId){
       throw Error('Invalid assigned invoice response.');
     }
     ids.add(id);
-    return {id,saleId:id,name:row.client_name,bookedDate:row.booked_date,
+    const intake=Object.hasOwn(row,'register');
+    if(intake&&(!['New Clients','Client Ready','Previous Years'].includes(row.register)||
+      [row.invoice_cents,row.paid_cents,row.invoice_no,row.due_date,row.completed_date].some(v=>v!==null)))throw Error('Invalid intake.');
+    return {id,saleId:id,...(intake?{register:row.register,createdOn:row.created_on}:{}),name:row.client_name,bookedDate:row.booked_date,
       completedDate:row.completed_date,totalInvoice:row.invoice_cents,paid:row.paid_cents,
       amounts:{invoiceNo:row.invoice_no,dueDate:row.due_date},receipts:[],flags:[],snapshot:true};
   });

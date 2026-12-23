@@ -13,7 +13,7 @@ COPY --chown=node:node public/assigned-invoices.js public/crm-standards.js publi
     public/sidebar.js public/styles.css ./public/
 COPY --chown=node:node scripts/assigned-invoices.mjs scripts/hosted-access-app.mjs scripts/hosted-access-db.mjs \
     scripts/hosted-access-provider.mjs scripts/hosted-access-result.mjs scripts/hosted-access-runtime.mjs \
-    scripts/finance-binding.mjs scripts/hosted-combined-provider.mjs \
+    scripts/accounts.mjs scripts/finance-binding.mjs scripts/hosted-combined-provider.mjs \
     scripts/hosted-config.mjs scripts/hosted-provider.mjs scripts/hosted-runtime.mjs scripts/hosted-history.mjs scripts/hosted-document.mjs \
     scripts/hosted-sign-in.mjs scripts/native-active-reader.mjs scripts/native-archive-reader.mjs \
     scripts/native-order-projections.mjs \

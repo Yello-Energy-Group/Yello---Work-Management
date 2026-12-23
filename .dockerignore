@@ -29,6 +29,7 @@ public/**
 !scripts
 scripts/**
 !scripts/assigned-invoices.mjs
+!scripts/accounts.mjs
 !scripts/finance-binding.mjs
 !scripts/hosted-combined-provider.mjs
 !scripts/hosted-access-app.mjs

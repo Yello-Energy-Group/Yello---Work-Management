@@ -10,6 +10,8 @@ export async function loadHostedProvider(config,settings,{stockCommand=null}={})
   const auth=(path,options,readJson)=>transport(path,{...options,
     headers:{...options.headers,apikey:config.publishableKey}},readJson);
   const projectPlanning=settings.WORK_CRM_PROJECT_PLANNING==='enabled';
+  const intake=settings.WORK_CRM_ACCOUNTS_INTAKE;
+  if(![undefined,'enabled','disabled'].includes(intake)||(intake==='enabled'&&!projectPlanning))throw Error('Invalid Accounts intake configuration.');
   const rpc=createDatabaseRpc(databaseConfig(settings,config.projectRef,false),{projectPlanning});
   await rpc('readiness',[]);
   const archiveTrial=config.projectRef==='bbkgwqoigmznxirztkii'&&
@@ -19,7 +21,7 @@ export async function loadHostedProvider(config,settings,{stockCommand=null}={})
   if(projectPlanning&&!archiveTrial)throw Error('Unexpected Projects preview.');
   const projectDb=projectPlanning?createAdminTransport(databaseConfig(settings,config.projectRef,false),{enabled:true}).db:null;
   if(stockCommand!==null&&(!archiveTrial||typeof stockCommand!=='function'))throw Error('Unexpected stock configuration.');
-  const provider=createCombinedProvider({auth,rpc,projectDb,stockCommand,key:config.sessionKey,assignedInvoices:true,archiveTrial,adminTransport,
+  const provider=createCombinedProvider({auth,rpc,projectDb,stockCommand,key:config.sessionKey,assignedInvoices:true,accounts:intake==='enabled',archiveTrial,adminTransport,
     systemsReview:!!adminTransport&&settings.WORK_CRM_SYSTEMS_REVIEW==='enabled',
     projectsSubmit:!!adminTransport&&settings.WORK_CRM_PROJECTS_SUBMIT==='enabled',
     jobInstructions:!!adminTransport&&settings.WORK_CRM_JOB_INSTRUCTION==='enabled'});

@@ -29,6 +29,9 @@ const invoiceFields=[
   ['Recorded Paid',r=>money(Number.isSafeInteger(r.paid)?r.paid:null)],
 ];
 
+const orderFields=[invoiceFields[0],['Status',r=>r.register||'—'],invoiceFields[1],
+  ['Accepted',r=>formatCrmDate(r.createdOn,'—')],...invoiceFields.slice(2)];
+const note='<p>Client Ready means an installation is booked. It does not confirm completion or payment.</p>';
 export async function mountAssignedInvoices(panel,financeSession,segments){
   const alert=message=>{panel.innerHTML=`<p class="mg-error" role="alert">${message}</p>`;};
   if(!financeSession){alert('Assigned Invoices requires a Finance QA assignment.');return;}
@@ -48,7 +51,7 @@ export async function mountAssignedInvoices(panel,financeSession,segments){
     if(id){
       const r=data.record;
       if(r?.snapshot!==true||r.saleId!==id)throw Error();
-      panel.innerHTML=`<div class="pm-workspace"><div><a class="sales-button" href="${assignedUrl}">Assigned Invoices</a></div><h2>Assigned Invoice</h2><div class="pm-card pm-form">${invoiceFields.map(([label,value])=>field(label,value(r))).join('')}</div></div>`;
+      panel.innerHTML=`<div class="pm-workspace"><div><a class="sales-button" href="${assignedUrl}">Assigned Invoices</a></div><h2>${r.register?"Assigned order":"Assigned Invoice"}</h2>${r.register?note:""}<div class="pm-card pm-form">${(r.register?orderFields:invoiceFields).map(([label,value])=>field(label,value(r))).join('')}</div></div>`;
     }else{
       if(data.readOnly!==true||!Array.isArray(data.records))throw Error();
       assignedRegister(panel,data.records);
@@ -57,6 +60,8 @@ export async function mountAssignedInvoices(panel,financeSession,segments){
 }
 
 function assignedRegister(panel,records){
+  const intake=records.some(r=>r.register);
+  const columns=intake?orderFields:invoiceFields;
   const months=new Map();
   const invoices=records.map(record=>{
     const date=recordedDueDate(record.amounts.dueDate);
@@ -67,19 +72,19 @@ function assignedRegister(panel,records){
     return {record,dueMonth:String(period)};
   });
   const dueOptions=[...months].sort(([a],[b])=>b-a).map(([period,label])=>`<option value="${period}">${label}</option>`).join('');
-  panel.innerHTML=`<div class="pm-workspace"><h2>Assigned Invoices</h2>
+  panel.innerHTML=`<div class="pm-workspace"><h2>Assigned Invoices</h2>${intake?note:""}
     <form class="mg-register-tools" aria-label="Search assigned invoices">${button('Submit',true)}<button class="sales-button" type="reset">Clear</button>${input('Client Name, Sale ID or Invoice No','query','search')}
     <label>Invoice due month<select name="dueMonth"><option value="">All months</option>${dueOptions}<option value="missing">No due date recorded</option></select></label></form>
-    <p class="pm-count" role="status"></p><div class="grid-register-scroll pm-scroll" role="region" tabindex="0" aria-label="Assigned invoices"><table class="grid-register pm-table"><thead><tr>${invoiceFields.map(([label])=>`<th scope="col">${label}</th>`).join('')}</tr></thead><tbody></tbody></table></div></div>`;
+    <p class="pm-count" role="status"></p><div class="grid-register-scroll pm-scroll" role="region" tabindex="0" aria-label="Assigned invoices"><table class="grid-register pm-table"><thead><tr>${columns.map(([label])=>`<th scope="col">${label}</th>`).join('')}</tr></thead><tbody></tbody></table></div></div>`;
   const form=panel.querySelector('form'),count=panel.querySelector('.pm-count'),body=panel.querySelector('tbody');
   function render(query='',month=''){
     const term=query.trim().toLowerCase();
     const rows=invoices.filter(({record,dueMonth})=>(!month||month===dueMonth)&&
       [record.name,record.saleId,record.amounts.invoiceNo].some(value=>String(value??'').toLowerCase().includes(term))).map(row=>row.record);
-    count.textContent=`${rows.length} of ${records.length} assigned invoices`;
-    body.innerHTML=rows.length?rows.map(r=>`<tr>${invoiceFields.map(([,value],column)=>column===0?
+    count.textContent=`${rows.length} of ${records.length} assigned ${intake?"records":"invoices"}`;
+    body.innerHTML=rows.length?rows.map(r=>`<tr>${columns.map(([,value],column)=>column===0?
       `<td><a href="${recordUrl(assignedTab,r.saleId)}">${esc(value(r))}</a></td>`:`<td>${esc(value(r))}</td>`).join('')}</tr>`).join(''):
-      `<tr><td colspan="${invoiceFields.length}">No matching invoices.</td></tr>`;
+      `<tr><td colspan="${columns.length}">No matching ${intake?"records":"invoices"}.</td></tr>`;
   }
   form.addEventListener('submit',event=>{
     event.preventDefault();

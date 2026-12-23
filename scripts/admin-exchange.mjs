@@ -3,6 +3,7 @@ import {staffResult} from './review/staff-grid.mjs';
 import {stcResult} from './review/staff-stc.mjs';
 const orderText='select wm_access.wm_admin_order($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14) as result';
 const spec={
+ systemsDocument:['wm_systems_document','text,uuid,uuid,uuid,int4,uuid,int8,int4','plpgsql','off',16781312,'fe27332ce012eac3762542ffa225838d4763560c58283a4c97c253ccb65b03b6'],
  projectRoster:['wm_roster','text,uuid,uuid,uuid,int4,uuid,int4,text,text,jsonb,text,text','plpgsql','off',65536,'720ed4a5facc25acf153ca35d624c257c8c09f9c51fdb31f5d35dba4fc0fb1f2'],
  projectVisits:['wm_project_visits','text,uuid,uuid,uuid,int4,text,uuid,int4,text,text,text,text,text',
   'plpgsql','off',65536,'bf056a2d1fec9177d7784f05b940f2781187031239c9ef4290043ee20c59365a'],
@@ -92,6 +93,11 @@ export async function adminExchange(tx,name,values,requireTime){
      }
      requireTime();
    }
+   if(method==='systemsDocument'){
+     const [available]=await tx.unsafe(`select ${trusted(spec.systemsDocument)} as enabled`);
+     requireTime();
+     if(available?.enabled!==true&&available?.enabled!=='t')return null;
+   }
    const resolving=method==='adminOrder'&&args[5]==='resolve';
    if(method==='amendmentProgress'||method==='amendmentStep'){
      check(resolved&&resolved.every((v,i)=>v===args[i])&&Number.isSafeInteger(args[5])&&args[5]>=0);
@@ -105,10 +111,11 @@ export async function adminExchange(tx,name,values,requireTime){
    }
    const rows=await tx.unsafe(resolving?resolveWithProgress:queries.get(method),params,{simple:false});
    requireTime();
+   if(method==='systemsDocument'&&rows?.length===0)return null;
    check(rows?.length===1&&Object.keys(rows[0]).length===(resolving?2:1)&&typeof rows[0].payload==='string'&&
      Buffer.byteLength(rows[0].payload,'utf8')<=spec[method][4]);
    const result=JSON.parse(rows[0].payload);
-   if(['systems','projects','rechecks','projectRoster','projectVisits'].includes(method))return result; // Validated inside the same transaction by systems-interface.
+   if(['systemsDocument','systems','projects','rechecks','projectRoster','projectVisits'].includes(method))return result; // Validated inside the same transaction by systems-interface.
    if(method==='jobInstruction'){
      const uuid=v=>typeof v==='string'&&/^[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(v);
      check(result&&Object.keys(result).sort().join(',')==='event,head,scope,until'&&
@@ -201,6 +208,7 @@ export async function adminExchange(tx,name,values,requireTime){
     staffStc:args=>call(args,'staffStc'),
     jobInstruction:args=>call(args,'jobInstruction'),
     projectVisits:args=>call(args,'projectVisits'),projectRoster:args=>call(args,'projectRoster'),
+    systemsDocument:args=>call(args,'systemsDocument'),
     systems:args=>call(args,'systems'),projects:args=>call(args,'projects'),rechecks:args=>call(args,'rechecks'),
     staffAccounts:args=>call(args,'staffAccounts'),amendmentProgress:args=>call(args,'amendmentProgress'),
     amendmentStep:args=>call(args,'amendmentStep'),

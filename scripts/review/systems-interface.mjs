@@ -1,4 +1,5 @@
-import {createHmac,randomUUID} from 'node:crypto';
+import {renderDocument} from '../hosted-document.mjs';
+import {createHash,createHmac,randomUUID} from 'node:crypto';
 import {isDeepStrictEqual as same} from 'node:util';
 import {AccessError} from '../hosted-access-provider.mjs';
 import {bindingSurface} from '../native-active-reader.mjs';
@@ -44,6 +45,18 @@ async function command(req){
       (op==='prepare'||uuid(body.challenge))&&(op!=='submit'||body.confirmation==='YES'));
     return {binding:body.binding,op,challenge:body.challenge??null};
   }
+  if(body.action==='systems-page'){
+    need(Object.keys(body).sort().join(',')==='action,binding,page,slot'&&
+      Number.isInteger(body.slot)&&body.slot>=1&&body.slot<=100&&
+      Number.isInteger(body.page)&&body.page>=1&&body.page<=500);
+    return {binding:body.binding,slot:body.slot,page:body.page};
+  }
+  if(body.action==='crossover-verify'&&body.key==='documents'){
+    need(Object.keys(body).sort().join(',')==='action,binding,key,proofs'&&
+      Array.isArray(body.proofs)&&body.proofs.length>0&&body.proofs.length<=100&&
+      body.proofs.every(x=>typeof x==='string'&&/^[a-zA-Z0-9_-]{43}$/.test(x)));
+    return {binding:body.binding,step:'documents',proofs:body.proofs,answer:null};
+  }
   if(body.action==='crossover-verify'){
     need(Object.keys(body).sort().join(',')==='action,binding,key'&&keys.includes(body.key));
     return {binding:body.binding,step:body.key,answer:null};
@@ -53,7 +66,8 @@ async function command(req){
   return {binding:body.binding,step:'call',answer:body.note.trim()};
 }
 
-export function createSystemsInterface({db,rpc,readNative,key,projectsSubmit=false}){
+let activeDocumentRenders=0;
+export function createSystemsInterface({db,rpc,readNative,key,projectsSubmit=false,render=renderDocument}){
   return async function systemsReview(req,native){
     try{
       const list=req.url==='/api/systems-review/rechecks',returned=req.url.startsWith('/api/systems-review/recheck/');
@@ -103,7 +117,20 @@ export function createSystemsInterface({db,rpc,readNative,key,projectsSubmit=fal
       need(job?.id===root&&job.sourceVersion===sv&&job.orderVersion===1&&job.releaseCurrent===false&&
         job.signed?.kind==='Approved Submission'&&Array.isArray(job.signed.outstanding)&&!job.signed.outstanding.length);
       until=Math.min(until,access.until);
-      const output=await db.transaction(async tx=>{
+      const review=async (tx,after=null)=>{
+        const document=async (row,slot=0)=>{
+          const line=row.display[6];
+          if(!line.eligible||!line.values.length||!tx.systemsDocument)return null;
+          need(slot<=line.values.length&&new Set(line.values).size===line.values.length);
+          const file=await tx.systemsDocument([...args,row.event,row.revision,slot]);
+          if(!file)return null;
+          need(file.event===row.event&&file.revision===row.revision&&file.slot===slot&&
+            typeof file.stamp==='string'&&/^[a-f0-9]{64}$/.test(file.stamp)&&
+            (slot?typeof file.content==='string'&&file.content.length<=16777216&&
+              typeof file.digest==='string'&&/^[a-f0-9]{64}$/.test(file.digest):
+              file.content===null&&file.digest===null));
+          return file;
+        };
         const run=async values=>validateSystemsRow(await tx.systems(values),values);
         const read=()=>run([...args,null,null,projectsSubmit===true?'handover':'read',null]);
         const sign=r=>createHmac('sha256',key).update(JSON.stringify(['systems-v1',args,r])).digest('base64url');
@@ -114,6 +141,17 @@ export function createSystemsInterface({db,rpc,readNative,key,projectsSubmit=fal
             records[0].saleId===job.saleId&&records[0].clientName===job.signed.clientName);
         }
         until=Math.min(until,row.until);
+        const proof=(stamp,slot)=>sign(['systems-document-v1',row,stamp,slot]);
+        if(change?.slot){
+          need(sign(row)===change.binding&&!row.done.includes('documents')&&!row.outcome);
+          const file=await document(row,after?0:change.slot);
+          need(file&&same(args,await session())&&until>Date.now());
+          if(after){
+            need(file.stamp===after.stamp);
+            return proof(file.stamp,change.slot);
+          }
+          return file;
+        }
         if(change?.op){
           const {op,challenge}=change;
           need(projectsSubmit===true&&row.prepared&&row.outcome&&row.done.length===8&&sign(row)===change.binding&&until>Date.now());
@@ -127,6 +165,10 @@ export function createSystemsInterface({db,rpc,readNative,key,projectsSubmit=fal
           const {step,answer}=change;
           need(sign(row)===change.binding&&!row.outcome&&until>Date.now()&&
             (step==='call'?row.done.length===8:!row.done.includes(step)&&row.display.find(x=>x.key===step)?.eligible));
+          if(step==='documents'){
+            const file=await document(row);
+            need(file&&same(change.proofs,row.display[6].values.map((_,i)=>proof(file.stamp,i+1)))&&until>Date.now());
+          }
           const receipt=await run([...args,row.revision,randomUUID(),step,answer]);
           const saved=await read();
           need(receipt.event===row.event&&saved.event===row.event&&saved.authority===row.authority&&
@@ -135,13 +177,37 @@ export function createSystemsInterface({db,rpc,readNative,key,projectsSubmit=fal
           row=saved;
         }
         need(same(args,await session())&&until>Date.now());
+        const documentsAvailable=!row.done.includes('documents')&&!!await document(row);
+        need(until>Date.now());
         const checks=row.display.map(({key,eligible,values},i)=>({key,label:bridgeColumns[i][1],values,
           state:row.done.includes(key)?'Done':eligible?'Pending':'New'}));
         checks.push({key:'call',label:bridgeColumns[8][1],values:row.outcome?[row.outcome]:[],
           state:row.outcome?'Done':row.done.length===8?'Pending':'New'});
+        if(checks[6].state==='Pending'){
+          if(documentsAvailable)checks[6].viewable=true;
+          else checks[6].state='Unavailable';
+        }
         return {binding:sign(row),checks,progress:Math.round(100*(row.done.length+(row.outcome?1:0))/9),
           ...(projectsSubmit===true&&row.prepared&&{projectsSubmit:true})};
-      });
+      };
+      let output=await db.transaction(tx=>review(tx));
+      if(change?.slot){
+        const bytes=Buffer.from(output.content,'base64');
+        try{
+          need(bytes.length>=100&&bytes.length<=12582912&&
+            createHash('sha256').update(bytes).digest('hex')===output.digest);
+          need(activeDocumentRenders<2);
+          activeDocumentRenders++;
+          let rendered;
+          try{rendered=await render(bytes,change.page);}finally{activeDocumentRenders--;}
+          const {page,pages,image}=rendered;
+          need(page===change.page&&Number.isInteger(pages)&&pages>=page&&pages<=500&&
+            typeof image==='string'&&image.length>0&&image.length<=3400000);
+          const proof=await db.transaction(tx=>review(tx,output));
+          need(until>Date.now());
+          output={slot:change.slot,page,pages,image,proof};
+        }finally{bytes.fill(0);}
+      }
       return {output,until,finance:access.finance};
     }catch{throw new AccessError(403,'Systems review unavailable. Reopen the order.');}
   };

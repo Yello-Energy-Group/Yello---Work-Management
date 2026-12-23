@@ -2395,12 +2395,19 @@ async function systemsPanel(host,route,r,view){
     const source={order:'project',products:'products',pricing:'price',grid:'grid',stc:'documents',
       inventory:'products',documents:'documents',notes:'client'}[selected];
     host.append(node('h3',current.label),node('p',current.state));
-    if(source)host.append(link('Open order source',routeHash(route.section,r,source)));
+    if(source&&selected!=='documents')host.append(link('Open order source',routeHash(route.section,r,source)));
     if(selected==='products'||selected==='inventory'){
       host.append(table([['Signed product',p=>p.name],['Quantity',p=>p.quantity],['Capacity',p=>p.capacity]],r.signed.products));
     }
     if(selected==='grid')host.append(details([['NMI',r.signed.nmi]]));
-    for(const value of current.values)host.append(node('p',value));
+    const documents=selected==='documents';
+    if(!documents||current.state!=='Pending'||current.viewable!==true){
+      for(const value of current.values)host.append(node('p',value));
+      if(documents&&(current.state==='Unavailable'||current.state==='Pending')){
+        host.append(node('p','Document access is unavailable for this review. Verification requires all current files.'));
+        return;
+      }
+    }
     if(current.state==='New'){
       host.append(node('p',selected==='call'?'Verify all eight checks before the final rep call.':'Waiting for the required evidence.'));
       return;
@@ -2417,13 +2424,53 @@ async function systemsPanel(host,route,r,view){
       note.oninput=()=>{if(route.reviewPosition)route.reviewPosition.draft={systemsBinding:data.binding,note:note.value};};
       label.append(note);form.append(label);
     }
+    const proofs=[];
+    if(documents){
+      const panel=node('section'),buttons=[];
+      submit.disabled=true;
+      let loading=false;
+      const show=async(slot,page)=>{
+        if(loading||!open()||!panel.isConnected||!form.isConnected)return;
+        loading=true;submit.disabled=true;
+        panel.replaceChildren(node('p','Opening document…'));
+        try{
+          const file=await request(view,path,{method:'POST',headers:{...headers,'Content-Type':'application/json'},
+            body:JSON.stringify({action:'systems-page',slot,page,binding:data.binding})});
+          if(!open()||!panel.isConnected||!form.isConnected)return;
+          if(file.slot!==slot||file.page!==page||!file.proof||!file.image)throw Error();
+          const image=node('img'),label=current.values[slot-1];
+          image.alt=label+', page '+page;
+          image.src='data:image/jpeg;base64,'+file.image;
+          await image.decode();
+          if(!open()||!panel.isConnected||!form.isConnected)return;
+          const controls=node('div');
+          for(const [title,target] of [['Previous page',page-1],['Next page',page+1]]){
+            if(target<1||target>file.pages)continue;
+            const button=node('button',title,'sales-button');
+            button.onclick=()=>show(slot,target);controls.append(button);
+          }
+          panel.replaceChildren(node('p',label+' · Page '+page+' of '+file.pages),controls,image);
+          proofs[slot-1]=file.proof;
+          buttons[slot-1].textContent='Opened · '+label;
+          submit.disabled=!current.values.every((_,i)=>proofs[i]);
+          loading=false;
+        }catch{if(open()&&panel.isConnected)unavailable();}
+      };
+      host.append(node('p','Open each current file before verifying the documents.'));
+      current.values.forEach((label,i)=>{
+        const button=node('button','View '+label,'sales-button');
+        button.onclick=()=>show(i+1,1);
+        buttons.push(button);host.append(button);
+      });
+      host.append(panel);
+    }
     submit.type='submit';form.append(submit);host.append(form);
     form.onsubmit=async event=>{
       event.preventDefault();
       if(!open()||!form.isConnected||submit.disabled||(voice&&!note.value.trim()))return;
       submit.disabled=note.disabled=true;
       const action=voice?{action:'crossover-rep-call',confirmed:true,note:note.value.trim()}:
-        {action:'crossover-verify',key:selected};
+        {action:'crossover-verify',key:selected,...(documents&&{proofs})};
       try{
         const next=await request(view,path,{method:'POST',headers:{...headers,'Content-Type':'application/json'},
           body:JSON.stringify({...action,binding:data.binding})});

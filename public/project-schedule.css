@@ -90,7 +90,6 @@ main:has(.ps-front-head) .journey-step.current>span {background:var(--pack-orang
   main:has(.ps-front-head) .journey-step {flex-direction:row;justify-content:center;padding:6px 0}
   main:has(.ps-front-head) .journey-step:before {display:none}
 }
-main:has(.ps-front-head) .module-tab[aria-selected=true] {background:var(--pack-wash);color:#853600;border-color:var(--pack-orange)}
 main:has(.ps-front-head) #module-panel {padding:16px}
 .ps-front-head {display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;margin-bottom:14px}
 .ps-front-head :is(h2,p) {margin:0}
@@ -179,7 +178,29 @@ main:has(.ps-front-head) #module-panel {padding:16px}
 .ps-roster .adm-scroll button[data-confirmed=true][data-open=true] {background:#cbe8ff;color:#143d63;border-color:#8aa6b5}
 .ps-roster .adm-scroll button:enabled:hover {outline:2px solid #ff7200}
 
-main:has(.project-schedule) .module-tabs {flex-wrap:nowrap;overflow-x:auto;gap:3px;padding-inline:12px}
-main:has(.project-schedule) .module-tab {flex:none;white-space:nowrap;padding-inline:10px}
+/* Keep all eight Install Management tabs aligned across steps. */
+.module-tabs:has([data-route^="install-management/"]) {
+  display:grid;
+  grid-auto-flow:column;
+  grid-auto-columns:minmax(max-content,1fr);
+  gap:8px;
+  padding:14px 16px;
+  overflow-x:auto;
+}
+.module-tabs .module-tab[data-route^="install-management/"] {
+  padding:10px;
+  white-space:nowrap;
+  text-align:center;
+  border:1px solid #efc8a4;
+  border-radius:8px;
+  background:#fff8f1;
+  color:#853600;
+}
+.module-tabs .module-tab[data-route^="install-management/"]:hover {background:#fff3e6;border-color:#ff7200}
+.module-tabs .module-tab[data-route^="install-management/"][aria-selected=true] {
+  background:#ff7200;
+  border-color:#ff7200;
+  color:#301400;
+}
 .ps-roster tr[aria-current=date] td {border-block:2px solid var(--pack-orange)}
 .ps-roster tr[aria-current=date] td:first-child {background:var(--pack-wash)}

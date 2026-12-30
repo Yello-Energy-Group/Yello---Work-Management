@@ -417,3 +417,4 @@ Team Availability uses Monday–Sunday weeks, including the full week containing
 NSW statewide public holidays block roster days by default. Explicit worker overrides take priority. Preserve approved visits and flag conflicts for reassignment. Filter manual crews by date, each person’s availability and saved assignments on other jobs.
 
 Project Job Schedule supports allocating approved clients across months. Filter by first work date, show the original system proposal, select eligible crews and ordered dates for each visit and require a reason to lock or revise. Preserve confirmed bookings.
+Pending system proposals can be reviewed in the Project Job Schedule client selector. Require explicit approval before opening crew and date editing. Keep pending jobs out of the allocated register.

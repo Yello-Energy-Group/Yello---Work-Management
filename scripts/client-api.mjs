@@ -3,6 +3,7 @@ import {taskAssigneeLabels} from '../public/task-workspace-policy.js';
 import {dashboardData,dashboardScope,dashboardActivity} from './manager-dashboard.mjs';
 import {bridgeApproval,bridgeSummary} from '../public/crossover-policy.js';
 import {installStep} from '../public/install-steps.js';
+import {crewOptions} from '../public/installation-crews.js';
 import {makePlan,releasedJob,sydneyToday,rosterColumns,rosterOpen} from '../public/project-plan.js';
 import {collectionPlan,collectionEmail,emailConfigured,submitCollectionEmail} from './payment-collections.mjs';
 import {advanceGrid,gridDocumentLabels,sourceDocumentLabel} from '../public/grid-completion.js';
@@ -66,7 +67,7 @@ async function persist(next){
 const localPreview=role==='management' && !process.env.YELLO_APP_ORIGIN && Number(process.env.PORT||3114)!==3114 && !process.env.WORK_CRM_REVIEW_DATA_DIR;
 if(localPreview){
   const existing=new Set(records.map(r=>r.id));
-  const missing=sampleWorkflowClients().filter(r=>!existing.has(r.id));
+  const missing=[...sampleWorkflowClients(),...sampleWorkflowClients(true)].filter(r=>!existing.has(r.id));
   if(missing.length)await persist([...missing,...records]);
 }
 const savedSubmissionPath=process.env.WORK_CRM_SALE_SUBMISSIONS_PATH;
@@ -481,8 +482,9 @@ export async function handleClients(request,response,url,identity){
         if(!record)throw Error('Job not found.');
         const next=updateJobWorkspace(record,body,jobContext,event);
         if(body.action==='allocate-team')checkCrewAvailability(records,id,record.installBooking.date,body.crew);
+        if(['front-jobs-pick','schedule','unlock-schedule'].includes(body.action)&&identity&&!['projects','company'].includes(dashboardScope(paymentContext)))
+          throw Error('Only Projects or Company can change schedules.');
         if(['front-jobs-pick','schedule'].includes(body.action)){
-          if(identity&&!['projects','company'].includes(dashboardScope(paymentContext)))throw Error('Only Projects or Company can approve and lock schedules.');
           const jobs=records.filter(r=>submitted(r)&&!r.projectCompletion).map(releasedJob);
           const current=makePlan(jobs,sydneyToday(),rosterExceptions).filter(v=>v.job.id===id)
             .map(({date,work,people})=>({date,work,people}));
@@ -501,8 +503,15 @@ export async function handleClients(request,response,url,identity){
                 throw Error('Choose valid visit dates.');
               if(date!==visit.date&&date<sydneyToday())throw Error('Choose a current or future date.');
               if(i&&date<=dates[i-1])throw Error('Keep visits in sequence on separate dates.');
-              checkCrewAvailability(records,id,date,visit.people.join(','));
-              return {...visit,date,status:'Aligned'};
+              const options=crewOptions(jobs.find(j=>j.id===id),visit);
+              const choice=body.visitCrews===undefined?visit:options.find(o=>JSON.stringify(o.people)===JSON.stringify(body.visitCrews?.[i]));
+              if(!choice)throw Error('Select an eligible crew for each visit.');
+              if(choice.people.includes('Scott')){
+                const days=new Set(jobs.filter(j=>j.id!==id).flatMap(j=>j.saved).filter(v=>v.people.includes('Scott')&&v.date.startsWith(date.slice(0,7))).map(v=>v.date));
+                if(days.size>=12)throw Error('Scott has reached his monthly allocation.');
+              }
+              checkCrewAvailability(records,id,date,choice.people.join(','));
+              return {...visit,people:choice.people,date,status:'Aligned'};
             });
             const finish=revised.find(v=>v.work==='Installation')||revised.at(-1);
             if(body.date!==finish.date||body.crew!==finish.people.join(', '))throw Error('Review the current crew and completion date.');

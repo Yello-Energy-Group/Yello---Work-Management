@@ -109,7 +109,14 @@ try{
   const scheduled=await request(workspacePath,{...lock,reason:'Sample scheduling check'});
   assert.equal(scheduled.status,200,scheduled.value.error);
   assert.equal(scheduled.value.job.schedule.crew,finish.people.join(', '));
-  const chatted=await request(workspacePath,{action:'message',revision:scheduled.value.job.revision,text:'Sample team handover'});
+  const unlock={action:'unlock-schedule',revision:scheduled.value.job.revision};
+  assert.equal((await request(workspacePath,unlock)).status,400);
+  const unlocked=await request(workspacePath,{...unlock,reason:'Site access changed'});
+  assert.equal(unlocked.status,200,unlocked.value.error);
+  assert.equal(unlocked.value.job.schedule,null);
+  const relocked=await request(workspacePath,{...lock,revision:unlocked.value.job.revision,reason:'Access confirmed'});
+  assert.equal(relocked.status,200,relocked.value.error);
+  const chatted=await request(workspacePath,{action:'message',revision:relocked.value.job.revision,text:'Sample team handover'});
   assert.equal(chatted.status,200,chatted.value.error);
   const instructed=await request(workspacePath,{action:'instruction',revision:chatted.value.job.revision,text:'Call before attending.'});
   assert.equal(instructed.status,200,instructed.value.error);
@@ -121,6 +128,7 @@ try{
   const booked=await request(bookingPath,{revision:job.revision,date:finish.date});
   assert.equal(booked.status,200,booked.value.error);
   assert.equal(booked.value.record.installBooking.date,finish.date);
+  assert.equal((await request(workspacePath,{...unlock,revision:booked.value.record.revision,reason:'Booked'})).status,400);
   assert.equal((await request('/api/activity/preview-18')).value.events.filter(e=>e.type==='communication'&&e.source==='Job Booking'&&e.status.startsWith('Draft')).length,2);
   assert.equal((await request(bookingPath,{revision:job.revision,date:currentDay})).status,400,'Stale booking must not change the job');
   const team=await request(workspacePath,{action:'allocate-team',revision:booked.value.record.revision,crew:'Sample crew'});

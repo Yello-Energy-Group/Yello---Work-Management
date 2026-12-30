@@ -2,7 +2,7 @@
 
 ## Project scheduling
 
-System Job Schedule is the read-only proposed plan. Review and approve a released job with all visits together. Project Job Schedule uses the same monthly layout and only includes approved or previously scheduled work. Change dates in Projects only. Save the original allocation, require a reason to lock or revise dates, check roster and crew conflicts and keep a history. Client booking follows the locked schedule.
+System Job Schedule is the read-only proposed plan. Review and approve a released job with all visits together. Project Job Schedule uses the same monthly layout and only includes approved or previously scheduled work. Change dates in Projects only. Save the original allocation, require a reason to lock or revise dates, check roster and crew conflicts and keep a history. Client booking follows the locked schedule. List View shows incomplete jobs released by Cross Bridge. Select the client name for team and date decisions in the register. Preserve the system proposal and require a reason to unlock before booking. Confirmed bookings cannot be unlocked from List View.
 
 ## Stock and Projects · 21 December 2026
 

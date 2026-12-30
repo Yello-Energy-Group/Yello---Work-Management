@@ -113,6 +113,15 @@ export function updateJobWorkspace(record,body,context,event){
       next.installHandover={...entry,submissionId,completionAt:record.projectCompletion.at,note};
     }
     event(next,context,'Install Management',installSteps.find(([id])=>id===body.action)[1]+' confirmed.',at);
+  }else if(body.action==='unlock-schedule'){
+    const schedule=currentSchedule(record);
+    if(context.role!=='management'||!schedule?.reason||record.installBooking||record.projectCompletion)
+      throw Error('Only a locked, unbooked project can be unlocked.');
+    const reason=typeof body.reason==='string'?body.reason.trim():'';
+    if(!reason||reason.length>500)throw Error('Enter the reason for unlocking.');
+    (next.scheduleHistory??=[]).push({...entry,action:'unlock',submissionId:schedule.submissionId,reason,date:schedule.date,crew:schedule.crew});
+    delete next.jobSchedule;
+    event(next,context,'Job Scheduling','Unlocked '+schedule.date+'. Reason: '+reason,at);
   }else if(body.action==='schedule'){
     if(!['job-scheduling','job-booking'].includes(installStep(next)))throw Error('Pick the released job before scheduling.');
     if(context.role!=='management'||!submitted(record)||record.projectCompletion)throw Error('Only Management can schedule a released, incomplete job.');

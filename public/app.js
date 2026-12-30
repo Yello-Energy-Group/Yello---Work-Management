@@ -3,6 +3,7 @@ import {mountTraining} from './training.js';
 import {mountInventory} from './crossover.js';
 import {installSteps} from './install-steps.js';
 import {mountInstallStep} from './install-stage-register.js';
+import {mountInstallationList} from './installation-list.js';
 import {mountProjectSchedule} from './project-schedule.js';
 import {mountCrossover as mountJobCrossover,mountJobInbox} from './crossover.js';
 import { mountGrid } from './grid.js';
@@ -34,7 +35,7 @@ export const sections = [
     { id: 'apply-net-meter', title: 'Apply Net Meter', label: 'NET METER APPLICATION', headline: 'Organise the Net Meter.', detail: 'Keep the net meter application alongside the job’s grid information.', area: 'Net Meter Applications', empty: 'No Net Meter Applications Yet', emptyDetail: 'Job-linked net meter applications will appear here.', noteTitle: 'Net Meter Workspace', note: 'The required application details and process will be agreed before this section is connected.' }
   ] },
   { id: 'job-crossover-check', title: 'Cross Bridge', short: 'Cross Bridge', icon: 'offload', description: 'Confirm Grid, STC and Inventory readiness before releasing a job to Projects.', label: 'CHECK, APPROVE & RELEASE', headline: 'Systems review and Projects handover', detail: 'Grid approval, Admin’s STC completion and Inventory readiness must all be checked and approved before allocation or installation booking.', area: 'Jobs Awaiting Crossover Check', empty: 'No Jobs Connected Yet', emptyDetail: 'Job-linked completion evidence and approvals will appear here when the source workflows are connected.', noteTitle: 'Release to Projects', note: 'Only an approved crossover releases a job for allocation. Projects then aligns the job with electricians, technicians and the roofing team before organising installation.' },
-  { id: 'install-management', title: 'Install Management', short: 'Install', icon: 'calendar', description: 'Schedule the crew, confirm the client booking and record the finished installation.', tabs: installSteps.map(([id,title])=>({id,title})) },
+  { id: 'install-management', title: 'Install Management', short: 'Install', icon: 'calendar', description: 'Schedule the crew, confirm the client booking and record the finished installation.', tabs: [...installSteps.slice(0,2),['list-view','List View'],...installSteps.slice(2)].map(([id,title])=>({id,title})) },
   { id: 'payment-management', title: 'Payment Management', short: 'Payments', icon: 'payment', description: 'Track payments and follow up from order approval through payment completion.', tabs: [
     { id: 'new-clients', title: 'New Clients' },
     { id: 'client-ready', title: 'Client Ready' },
@@ -239,6 +240,7 @@ function render(event) {
   if(section===rectificationWorkspace)panel.innerHTML=`<div class="job-register"><a href="https://yelloenergy.monday.com/boards/9328981859" target="_blank" rel="noopener noreferrer">${icon('completion')}<strong>Open Issue Rectification in Monday.com</strong><span>View and manage existing post-sale complaints and rectification jobs.</span></a></div>`;
   if(section.id==='install-management'){
     if(tab.id==='installation') mountFullCompletion(panel);
+    else if(tab.id==='list-view') mountInstallationList(panel);
     else if(tab.id==='job-scheduling') mountProjectSchedule(panel);
     else if(tab.id==='job-booking') mountJobInbox(panel,true);
     else mountInstallStep(panel,tab.id);

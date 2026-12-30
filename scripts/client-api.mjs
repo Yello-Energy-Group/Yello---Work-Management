@@ -4,7 +4,7 @@ import {dashboardData,dashboardScope,dashboardActivity} from './manager-dashboar
 import {bridgeApproval,bridgeSummary} from '../public/crossover-policy.js';
 import {installStep} from '../public/install-steps.js';
 import {crewOptions} from '../public/installation-crews.js';
-import {makePlan,releasedJob,sydneyToday,absenceTypes,rosterColumns,rosterWorkers,rosterOpen} from '../public/project-plan.js';
+import {makePlan,releasedJob,sydneyToday,leaveTypes,absenceTypes,rosterColumns,rosterWorkers,rosterOpen} from '../public/project-plan.js';
 import {collectionPlan,collectionEmail,emailConfigured,submitCollectionEmail} from './payment-collections.mjs';
 import {advanceGrid,gridDocumentLabels,sourceDocumentLabel} from '../public/grid-completion.js';
 import {gridStage} from '../public/grid-stages.js';
@@ -581,7 +581,8 @@ export async function handleClients(request,response,url,identity){
         const day=rosterExceptions[date]||{},old=day[resource];
         if(previous!==undefined&&previous!==(old?.at||''))throw Error('Availability changed. Refresh and confirm again.');
         if(types===undefined&&open===rosterOpen(resource,date,rosterExceptions))throw Error('This worker already has that availability.');
-        const entry={open,...(types?{types,note:note.trim()}:{}),reason:reason.trim(),by:context.actor||context.userId||context.role,at:new Date().toISOString()};
+        const leaveType=types?.map(t=>leaveTypes[t]).find(Boolean);
+        const entry={open,...(leaveType?{leaveType}:{}),...(types?{types,note:note.trim()}:{}),reason:reason.trim(),by:context.actor||context.userId||context.role,at:new Date().toISOString()};
         if(old){
           const {history=[],...prior}=old;
           entry.history=[...history,prior];

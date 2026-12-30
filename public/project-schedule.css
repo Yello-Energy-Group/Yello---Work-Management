@@ -177,15 +177,6 @@ main:has(.ps-front-head) #module-panel {padding:16px}
 .ps-roster .ps-tools {align-items:end}
 .ps-roster .adm-kpis .adm-total span {background:#853600}
 .ps-roster .adm-kpis .adm-total strong {background:#fff3e6;color:#301400}
-.ps-roster .adm-scroll thead tr:first-child th {background:#102f36;color:white}
-.ps-roster .adm-scroll small {display:block;font-weight:400;max-width:106px;white-space:nowrap;text-overflow:ellipsis;overflow:hidden}
-.ps-roster .adm-scroll :is(td,th) {text-align:center;padding:5px}
-.ps-roster .adm-scroll td:first-child {min-width:100px;font-weight:bold}
-.ps-roster .adm-scroll button {width:100%;min-width:80px;padding-inline:5px;background:#e6e9ec;color:#394550;border-color:#c7d2d9}
-.ps-roster .adm-scroll button[data-open=true] {color:#10623b;background:#e1f6ed;border-color:#a4d7bf}
-.ps-roster .adm-scroll button[data-confirmed=true] {background:#fff1f3;color:#921f36;border-color:#ebafba}
-.ps-roster .adm-scroll button[data-confirmed=true][data-open=true] {background:#cbe8ff;color:#143d63;border-color:#8aa6b5}
-.ps-roster .adm-scroll button:enabled:hover {outline:2px solid #ff7200}
 
 /* Keep Install Management tabs aligned across steps. */
 .module-tabs:has([data-route^="install-management/"]) {
@@ -211,24 +202,24 @@ main:has(.ps-front-head) #module-panel {padding:16px}
   border-color:#ff7200;
   color:#301400;
 }
-.ps-roster tr[aria-current=date] td {border-block:2px solid var(--pack-orange)}
-.ps-roster tr[aria-current=date] td:first-child {background:var(--pack-wash)}
 
-.ps-roster .adm-scroll thead tr:first-child th {height:34px;text-align:center;border-right:1px solid #9db9c1}
-.ps-roster .adm-scroll thead tr:nth-child(2) th {position:static;text-align:center;height:34px;background:#fff3e6;color:#542600}
-.ps-roster .adm-scroll :is(.ps-end,tbody td:first-child) {border-right:1px solid #356878}
-.ps-roster .adm-scroll tbody tr:last-child td {border-bottom:1px solid #699399}
-.ps-roster .adm-scroll td button {height:auto;min-height:34px;white-space:normal}
-.ps-roster .ps-decision-dialog fieldset {display:grid;grid-template-columns:1fr 1fr;gap:8px;border:1px solid #e1c9b2;border-radius:8px;padding:12px}
-.ps-roster .ps-decision-dialog fieldset label {display:flex;align-items:center;gap:8px;padding:8px;border:1px solid #cad6df;border-radius:6px;cursor:pointer}
-.ps-roster fieldset label:first-of-type {grid-column:1/-1}
-.ps-roster fieldset label:has(:checked) {background:#fff3e6;border-color:#e57518}
-.ps-roster fieldset input[type=checkbox] {width:16px;height:16px;accent-color:#853600}
 
 .ps-roster .ps-tools input[type=month] {width:170px}
 .ps-roster .ps-periods {display:flex;gap:6px;margin-left:auto;white-space:nowrap}
 .ps-roster .ps-periods button[aria-pressed=true] {background:var(--pack-orange);color:var(--pack-ink);border-color:var(--pack-orange)}
-.ps-roster .adm-scroll thead tr:first-child th:first-child {background:#853600}
-.ps-roster .adm-scroll thead tr:nth-child(2) th:first-child {position:sticky;left:0;border-right:1px solid #356878}
-.ps-roster .adm-scroll td.ps-note {max-width:35vw;white-space:pre-wrap;overflow-wrap:anywhere;text-align:left}
-.ps-roster .adm-scroll button[data-edit] {width:auto;background:#fff3e6;color:#753300;border-color:#efc49e}
+
+.ps-roster .adm-scroll thead th {text-align:center;height:35px;position:static}
+.ps-roster .adm-scroll thead tr:first-child th {background:#102f36;color:white}
+.ps-roster .adm-scroll thead tr:last-child th {background:#fff3e6;color:#542600}
+.ps-roster .adm-scroll td {padding:5px 8px;text-align:center}
+.ps-roster .adm-scroll td>span {width:100%;height:35px;background:#fff7ef;border-color:#efd2b8;color:#532f13}
+.ps-roster .adm-scroll td:nth-child(3)>span {justify-content:space-between;gap:10px;min-width:165px;font-weight:bold}
+.ps-roster .adm-scroll td:nth-child(3) small {border:1px solid #ddbea0;background:white;border-radius:4px;padding:4px 6px}
+.ps-roster .adm-scroll td:nth-child(5) {width:36%;min-width:300px}
+.ps-roster .adm-scroll tr[aria-current] td:first-child span {background:#ffdfbc;border-color:#ff7200}
+.ps-roster .adm-scroll td select {width:100%;min-width:165px;background:#f0f2f5;color:#394550;border-color:#c7d2d9}
+.ps-roster .adm-scroll tr[data-open=true] select {background:#e1f6ed;color:#10623b;border-color:#a4d7bf}
+.ps-roster .ps-note {display:flex;gap:6px}
+.ps-roster .ps-note input {width:100%;min-width:0;flex:1}
+.ps-roster .ps-note button:not([hidden]) {background:#ff7200;color:#301400}
+.ps-roster .adm-scroll :is(input,select):disabled {opacity:1;cursor:default}

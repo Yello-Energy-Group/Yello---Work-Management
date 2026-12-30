@@ -4,7 +4,7 @@ import {dashboardData,dashboardScope,dashboardActivity} from './manager-dashboar
 import {bridgeApproval,bridgeSummary} from '../public/crossover-policy.js';
 import {installStep} from '../public/install-steps.js';
 import {crewOptions} from '../public/installation-crews.js';
-import {makePlan,releasedJob,sydneyToday,rosterColumns,rosterWorkers,rosterOpen} from '../public/project-plan.js';
+import {makePlan,releasedJob,sydneyToday,absenceTypes,rosterColumns,rosterWorkers,rosterOpen} from '../public/project-plan.js';
 import {collectionPlan,collectionEmail,emailConfigured,submitCollectionEmail} from './payment-collections.mjs';
 import {advanceGrid,gridDocumentLabels,sourceDocumentLabel} from '../public/grid-completion.js';
 import {gridStage} from '../public/grid-stages.js';
@@ -570,15 +570,18 @@ export async function handleClients(request,response,url,identity){
       if(request.method!=='POST'){json(response,405,{error:'Use POST to approve a day.'});return true;}
       if(!request.headers['content-type']?.startsWith('application/json')){json(response,415,{error:'JSON is required.'});return true;}
       if(identity&&!['projects','company'].includes(dashboardScope(paymentContext)))throw Error('Only Projects or Company can confirm availability.');
-      const {resource,date,reason,open=true,previous}=await readBody(request);
+      const {resource,date,reason:note,open=true,previous,types}=await readBody(request);
+      if(types!==undefined&&(!Array.isArray(types)||types.some(t=>!absenceTypes.includes(t))||new Set(types).size!==types.length||open!==(types.length===0)))
+        throw Error('Choose Open or one or more absence reasons.');
+      const reason=types?.length&&note===''?types.join(', '):note;
       if(![...rosterColumns,...rosterWorkers].includes(resource)||typeof date!=='string'||!/^\d{4}-\d{2}-\d{2}$/.test(date)||new Date(date).toJSON()?.slice(0,10)!==date||
           date<sydneyToday()||typeof open!=='boolean'||typeof reason!=='string'||!reason.trim()||reason.trim().length>500)
         throw Error('Choose a current or future worker day and enter a reason.');
       const task=queue.then(async()=>{
         const day=rosterExceptions[date]||{},old=day[resource];
         if(previous!==undefined&&previous!==(old?.at||''))throw Error('Availability changed. Refresh and confirm again.');
-        if(open===rosterOpen(resource,date,rosterExceptions))throw Error('This worker already has that availability.');
-        const entry={open,reason:reason.trim(),by:context.actor||context.userId||context.role,at:new Date().toISOString()};
+        if(types===undefined&&open===rosterOpen(resource,date,rosterExceptions))throw Error('This worker already has that availability.');
+        const entry={open,...(types?{types,note:note.trim()}:{}),reason:reason.trim(),by:context.actor||context.userId||context.role,at:new Date().toISOString()};
         if(old){
           const {history=[],...prior}=old;
           entry.history=[...history,prior];

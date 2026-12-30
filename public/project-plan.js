@@ -16,6 +16,7 @@ export function dayPlus(date,n){
 const weekday=date=>new Date(date+'T12:00:00Z').getUTCDay();
 export const monday=date=>dayPlus(date,-((weekday(date)+6)%7));
 export const confirmable=(date,today)=>date>=today && date<dayPlus(monday(today),14);
+export const absenceTypes=['Blocked','RDO','Sick Day','Weather'];
 export const rosterColumns=['Matt','Shane','Scott','Team A','Team B'];
 export const rosterWorkers=[...Object.keys(electricDays),...teams.A,...teams.B,'Pritom'];
 export function rosterFor(person){

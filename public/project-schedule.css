@@ -213,3 +213,14 @@ main:has(.ps-front-head) #module-panel {padding:16px}
 }
 .ps-roster tr[aria-current=date] td {border-block:2px solid var(--pack-orange)}
 .ps-roster tr[aria-current=date] td:first-child {background:var(--pack-wash)}
+
+.ps-roster .adm-scroll thead tr:first-child th {height:34px;text-align:center;border-right:1px solid #9db9c1}
+.ps-roster .adm-scroll thead tr:nth-child(2) th {position:static;text-align:center;height:34px;background:#fff3e6;color:#542600}
+.ps-roster .adm-scroll :is(.ps-end,tbody td:first-child) {border-right:1px solid #356878}
+.ps-roster .adm-scroll tbody tr:last-child td {border-bottom:1px solid #699399}
+.ps-roster .adm-scroll td button {height:auto;min-height:34px;white-space:normal}
+.ps-roster .ps-decision-dialog fieldset {display:grid;grid-template-columns:1fr 1fr;gap:8px;border:1px solid #e1c9b2;border-radius:8px;padding:12px}
+.ps-roster .ps-decision-dialog fieldset label {display:flex;align-items:center;gap:8px;padding:8px;border:1px solid #cad6df;border-radius:6px;cursor:pointer}
+.ps-roster fieldset label:first-of-type {grid-column:1/-1}
+.ps-roster fieldset label:has(:checked) {background:#fff3e6;border-color:#e57518}
+.ps-roster fieldset input[type=checkbox] {width:16px;height:16px;accent-color:#853600}

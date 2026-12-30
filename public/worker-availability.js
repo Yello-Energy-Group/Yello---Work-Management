@@ -1,4 +1,4 @@
-import {dayPlus,rosterWorkers,rosterFor,rosterOpen,sydneyToday,releasedJob,makePlan} from './project-plan.js';
+import {dayPlus,absenceTypes,rosterWorkers,rosterFor,rosterOpen,sydneyToday,releasedJob,makePlan} from './project-plan.js';
 import {formatCrmDate} from './crm-standards.js';
 import {bindRegisterScroll} from './admin-board.js';
 
@@ -22,6 +22,9 @@ export async function mountAvailability(panel){
     const old=root.querySelector('.adm-scroll');
     const previous=old&&{scrollTop:old.scrollTop,scrollLeft:old.scrollLeft};
     const workers=rosterWorkers.filter(w=>!worker||worker===w);
+    const group=w=>rosterFor(w)!==w?rosterFor(w):w==='Pritom'?'Helper':'Electricians';
+    const groups=[...new Set(workers.map(group))];
+    const edge=w=>group(w)!==(workers[workers.indexOf(w)+1]&&group(workers[workers.indexOf(w)+1]))?' class="ps-end"':'';
     const visits=makePlan(jobs,today,days);
     const counts={Open:0,Blocked:0,'Confirmed open':0,'Confirmed blocked':0};
     const rows=[];
@@ -32,19 +35,22 @@ export async function mountAvailability(panel){
         const text=open?'Open':'Blocked';
         counts[entry?'Confirmed '+text.toLowerCase():text]++;
         const visit=visits.find(v=>v.date===date&&v.people.includes(w));
-        return '<td><button data-worker="'+w+'" data-date="'+date+'" data-open="'+open+'" data-confirmed="'+!!entry+'" '+
-          (date<today?'disabled ':'')+'aria-label="'+w+' · '+label+' · '+text+'" title="'+esc(entry?.reason||visit?.job.name||text)+'">'+
-          (entry?'✓ ':'')+text+'</button>'+(visit?'<small>'+esc(visit.job.name)+'</small>':'')+'</td>';
+        const labels=entry?.types?.length?entry.types.join(', '):text;
+        const tip=[w+' · '+label,labels,entry?.note??entry?.reason,visit?.job.name].filter(Boolean).join('\n');
+        return '<td'+edge(w)+' title="'+esc(tip)+'"><button data-worker="'+w+'" data-date="'+date+'" data-open="'+open+'" data-confirmed="'+!!entry+'" '+
+          (date<today?'disabled ':'')+'aria-label="'+esc(tip)+'">'+
+          (entry?'✓ ':'')+esc(labels)+'</button>'+(visit?'<small>'+esc(visit.job.name)+'</small>':'')+'</td>';
       }).join('');
       rows.push('<tr data-date="'+date+'"><td>'+label+'</td>'+cells+'</tr>');
     }
-    root.innerHTML='<div class="ps-front-head"><div><h2>Team Availability</h2><p>Choose a worker’s day to confirm a change. A tick marks a confirmed change.</p></div></div>'+
+    root.innerHTML='<div class="ps-front-head"><div><h2>Team Availability</h2><p>Select a day to edit availability. Hover over an entry to read the note.</p></div></div>'+
       '<section class="adm-kpis">'+Object.entries(counts).map(([label,n])=>'<div class="adm-total"><span>'+label+'</span><strong>'+n+'</strong></div>').join('')+'</section>'+
       '<div class="ps-tools"><label>Month<input type="month" value="'+month+'"></label><label>Worker<select><option value="">All workers</option>'+
       rosterWorkers.map(w=>'<option '+(worker===w?'selected':'')+'>'+w+'</option>').join('')+'</select></label><button>Today</button></div>'+
       '<p role="status">'+esc(message||'Monthly totals count worker days. Past dates are read-only.')+'</p>'+
-      '<div class="adm-top"><div></div></div><div class="adm-scroll" tabindex="0"><table><thead><tr><th>Date</th>'+
-      workers.map(w=>'<th>'+w+'<small>'+esc(rosterFor(w)===w?(w==='Pritom'?'Helper':'Electrician'):rosterFor(w))+'</small></th>').join('')+
+      '<div class="adm-top"><div></div></div><div class="adm-scroll" tabindex="0"><table><thead><tr><th rowspan="2">Date</th>'+
+      groups.map(g=>'<th scope="colgroup" colspan="'+workers.filter(w=>group(w)===g).length+'">'+g+'</th>').join('')+'</tr><tr>'+
+      workers.map(w=>'<th scope="col"'+edge(w)+'>'+w+'</th>').join('')+
       '</tr></thead><tbody>'+rows.join('')+'</tbody></table></div>';
     root.querySelector('input').onchange=e=>{if(e.target.value){month=e.target.value;draw();}};
     root.querySelector('select').onchange=e=>{worker=e.target.value;draw();};
@@ -59,27 +65,36 @@ export async function mountAvailability(panel){
       const button=e.target.closest('button[data-worker]');
       if(!button)return;
       const {date,worker:resource}=button.dataset;
-      const open=button.dataset.open!=='true';
-      const action=open?'Open':'Block';
       const prior=days[date]?.[resource],entry=prior||days[date]?.[rosterFor(resource)];
       const visit=visits.find(v=>v.date===date&&v.people.includes(resource));
       const dialog=document.createElement('dialog');
       dialog.className='grid-dialog ps-decision-dialog';
-      dialog.innerHTML='<form><h3>'+action+' '+resource+' · '+formatCrmDate(date)+'</h3>'+
-        (entry?'<p>Last confirmed by '+esc(entry.by)+' · '+esc(entry.reason)+'</p>':'')+
+      const selected=entry?.types??(button.dataset.open==='true'?[]:['Blocked']);
+      dialog.innerHTML='<form><h3>'+resource+' · '+formatCrmDate(date)+'</h3>'+
+        (entry?'<p>Last confirmed by '+esc(entry.by)+'</p>':'')+
         (visit?'<p>Scheduled work · '+esc(visit.job.name)+' · '+esc(visit.work)+'</p>':'')+
-        '<p>System proposals will refresh. Any approved assignment must be moved before blocking its worker.</p>'+
-        '<label>Reason<textarea required maxlength="500" name="reason"></textarea></label><p role="alert"></p>'+
-        '<footer><button type="button">Cancel</button><button type="submit">Confirm '+action.toLowerCase()+' day</button></footer></form>';
+        '<fieldset><legend>Availability</legend><label><input type="checkbox" name="available" '+(!selected.length?'checked':'')+'>Open</label>'+
+        absenceTypes.map(t=>'<label><input type="checkbox" name="type" value="'+t+'" '+(selected.includes(t)?'checked':'')+'>'+t+'</label>').join('')+'</fieldset>'+
+        '<p>Select one or more reasons to block this day. Move approved work first.</p>'+
+        '<label>Note<textarea maxlength="500" name="reason">'+esc(entry?.note??entry?.reason)+'</textarea></label><p role="alert"></p>'+
+        '<footer><button type="button">Cancel</button><button type="submit">Save availability</button></footer></form>';
+      const available=dialog.querySelector('[name=available]'),choices=[...dialog.querySelectorAll('[name=type]')],note=dialog.querySelector('textarea');
+      function sync(){
+        available.checked=!choices.some(c=>c.checked);
+        note.required=available.checked;
+        note.placeholder=available.checked?'Enter a reason for opening this day':'Optional note';
+      }
+      available.onchange=()=>{choices.forEach(c=>c.checked=false);sync();};
+      choices.forEach(c=>c.onchange=sync);sync();
       root.append(dialog);dialog.showModal();dialog.onclose=()=>dialog.remove();
       dialog.querySelector('button').onclick=()=>dialog.close();
       dialog.querySelector('form').onsubmit=async event=>{
         event.preventDefault();
-        const reason=new FormData(event.target).get('reason');
+        const types=new FormData(event.target).getAll('type'),open=!types.length,reason=note.value.trim();
         const submit=dialog.querySelector('[type=submit]');submit.disabled=true;
         try{
           const res=await fetch('/api/roster-exceptions',{method:'POST',headers:{'Content-Type':'application/json'},
-            body:JSON.stringify({date,resource,open,reason,previous:prior?.at||''})});
+            body:JSON.stringify({date,resource,open,types,reason,previous:prior?.at||''})});
           if(!res.ok)throw Error((await res.json()).error||'Could not confirm the change.');
           await load();dialog.close();
           draw(resource+' · '+formatCrmDate(date)+' · '+(open?'Open':'Blocked'),true);

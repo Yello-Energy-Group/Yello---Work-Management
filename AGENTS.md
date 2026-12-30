@@ -411,3 +411,5 @@ Install Management follows Front Jobs Pick → Job Schedule → Job Booking → 
 ## Jobpack unallocated days
 
 - Every unallocated date must show why. In Front Jobpack, keep the row compact and open the dated explanation from the Unallocated day button in Type of Work. For a fully blocked day, show the roster explanation. For an available day with no work, flag a missing explanation and allow Management to record the reason in the pop-up. Use the same dated explanation in Project Jobpack and the released-job calendar.
+
+Team Availability groups Electricians, Team A, Team B and Helper in outlined columns. Current and future worker days allow multiple absence reasons (Blocked, RDO, Sick Day, Weather) and a note visible on hover. Any absence blocks scheduling. Opening a day clears absence reasons and requires an explanation. Preserve history and approved assignments.

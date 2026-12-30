@@ -163,7 +163,7 @@ main:has(.ps-front-head) #module-panel {padding:16px}
 .ps-list .adm-scroll tbody tr:hover td {background:#fff8f1}
 .ps-list .adm-scroll td {padding:5px 7px}
 .ps-list .adm-scroll td>:is(span,.ps-name) {display:flex;align-items:center;justify-content:center;width:100%;min-width:84px;min-height:36px;height:auto;padding:4px 6px;border:1px solid #efc49e;border-radius:5px;background:#fff5eb;color:#60300e;line-height:1.25;overflow-wrap:anywhere}
-.ps-list .adm-scroll td:nth-child(5) {min-width:192px}
+.ps-list .adm-scroll td:nth-child(5) {min-width:216px}
 .ps-list .adm-scroll td:nth-child(3) {min-width:110px}
 .ps-list .adm-scroll thead tr:first-child th,.ps-list .adm-scroll :is(td,th):is(:nth-child(6),:nth-child(9),:last-child) {border-right:1px solid #699399}
 .ps-list .adm-scroll tr>:first-child {border-left:1px solid #699399}
@@ -228,12 +228,21 @@ main:has(.ps-front-head) #module-panel {padding:16px}
 .ps-roster .adm-scroll td select {cursor:pointer}
 .ps-roster .adm-scroll tr[data-error] select {outline:2px solid #be3a32}
 
-.ps-allocation {display:flex;align-items:center;gap:14px;padding:12px 14px;border:1px solid #efbd90;border-radius:8px;background:#fff6ec;margin-bottom:14px;flex-wrap:wrap}
-.ps-allocation label {display:grid;gap:5px;font-size:12px;font-weight:650;text-align:center}
-.ps-allocation label:last-of-type {flex:1;min-width:min(260px,100%)}
-.ps-allocation :is(input,select) {width:100%;min-width:0;height:38px}
-.ps-allocation button {align-self:end;background:#ff7900;color:#301400;height:38px;border:0;padding:0 20px}
-.ps-allocation a {margin-left:auto;color:#853600;font-weight:650}
+.ps-allocation {display:flex;align-items:end;gap:8px;overflow-x:auto;padding:12px;border:1px solid #efbd90;background:#fff6ec;margin-bottom:14px}
+.ps-allocation label {display:grid;gap:5px;font-size:12px;font-weight:650;text-align:center;min-width:100px;flex:1}
+.ps-allocation label:has(input[type=date]) {min-width:146px}
+.adm .ps-allocation :is(input,select,button) {height:38px;min-width:0;border-radius:0;padding:6px 8px}
+.ps-allocation :is(input,select) {width:100%}
+.ps-allocation button {white-space:nowrap;flex:none;font-weight:650;padding-inline:14px}
+.ps-allocation button[type=submit] {background:#ff7900;color:#301400;border-color:#ff7900}
+.ps-allocation [data-search] {background:#20465c;color:white}
+.ps-client-pick {flex:2;min-width:195px;position:relative}
+.adm .ps-allocation .ps-name-search {width:150px;flex:none;border-radius:0}
+.adm .ps-allocation button {padding-inline:14px;min-width:68px}
+.ps-allocation [data-search][aria-expanded=true] {background:#853600}
+.ps-list .ps-tools :is(button,select,input){border-radius:0}
+.ps-list .ps-tools label[hidden]{display:none}
+
 .ps-crew-visit {display:grid;gap:10px;min-width:0;padding:12px;border:1px solid #efbd90;border-radius:8px;background:#fff8f1}
 .ps-crew-visit legend {font-weight:bold;color:#753300}
 .ps-crew-visit label {grid-template-columns:110px minmax(0,1fr);align-items:center}
@@ -269,3 +278,8 @@ main:has(.ps-front-head) #module-panel {padding:16px}
 .ps-month-sheet [data-toggle][aria-pressed=true],.ps-people button[aria-pressed=true]:disabled{background:#106b52;color:white;opacity:1}
 .ps-month-sheet [data-toggle]:disabled:not([aria-pressed=true]){background:#e6e9ec}
 .ps-month-sheet:has([data-toggle]) table {min-width:1850px}
+
+.ps-list .adm-scroll td:first-child:has(.ps-list-edit) {min-width:200px}
+.ps-list .adm-scroll td:first-child:has(.ps-list-edit) .ps-name {display:inline-flex;vertical-align:middle;width:calc(100% - 52px)}
+.ps-list-edit {display:inline-grid;place-items:center;vertical-align:middle;width:45px;height:36px;margin-left:5px;background:#20465c;color:white;text-decoration:none;font-weight:650}
+.ps-list-edit:hover,.ps-list-edit:focus-visible {background:#853600;color:white}

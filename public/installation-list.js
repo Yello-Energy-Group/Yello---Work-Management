@@ -42,25 +42,30 @@ export async function mountInstallationList(panel){
     if(!root.isConnected)return;
     const months=[...new Set(rows.flatMap(row=>row.visits.map(v=>v.date.slice(0,7))).concat(month||[]))].sort();
     const matches=rows.filter(row=>(!month||row.visits.some(v=>v.date.startsWith(month)))&&
-      row.values.join(' ').toLowerCase().includes(query.toLowerCase()));
+      String(row.values[0]||'').toLowerCase().includes(query.toLowerCase()));
     const inState=(row,state)=>state==='All clients'||row.state===state;
     const visible=matches.filter(row=>inState(row,filter));
     const body=visible.map(({r,state,values})=>'<tr><td><button class="ps-name" data-client="'+esc(r.id)+'">'+esc(values[0])+'</button>'+
+      (state==='Booked'||r.schedulePriority==='On Hold'?'':'<a class="ps-list-edit" aria-label="Edit schedule for '+esc(values[0])+'" href="#install-management/job-scheduling/client/'+encodeURIComponent(r.id)+'">Edit</a>')+
       '</td><td><span data-state="'+state+'">'+state+'</span></td>'+
       '<td><select data-priority="'+esc(r.id)+'" aria-label="Priority for '+esc(values[0])+'" data-rank="'+priorities.indexOf(r.schedulePriority||'Normal')+'">'+priorities.map(p=>'<option'+(p===(r.schedulePriority||'Normal')?' selected':'')+'>'+p+'</option>').join('')+'</select></td>'+
       values.slice(1).map(value=>'<td><span>'+esc(value||'Not recorded')+'</span></td>').join('')+'</tr>').join('');
-    root.innerHTML='<div class="ps-front-head"><div><h2>List View</h2><p>Select a client to choose the team and lock the date.</p></div>'+
+    root.innerHTML='<div class="ps-front-head"><div><h2>List View</h2><p>Choose Edit to set the date and workers in Project Job Schedule.</p></div>'+
       '<a href="#install-management/front-jobs-pick">System Job Schedule →</a></div>'+
       '<section class="adm-kpis" aria-label="Installation schedule">'+states.map(state=>'<button data-filter="'+state+'" aria-pressed="'+(filter===state)+'"><span>'+state+'</span><strong>'+matches.filter(row=>inState(row,state)).length+'</strong></button>').join('')+'</section>'+
       '<form class="ps-tools"><label>Work month<select name="month"><option value="">All months</option>'+months.map(m=>'<option value="'+m+'" '+(month===m?'selected':'')+'>'+new Intl.DateTimeFormat('en-AU',{month:'long',year:'numeric',timeZone:'UTC'}).format(new Date(m+'-01'))+'</option>').join('')+'</select></label>'+
-      '<label>Client name, contact number, email or location<input type="search" name="query" value="'+esc(query)+'"></label><button>Search</button><button type="button" data-clear>Clear</button></form>'+
+      '<label data-name '+(query?'':'hidden')+'>Client Name<input type="search" name="query" value="'+esc(query)+'"></label><button data-search>Search</button><button type="button" data-clear>Clear</button></form>'+
       '<p role="status">'+esc(message)+' '+visible.length+' of '+rows.length+' clients · '+filter+'</p>'+
       '<div class="adm-top"><div></div></div><div class="adm-scroll" tabindex="0"><table><thead><tr><th colspan="6">Client details</th><th colspan="3">Installation</th><th colspan="2">Activity</th></tr><tr>'+
       headings.map(h=>'<th scope="col">'+h+'</th>').join('')+'</tr></thead><tbody>'+body+'</tbody></table></div>';
     root.querySelector('form').onsubmit=e=>{
-      e.preventDefault();const form=new FormData(e.target);
+      e.preventDefault();
+      const label=root.querySelector('[data-name]');
+      if(label.hidden){label.hidden=false;label.querySelector('input').focus();return;}
+      const form=new FormData(e.target);
       query=form.get('query').trim();month=form.get('month');draw();
     };
+    root.querySelector('[name=month]').onchange=e=>{month=e.target.value;draw();};
     root.querySelector('[data-clear]').onclick=()=>{filter=states[0];month=query='';draw();};
     for(const b of root.querySelectorAll('[data-filter]'))b.onclick=()=>{filter=filter===b.dataset.filter?states[0]:b.dataset.filter;draw();};
     for(const b of root.querySelectorAll('[data-client]'))b.onclick=()=>open(rows.find(row=>row.r.id===b.dataset.client));

@@ -1,6 +1,6 @@
 import {editAllocation} from './schedule-editor.js';
-import {changes,compareJobs} from './schedule-priority.js';
-import {crewError} from './schedule-rules.js';
+import {changes} from './schedule-priority.js';
+import {mountAllocationPicker} from './allocation-picker.js';
 import {focusedInstallId} from './install-steps.js';
 import {bindRegisterScroll} from './admin-board.js';
 import {clientCardFields,openClientCard} from './project-client-card.js';
@@ -94,14 +94,6 @@ export function renderTeamPlanner(panel,root,records,visits,onQueue,working=fals
       return '<td class="ps-blocked-day">'+tick+'Blocked'+open+'</td>';
     }).join('');
   }
-  function canAllocate(v,date){
-    const scottDays=new Set(visits.filter(other=>other.job.id!==v.job.id&&other.date.startsWith(date.slice(0,7))&&other.people.includes('Scott')).map(other=>other.date));
-    const free=rosterWorkers.filter(p=>!unavailable(p,date,v.job.id)&&(p!=='Scott'||scottDays.size<12));
-    for(let mask=1;mask<2**free.length;mask++){
-      if(!crewError(v.job,v,free.filter((p,i)=>mask&(1<<i))))return true;
-    }
-    return false;
-  }
   function allocationBar(){
     const first=new Map();
     for(const v of visits){
@@ -113,39 +105,10 @@ export function renderTeamPlanner(panel,root,records,visits,onQueue,working=fals
       .filter(v=>v.job.step==='front-jobs-pick');
     for(const v of proposals)if(v.date>=cutoff&&!first.has(v.job.id))first.set(v.job.id,v);
     const bar=root.querySelector('.ps-allocation');
-    bar.innerHTML='<label>First work date<input type="date" min="'+cutoff+'"></label>'+
-      '<label>Client<select required></select></label><button type="submit">Assign workers</button>';
-    const date=bar.querySelector('input'),client=bar.querySelector('select'),button=bar.querySelector('button');
-    function syncAction(){
-      button.textContent=first.get(client.value)?.job.step==='front-jobs-pick'?'Review proposal':'Assign workers';
-    }
-    function populate(){
-      const previous=client.value;
-      client.replaceChildren(new Option(date.value?'Select a client for this date':'Select a client · All months',''));
-      const approved=document.createElement('optgroup'),pending=document.createElement('optgroup');
-      approved.label='Approved for allocation';pending.label='Awaiting schedule approval';
-      for(const [id,v] of [...first].sort((a,b)=>compareJobs(a[1].job,b[1].job))){
-        if(v.job.priority==='On Hold')continue;
-        if(date.value&&!canAllocate(v,date.value))continue;
-        const locked=clients.get(id).jobSchedule?.reason;
-        const group=v.job.step==='front-jobs-pick'?pending:approved;
-        group.append(new Option([v.job.priority,v.job.name,v.work,formatCrmDate(v.date),locked?'Locked':''].filter(Boolean).join(' · '),id));
-      }
-      for(const group of [approved,pending])if(group.children.length)client.append(group);
-      if(client.options.length===1)client.options[0].text=date.value?'No eligible clients on this date':'No clients waiting for allocation';
-      if([...client.options].some(o=>o.value===previous))client.value=previous;
-      syncAction();
-    }
-    date.oninput=date.onchange=populate;
-    client.onchange=syncAction;
-    bar.onsubmit=e=>{
-      e.preventDefault();e.stopPropagation();
-      if(!client.value)return;
-      const pending=first.get(client.value).job.step==='front-jobs-pick';
-      decisionDialog(clients.get(client.value),pending?'approve':'edit',date.value,pending?proposals:visits);
-    };
-    populate();
-    if(proposals.length)bar.insertAdjacentHTML('beforeend','<small>'+new Set(proposals.map(v=>v.job.id)).size+' awaiting schedule approval</small>');
+    mountAllocationPicker(bar,{first,clients,visits,unavailable,focus,edit(v,start){
+      const pending=v.job.step==='front-jobs-pick';
+      decisionDialog(clients.get(v.job.id),pending?'approve':'edit',start,pending?proposals:visits);
+    }});
   }
   function decisionDialog(record,action,start,source=visits){
     if(working&&['edit','lock'].includes(action))return editAllocation(root,record,visits,exceptions,start);
@@ -344,6 +307,7 @@ export function renderTeamPlanner(panel,root,records,visits,onQueue,working=fals
   const selected=[...root.querySelectorAll('.ps-decision')].find(b=>b.dataset.jobId===focus);
   if(selected){
     selected.closest('tr').classList.add('ps-focused');
-    selected.scrollIntoView({block:'center',inline:'nearest'});
+    if(working)root.querySelector('.ps-allocation').scrollIntoView({block:'nearest'});
+    else selected.scrollIntoView({block:'center',inline:'nearest'});
   }
 }

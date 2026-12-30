@@ -11,7 +11,7 @@ export function editAllocation(root,record,visits,exceptions,start){
   const locked=!!record.jobSchedule?.reason;
   const restricted=count>=3&&locked;
   const draft=record.scheduleDraft?.submissionId===record.crossover.submission.id?record.scheduleDraft.visits:null;
-  const rows=entries.map((v,i)=>({work:v.work,date:(!i&&start)||draft?.[i]?.date||v.date,people:[...(draft?.[i]?.people||v.people)]}));
+  const rows=entries.map((v,i)=>({work:v.work,date:(!i&&start?.date)||draft?.[i]?.date||v.date,people:[...((!i&&start?.people)||draft?.[i]?.people||v.people)]}));
   const readOnly=record.installBooking||record.projectCompletion||record.schedulePriority==='On Hold'||entries.every(v=>v.date<cutoff);
   const editable=!readOnly&&!restricted;
   const history=[...(record.scheduleHistory||[])].reverse();
@@ -101,6 +101,6 @@ export function editAllocation(root,record,visits,exceptions,start){
     }catch(e){message.textContent=e.message;lock.disabled=false;}
   };
   update();
-  if(editable&&start&&start!==entries[0].date)save();
+  if(editable&&(start?.people||start?.date&&start.date!==(draft?.[0]?.date||entries[0].date)))save();
   host.scrollIntoView({block:'nearest'});
 }

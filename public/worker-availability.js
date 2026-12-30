@@ -1,3 +1,4 @@
+import {nswHoliday} from './nsw-holidays.js';
 import {dayPlus,monday,defaultPay,payTypes,rosterFields,rosterNote,rosterWorkers,rosterFor,rosterOpen,sydneyToday,releasedJob,makePlan} from './project-plan.js';
 import {bindRegisterScroll} from './admin-board.js';
 
@@ -33,11 +34,12 @@ export async function mountAvailability(panel){
     const counts=Object.fromEntries(Object.keys(defaultPay).map(s=>[s,0]));
     const rows=[];
     for(let date=from;date<until;date=dayPlus(date,1)){
+      const holiday=nswHoliday(date);
       for(const w of workers){
         const entry=days[date]?.[w]||days[date]?.[rosterFor(w)];
         const open=rosterOpen(w,date,days);
-        const {status,pay}=rosterFields(open,entry);
-        const note=entry?.note??entry?.reason??rosterNote(status,pay);
+        const {status,pay}=rosterFields(open,entry|| (holiday?{types:['Public Holiday']}:undefined));
+        const note=entry?.note??entry?.reason??holiday??rosterNote(status,pay);
         const team=rosterFor(w)===w?'Electricians':rosterFor(w);
         const visit=visits.find(v=>v.date===date&&v.people.includes(w));
         counts[status]=(counts[status]||0)+1;
@@ -50,7 +52,7 @@ export async function mountAvailability(panel){
           '<td><select aria-label="Status · '+id+'">'+statuses.map(s=>'<option'+(status===s?' selected':'')+'>'+esc(s)+'</option>').join('')+'</select></td>'+
           '<td><select aria-label="Pay Type · '+id+'">'+payTypes.map(p=>'<option'+(pay===p?' selected':'')+'>'+p+'</option>').join('')+'</select></td>'+
           '<td><div class="ps-note"><input aria-label="Notes · '+id+'" maxlength="500" title="'+esc(note)+'" value="'+esc(note)+'">'+
-          '<button hidden type="button">Save</button></div>'+(visit?'<small>'+esc(visit.job.name)+'</small>':'')+'</td></tr>');
+          '<button hidden type="button">Save</button></div>'+(visit?'<small>'+esc((!open?'Reassign · ':'')+visit.job.name)+'</small>':'')+'</td></tr>');
       }
     }
     root.innerHTML='<div class="ps-front-head"><div><h2>Team Availability</h2><p>Status and Pay Type save automatically. Press Enter or leave Notes to save.</p></div></div>'+
@@ -94,7 +96,8 @@ export async function mountAvailability(panel){
       const input=row.querySelector('input'),save=row.querySelector('button');
       let prior=days[date]?.[resource],saving=false,queued=false;
       const read=()=>({status:select.value,payType:pay.value,reason:input.value.trim()});
-      let saved=read(),auto=rosterNote(select.value,pay.value);
+      const suggestion=()=>select.value==='Public Holiday'&&nswHoliday(date)||rosterNote(select.value,pay.value);
+      let saved=read(),auto=suggestion();
       function dirty(){
         save.hidden=!saving&&JSON.stringify(read())===JSON.stringify(saved);
         input.title=input.value;
@@ -102,7 +105,7 @@ export async function mountAvailability(panel){
       }
       function change(){
         if(this===select)pay.value=defaultPay[select.value]||'Unspecified';
-        const next=rosterNote(select.value,pay.value);
+        const next=suggestion();
         if(!input.value.trim()||input.value===auto)input.value=next;
         auto=next;dirty();persist();
       }
@@ -138,7 +141,7 @@ export async function mountAvailability(panel){
           for(const tr of scroller.querySelectorAll('tbody tr')){
             const cell=tr.lastElementChild,name=assignments.get(tr.dataset.date+tr.dataset.worker);
             const tag=cell.querySelector('small');
-            if(name)(tag||cell.appendChild(document.createElement('small'))).textContent=name;
+            if(name)(tag||cell.appendChild(document.createElement('small'))).textContent=(tr.dataset.open==='false'?'Reassign · ':'')+name;
             else tag?.remove();
           }
         }catch(error){

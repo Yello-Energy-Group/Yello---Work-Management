@@ -2,7 +2,7 @@ import {bindRegisterScroll} from './admin-board.js';
 import {soldDate} from './admin-model.js';
 import {formatCrmDate} from './crm-standards.js';
 import {crewOptions} from './installation-crews.js';
-import {releasedJob,makePlan,sydneyToday} from './project-plan.js';
+import {rosterOpen,releasedJob,makePlan,sydneyToday} from './project-plan.js';
 
 const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const headings=['Client Name','Status','Contact Number','Email','Location','Work Type','Sale Date','Job Type','Creation Log','Last Update'];
@@ -26,11 +26,12 @@ export async function mountInstallationList(panel){
   const root=document.createElement('section');
   root.className='adm project-schedule ps-list';
   panel.replaceChildren(root);
-  let rows=[],filter='All clients',query='',month='';
+  let exceptions={},rows=[],filter='All clients',query='',month='';
   async function load(){
     const response=await fetch('/api/job-management',{cache:'no-store'});
     const data=await response.json();
     if(!response.ok)throw Error(data.error||'Could not load the installation list.');
+    exceptions=data.rosterExceptions||{};
     const active=data.records.filter(r=>!r.projectCompletion);
     const visits=makePlan(active.map(releasedJob),sydneyToday(),data.rosterExceptions);
     rows=active.map(r=>listRow(r,visits.filter(v=>v.job.id===r.id)))
@@ -73,7 +74,7 @@ export async function mountInstallationList(panel){
     dialog.innerHTML='<form><h3>'+esc(values[0])+'</h3><p>'+esc(values[3])+' · '+esc(values[6])+'</p>'+
       '<b>System Job Schedule</b>'+original.map(v=>'<div class="ps-visit"><div>'+esc(v.work)+'<small>'+esc(v.people.join(', '))+'</small></div><strong>'+formatCrmDate(v.date)+'</strong></div>').join('')+
       (pending?'<p>Approve this proposal to choose the project team and dates.</p>':'<b>Project Job Schedule · '+state+'</b>'+
-      visits.map((v,i)=>edit?'<fieldset><legend>'+esc(v.work)+'</legend><label>Team<select name="crew">'+choices[i].map((c,k)=>'<option value="'+k+'">'+esc(c.label)+'</option>').join('')+'</select></label>'+
+      visits.map((v,i)=>edit?'<fieldset><legend>'+esc(v.work)+'</legend><label>Team<select name="crew" required>'+choices[i].map((c,k)=>'<option value="'+k+'">'+esc(c.label)+'</option>').join('')+'</select></label>'+
         '<label>Work date<input type="date" name="date" required value="'+esc(v.date)+'"></label></fieldset>':
         '<div class="ps-visit"><div>'+esc(v.work)+'<small>'+esc(v.people.join(', '))+'</small></div><strong>'+formatCrmDate(v.date)+'</strong></div>').join(''))+
       (!pending?'<a href="#install-management/job-scheduling/client/'+encodeURIComponent(r.id)+'">View in Project Job Schedule →</a>':'')+
@@ -81,6 +82,30 @@ export async function mountInstallationList(panel){
       (booked?'<p>Client booking confirmed.</p>':pending?'':'<label>Reason for '+(locked?'unlocking':'locking')+'<textarea name="reason" maxlength="500" required></textarea></label>')+
       '<p role="alert"></p><footer><button type="button">Close</button>'+(booked?'':'<button type="submit">'+(pending?'Approve for Projects':locked?'Unlock schedule':'Lock schedule')+'</button>')+'</footer></form>';
     root.append(dialog);dialog.onclose=()=>dialog.remove();dialog.showModal();
+    if(edit){
+      const busy=new Map();
+      for(const other of rows)if(other.r.id!==r.id)for(const v of other.job.saved){
+        if(!busy.has(v.date))busy.set(v.date,new Set());
+        for(const person of v.people)busy.get(v.date).add(person);
+      }
+      dialog.querySelectorAll('fieldset').forEach((field,i)=>{
+        const date=field.querySelector('input'),team=field.querySelector('select');
+        const hint=document.createElement('small');
+        field.append(hint);
+        function refresh(){
+          const before=team.value;
+          const options=choices[i].map((choice,k)=>({choice,k})).filter(({choice})=>
+            date.value&&choice.people.every(p=>rosterOpen(p,date.value,exceptions)&&!busy.get(date.value)?.has(p)));
+          const keep=options.some(({k})=>String(k)===before);
+          team.replaceChildren();
+          if(!keep)team.add(new Option(options.length?'Choose an available team':'No available team',''));
+          for(const {choice,k} of options)team.add(new Option(choice.label,String(k)));
+          team.value=keep?before:'';
+          hint.textContent=options.length?'':'Choose another date or check Team Availability.';
+        }
+        date.oninput=refresh;date.onchange=refresh;refresh();
+      });
+    }
     dialog.querySelector('button').onclick=()=>dialog.close();
     dialog.querySelector('form').onsubmit=async e=>{
       e.preventDefault();

@@ -32,6 +32,10 @@ export function renderTeamPlanner(panel,root,records,visits,onQueue,working=fals
   let drafts={};
   try{drafts=JSON.parse(localStorage.getItem(storageKey))||{};}catch{}
   const clients=new Map(records.map(r=>[r.id,r]));
+  function unavailable(person,date,jobId){
+    return !rosterOpen(person,date,exceptions)||visits.some(v=>v.date===date&&v.job.id!==jobId&&
+      v.job.saved?.some(saved=>saved.date===date&&saved.people.includes(person)));
+  }
   function visitRow(v){
     const r=clients.get(v.job.id), name=r.fields['Client Name']||r.fields['Preferred Name'];
     const key=JSON.stringify([r.id,v.date,v.work]),draft=drafts[key]||{};
@@ -51,7 +55,7 @@ export function renderTeamPlanner(panel,root,records,visits,onQueue,working=fals
     const ofpBalance=r.contracts?.at(-1)?.price?.['OFP Balance'];
     const ofpValue=Number.isFinite(ofpBalance)?aud.format(ofpBalance):'—';
     const details='<button type="button" data-client="'+esc(r.id)+'" title="'+esc(info)+'">Details</button>';
-    const pull=working&&!r.installBooking&&!r.jobSchedule?.reason?select('Pull Team',groupNames.filter(team=>rosterOpen(team,v.date,exceptions)),''):'<select aria-label="Pull Team in Project Job Schedule" disabled><option>—</option></select>';
+    const pull=working&&!r.installBooking&&!r.jobSchedule?.reason?select('Pull Team',groupNames.filter(team=>teams[team.slice(-1)].every(p=>!unavailable(p,v.date))),''):'<select aria-label="Pull Team in Project Job Schedule" disabled><option>—</option></select>';
     const pending=v.job.step==='front-jobs-pick';
     const editable=working&&!r.installBooking&&!r.projectCompletion;
     const status=pending?'Review':r.installBooking?'Booked':working&&r.jobSchedule?.reason?'Locked':'Approved';
@@ -98,6 +102,17 @@ export function renderTeamPlanner(panel,root,records,visits,onQueue,working=fals
       (review?'':'<button type="submit">'+(approve?'Approve job':'Lock schedule')+'</button>')+'</footer></form>';
     root.append(dialog);
     dialog.onclose=()=>dialog.remove();
+    if(edit){
+      const dates=[...dialog.querySelectorAll('[name=visit]')];
+      const validate=()=>{
+        const conflicts=dates.flatMap((input,i)=>input.value?entries[i].people.filter(p=>unavailable(p,input.value,record.id)):[]);
+        dialog.querySelector('[role=alert]').textContent=conflicts.length?
+          'Unavailable on the selected dates · '+[...new Set(conflicts)].join(', ')+'. Change the dates or choose a different crew in List View.':'';
+        dialog.querySelector('[type=submit]').disabled=conflicts.length>0;
+      };
+      for(const input of dates)input.oninput=input.onchange=validate;
+      validate();
+    }
     dialog.querySelector('button').onclick=()=>dialog.close();
     dialog.querySelector('form').onsubmit=async e=>{
       e.preventDefault();e.stopPropagation();

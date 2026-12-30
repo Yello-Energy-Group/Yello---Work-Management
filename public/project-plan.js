@@ -1,3 +1,4 @@
+import {nswHoliday} from './nsw-holidays.js';
 import {installStep} from './install-steps.js';
 export const teams = {A:['Anil','Pritom','New Guy'],B:['Venus','Kush','Noor']};
 export const workloadTypes=['Install','Cable Run','Rectification Team','Rectification Electrician','Warehouse'];
@@ -58,6 +59,7 @@ export function rosterOpen(person,date,exceptions={}){
   if(resource.startsWith('Team ')&&!member)return teams[resource.slice(-1)].every(p=>rosterOpen(p,date,exceptions));
   const override=day[member]||day[resource];
   if(override)return override.open!==false;
+  if(nswHoliday(date))return false;
   return (electricDays[resource]||[1,2,3,4,5]).includes(weekday(date));
 }
 export function makePlan(jobs,today,exceptions={}){

@@ -418,3 +418,4 @@ NSW statewide public holidays block roster days by default. Explicit worker over
 
 Project Job Schedule supports allocating approved clients across months. Filter by first work date, show the original system proposal, select eligible crews and ordered dates for each visit and require a reason to lock or revise. Preserve confirmed bookings.
 Pending system proposals can be reviewed in the Project Job Schedule client selector. Require explicit approval before opening crew and date editing. Keep pending jobs out of the allocated register.
+Project Job Schedule allows corrections from the same Sydney calendar day two months ago, clamped to month end. Older visits and unallocated-day reasons are read-only. Future planning remains available.

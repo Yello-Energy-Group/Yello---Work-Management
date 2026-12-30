@@ -9,6 +9,11 @@ export function workloadType(work){
 }
 export const electricDays = {Matt:[1,2,3,5],Shane:[1,2,3,5],Scott:[3,4,5]};
 export const sydneyToday = () => new Intl.DateTimeFormat('en-CA',{timeZone:'Australia/Sydney',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());
+export function scheduleCutoff(today=sydneyToday()){
+  const [year,month,day]=today.split('-').map(Number);
+  const last=new Date(Date.UTC(year,month-2,0)).getUTCDate();
+  return new Date(Date.UTC(year,month-3,Math.min(day,last))).toISOString().slice(0,10);
+}
 export function dayPlus(date,n){
   const d=new Date(date+'T12:00:00Z');
   d.setUTCDate(d.getUTCDate()+n);

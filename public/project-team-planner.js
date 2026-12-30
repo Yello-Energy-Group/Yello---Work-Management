@@ -2,7 +2,7 @@ import {crewOptions} from './installation-crews.js';
 import {focusedInstallId} from './install-steps.js';
 import {bindRegisterScroll} from './admin-board.js';
 import {clientCardFields,openClientCard} from './project-client-card.js';
-import {makePlan,releasedJob,sydneyToday,dayPlus,teams,rosterOpen,rosterColumns,workloadTypes,workloadType} from './project-plan.js';
+import {scheduleCutoff,makePlan,releasedJob,sydneyToday,dayPlus,teams,rosterOpen,rosterColumns,workloadTypes,workloadType} from './project-plan.js';
 
 import {formatCrmDate} from './crm-standards.js';
 
@@ -27,6 +27,7 @@ function select(label,values,current){
   return '<select aria-label="'+label+'" data-choice="'+label+'"><option value="">Choose</option>'+values.map(v=>'<option'+(v===current?' selected':'')+'>'+v+'</option>').join('')+'</select>';
 }
 export function renderTeamPlanner(panel,root,records,visits,onQueue,working=false,exceptions={},replan,dayReasons={}){
+  const cutoff=scheduleCutoff();
   const focus=focusedInstallId();
   let month=(visits.find(v=>v.job.id===focus)?.date||sydneyToday()).slice(0,7);
   let filter='';
@@ -56,9 +57,9 @@ export function renderTeamPlanner(panel,root,records,visits,onQueue,working=fals
     const ofpBalance=r.contracts?.at(-1)?.price?.['OFP Balance'];
     const ofpValue=Number.isFinite(ofpBalance)?aud.format(ofpBalance):'—';
     const details='<button type="button" data-client="'+esc(r.id)+'" title="'+esc(info)+'">Details</button>';
-    const pull=working&&!r.installBooking&&!r.jobSchedule?.reason?select('Pull Team',groupNames.filter(team=>teams[team.slice(-1)].every(p=>!unavailable(p,v.date))),''):'<select aria-label="Pull Team in Project Job Schedule" disabled><option>—</option></select>';
+    const pull=working&&v.date>=cutoff&&!r.installBooking&&!r.jobSchedule?.reason?select('Pull Team',groupNames.filter(team=>teams[team.slice(-1)].every(p=>!unavailable(p,v.date))),''):'<select aria-label="Pull Team in Project Job Schedule" disabled><option>—</option></select>';
     const pending=v.job.step==='front-jobs-pick';
-    const editable=working&&!r.installBooking&&!r.projectCompletion;
+    const editable=working&&v.date>=cutoff&&!r.installBooking&&!r.projectCompletion;
     const status=pending?'Review':r.installBooking?'Booked':working&&r.jobSchedule?.reason?'Locked':'Approved';
     const decision='<td><select class="ps-decision" data-job-id="'+esc(r.id)+'" data-state="'+status+'" aria-label="Decision for '+client+'"><option value="" disabled selected>'+status+'</option><option value="review">Review job</option>'+
       (pending&&!working?'<option value="approve">Approved</option>':'')+
@@ -67,7 +68,7 @@ export function renderTeamPlanner(panel,root,records,visits,onQueue,working=fals
     const editButton=editable?'<button type="button" data-edit-job="'+esc(r.id)+'">Edit</button>':'';
     const main='<tr data-key="'+esc(key)+'">'+decision+'<td>'+esc(type)+'</td><td>'+esc(v.job.workType||'—')+'</td>'+dayCell(v.date)+dateCell+
       '<td>'+esc(load)+'</td><td>'+esc(days)+'</td><td>'+client+'</td><td>'+ofpValue+'</td><td>'+details+editButton+'</td>'+resourceCells(v.date,assigned)+'<td>'+pull+'</td></tr>';
-    return main+requests.map((request,i)=>'<tr class="ps-team-request" data-key="'+esc(key)+'"><td></td><td><input data-work="'+i+'" aria-label="Requested type of work" placeholder="Type of work" maxlength="120" value="'+esc(request.work)+'"></td><td>Team request</td>'+
+    return main+requests.map((request,i)=>'<tr class="ps-team-request" data-key="'+esc(key)+'"><td></td><td><input data-work="'+i+'" '+(v.date<cutoff?'disabled':'')+' aria-label="Requested type of work" placeholder="Type of work" maxlength="120" value="'+esc(request.work)+'"></td><td>Team request</td>'+
       dayCell(v.date)+dateCell+'<td></td><td>1</td><td>'+esc(name)+'</td><td></td><td>'+details+'</td>'+resourceCells(v.date,['','','',...groupNames.map(t=>t===request.team?t:'')])+'<td>'+esc(request.team)+'</td></tr>').join('');
   }
   function resourceCells(date,assignments=[]){
@@ -92,14 +93,14 @@ export function renderTeamPlanner(panel,root,records,visits,onQueue,working=fals
     const first=new Map();
     for(const v of visits){
       const r=clients.get(v.job.id);
-      if(!r||r.installBooking||r.projectCompletion||v.job.step==='front-jobs-pick'||first.has(r.id))continue;
+      if(v.date<cutoff||!r||r.installBooking||r.projectCompletion||v.job.step==='front-jobs-pick'||first.has(r.id))continue;
       first.set(r.id,v);
     }
     const proposals=makePlan([...clients.values()].filter(r=>!r.projectCompletion).map(releasedJob),sydneyToday(),exceptions)
       .filter(v=>v.job.step==='front-jobs-pick');
-    for(const v of proposals)if(!first.has(v.job.id))first.set(v.job.id,v);
+    for(const v of proposals)if(v.date>=cutoff&&!first.has(v.job.id))first.set(v.job.id,v);
     const bar=root.querySelector('.ps-allocation');
-    bar.innerHTML='<label>First work date<input type="date" min="'+sydneyToday()+'"></label>'+
+    bar.innerHTML='<label>First work date<input type="date" min="'+cutoff+'"></label>'+
       '<label>Client<select required></select></label><button type="submit">Allocate team</button>';
     const date=bar.querySelector('input'),client=bar.querySelector('select'),button=bar.querySelector('button');
     function syncAction(){
@@ -145,10 +146,16 @@ export function renderTeamPlanner(panel,root,records,visits,onQueue,working=fals
     }
     dates.forEach((input,i)=>{
       const v=entries[i],select=crews[i];
+      if(v.date<cutoff){
+        input.readOnly=true;
+        select.add(new Option(v.people.join(', '),JSON.stringify(v.people)));
+        validate();return;
+      }
+      input.min=cutoff;
       if(!i&&start)input.value=start;
       function refresh(){
         const current=select.value||JSON.stringify(v.people);
-        const options=availableCrews(v,input.value);
+        const options=input.value<cutoff?[]:availableCrews(v,input.value);
         select.replaceChildren(new Option(options.length?'Choose an available crew':'No crew available · Change date',''));
         for(const choice of options)select.add(new Option(choice.label,JSON.stringify(choice.people)));
         if([...select.options].some(o=>o.value===current))select.value=current;
@@ -273,12 +280,12 @@ export function renderTeamPlanner(panel,root,records,visits,onQueue,working=fals
     dialog.className='grid-dialog ps-day-dialog';
     dialog.setAttribute('aria-label','Unallocated day');
     const heading='<h3>Unallocated day · '+esc(formatCrmDate(date))+'</h3>';
-    dialog.innerHTML=heading+(off||!working
+    dialog.innerHTML=heading+(off||!working||date<cutoff
       ?'<p>'+esc(dayReasons[date]?.reason||(off?'All crews are off roster.':'Awaiting a reason in Project Job Schedule.'))+'</p><form method="dialog"><button autofocus>Close</button></form>'
       :'<form><label>Why is this day unallocated?<textarea required maxlength="500" name="reason">'+esc(dayReasons[date]?.reason)+'</textarea></label><p role="status"></p><button type="button">Cancel</button> <button type="submit">Save reason</button></form>');
     root.append(dialog);
     dialog.onclose=()=>dialog.remove();
-    if(off||!working){dialog.showModal();return;}
+    if(off||!working||date<cutoff){dialog.showModal();return;}
     dialog.querySelector('[type=button]').onclick=()=>dialog.close();
     dialog.querySelector('form').onsubmit=async event=>{
       event.preventDefault();event.stopPropagation();
@@ -311,7 +318,7 @@ export function renderTeamPlanner(panel,root,records,visits,onQueue,working=fals
     }).join('');
     const rows=body.join('')||'<tr><td>No matching work this month.</td>'+'<td></td>'.repeat(columnCount-1)+'</tr>';
     const title=working?'Project Job Schedule':'System Job Schedule';
-    const hint=working?'Select a client to review their proposal or allocate a crew. Only approved jobs appear in the schedule.':'Review system proposals and approve jobs for the Project Job Schedule.';
+    const hint=working?'Select a client to review their proposal or allocate a crew. Dates before '+formatCrmDate(cutoff)+' are read-only.':'Review system proposals and approve jobs for the Project Job Schedule.';
     const heading='<div class="ps-front-head"><div><h2>'+title+'</h2><p>'+hint+'</p></div><button type="button" data-queue>'+(working?'Schedule and calendar':'Job queue')+' <span aria-hidden="true">→</span></button></div>';
     const toolbarEnd='<div class="ps-key"><span>Assigned</span><span>Blocked</span><span>Approved day</span></div>';
     const sheetTitle=new Intl.DateTimeFormat('en-AU',{month:'long',year:'numeric',timeZone:'UTC'}).format(new Date(month+'-01T00:00:00Z'))+' · Team allocations';

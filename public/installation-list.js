@@ -2,7 +2,7 @@ import {bindRegisterScroll} from './admin-board.js';
 import {soldDate} from './admin-model.js';
 import {formatCrmDate} from './crm-standards.js';
 import {crewOptions} from './installation-crews.js';
-import {rosterOpen,releasedJob,makePlan,sydneyToday} from './project-plan.js';
+import {scheduleCutoff,rosterOpen,releasedJob,makePlan,sydneyToday} from './project-plan.js';
 
 const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const headings=['Client Name','Status','Contact Number','Email','Location','Work Type','Sale Date','Job Type','Creation Log','Last Update'];
@@ -66,7 +66,9 @@ export async function mountInstallationList(panel){
   }
   function open({r,job,state,original,visits,values,lock}){
     const pending=job.step==='front-jobs-pick',locked=state==='Locked',booked=state==='Booked';
-    const edit=!pending&&!locked&&!booked;
+    const cutoff=scheduleCutoff();
+    const archived=!pending&&visits.every(v=>v.date<cutoff);
+    const edit=!archived&&!pending&&!locked&&!booked;
     const choices=visits.map(v=>crewOptions(job,v));
     const dialog=document.createElement('dialog');
     dialog.className='grid-dialog ps-decision-dialog';
@@ -79,8 +81,8 @@ export async function mountInstallationList(panel){
         '<div class="ps-visit"><div>'+esc(v.work)+'<small>'+esc(v.people.join(', '))+'</small></div><strong>'+formatCrmDate(v.date)+'</strong></div>').join(''))+
       (!pending?'<a href="#install-management/job-scheduling/client/'+encodeURIComponent(r.id)+'">View in Project Job Schedule →</a>':'')+
       (lock?.reason?'<p>Locked by '+esc(lock.by)+' · '+esc(lock.reason)+'</p>':'')+
-      (booked?'<p>Client booking confirmed.</p>':pending?'':'<label>Reason for '+(locked?'unlocking':'locking')+'<textarea name="reason" maxlength="500" required></textarea></label>')+
-      '<p role="alert"></p><footer><button type="button">Close</button>'+(booked?'':'<button type="submit">'+(pending?'Approve for Projects':locked?'Unlock schedule':'Lock schedule')+'</button>')+'</footer></form>';
+      (archived?'<p>Schedules older than two months are read-only.</p>':booked?'<p>Client booking confirmed.</p>':pending?'':'<label>Reason for '+(locked?'unlocking':'locking')+'<textarea name="reason" maxlength="500" required></textarea></label>')+
+      '<p role="alert"></p><footer><button type="button">Close</button>'+(booked||archived?'':'<button type="submit">'+(pending?'Approve for Projects':locked?'Unlock schedule':'Lock schedule')+'</button>')+'</footer></form>';
     root.append(dialog);dialog.onclose=()=>dialog.remove();dialog.showModal();
     if(edit){
       const busy=new Map();
@@ -90,6 +92,12 @@ export async function mountInstallationList(panel){
       }
       dialog.querySelectorAll('fieldset').forEach((field,i)=>{
         const date=field.querySelector('input'),team=field.querySelector('select');
+        if(visits[i].date<cutoff){
+          date.readOnly=true;
+          team.replaceChildren(new Option(visits[i].people.join(', '),'0'));
+          return;
+        }
+        date.min=cutoff;
         const hint=document.createElement('small');
         field.append(hint);
         function refresh(){

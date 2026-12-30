@@ -4,7 +4,7 @@ import {dashboardData,dashboardScope,dashboardActivity} from './manager-dashboar
 import {bridgeApproval,bridgeSummary} from '../public/crossover-policy.js';
 import {installStep} from '../public/install-steps.js';
 import {crewOptions} from '../public/installation-crews.js';
-import {makePlan,releasedJob,sydneyToday,payTypes,rosterLeave,leaveTypes,absenceTypes,rosterColumns,rosterWorkers,rosterOpen} from '../public/project-plan.js';
+import {scheduleCutoff,makePlan,releasedJob,sydneyToday,payTypes,rosterLeave,leaveTypes,absenceTypes,rosterColumns,rosterWorkers,rosterOpen} from '../public/project-plan.js';
 import {collectionPlan,collectionEmail,emailConfigured,submitCollectionEmail} from './payment-collections.mjs';
 import {advanceGrid,gridDocumentLabels,sourceDocumentLabel} from '../public/grid-completion.js';
 import {gridStage} from '../public/grid-stages.js';
@@ -482,6 +482,8 @@ export async function handleClients(request,response,url,identity){
         if(!record)throw Error('Job not found.');
         if(['front-jobs-pick','schedule','unlock-schedule','handover-install'].includes(body.action)&&!installationApproved(record))
           throw Error('A current Systems Manager release is required before installation work.');
+        const cutoff=scheduleCutoff();
+        if(body.action==='unlock-schedule'&&currentSchedule(record)?.date<cutoff)throw Error('Schedules older than two months are read-only.');
         const next=updateJobWorkspace(record,body,jobContext,event);
         if(['front-jobs-pick','schedule','unlock-schedule'].includes(body.action)&&identity&&!['projects','company'].includes(dashboardScope(paymentContext)))
           throw Error('Only Projects or Company can change schedules.');
@@ -502,7 +504,12 @@ export async function handleClients(request,response,url,identity){
               const date=dates[i];
               if(typeof date!=='string'||!/^\d{4}-\d{2}-\d{2}$/.test(date)||new Date(date).toJSON()?.slice(0,10)!==date)
                 throw Error('Choose valid visit dates.');
-              if(date!==visit.date&&date<sydneyToday())throw Error('Choose a current or future date.');
+              if(visit.date<cutoff||date<cutoff){
+                if(date!==visit.date||!current.some(v=>v.date>=cutoff)||
+                    (body.visitCrews!==undefined&&JSON.stringify(body.visitCrews[i])!==JSON.stringify(visit.people)))
+                  throw Error('Dates before '+cutoff+' are read-only.');
+                return {...visit,status:'Aligned'};
+              }
               if(i&&date<=dates[i-1])throw Error('Keep visits in sequence on separate dates.');
               const options=crewOptions(jobs.find(j=>j.id===id),visit);
               const choice=body.visitCrews===undefined?visit:options.find(o=>JSON.stringify(o.people)===JSON.stringify(body.visitCrews?.[i]));
@@ -555,6 +562,7 @@ export async function handleClients(request,response,url,identity){
       if(typeof date!=='string'||!/^\d{4}-\d{2}-\d{2}$/.test(date)||new Date(date).toJSON()?.slice(0,10)!==date||
         typeof reason!=='string'||!reason.trim()||reason.trim().length>500)throw Error('Enter a valid date and a reason of up to 500 characters.');
       const task=queue.then(async()=>{
+        if(date<scheduleCutoff())throw Error('Dates older than two months are read-only.');
         if((dayReasons[date]?.at||'')!==previous)throw Error('This reason has changed. Refresh the register before editing.');
         const entry={reason:reason.trim(),by:context.actor||context.userId||context.role,at:new Date().toISOString()};
         const next={...dayReasons,[date]:entry};

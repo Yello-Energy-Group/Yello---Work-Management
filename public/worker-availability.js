@@ -8,7 +8,7 @@ export async function mountAvailability(panel){
   root.className='adm project-schedule ps-roster';
   panel.replaceChildren(root);
   root.textContent='Loading team availability…';
-  const today=sydneyToday();
+  const today=sydneyToday(),firstMonth='2015-01';
   let month=today.slice(0,7),worker='',view='Month',days={},jobs=[];
   async function load(){
     const res=await fetch('/api/job-management',{cache:'no-store'});
@@ -24,7 +24,7 @@ export async function mountAvailability(panel){
     const weeks=[];
     for(let d=start;d===start||d.startsWith(month);d=dayPlus(d,7))weeks.push(d);
     const week=weeks[Number(view.slice(5))-1];
-    const from=week||(view==='Today'?today:first);
+    const from=week&&week<firstMonth+'-01'?firstMonth+'-01':week||(view==='Today'?today:first);
     const until=week?dayPlus(week,7):view==='Today'?dayPlus(today,1):dayPlus(first,new Date(Date.UTC(+month.slice(0,4),+month.slice(5),0)).getUTCDate());
     const fmt=new Intl.DateTimeFormat('en-AU',{weekday:'short',day:'numeric',month:'short',timeZone:'UTC'});
     const label=d=>fmt.format(new Date(d));
@@ -57,7 +57,7 @@ export async function mountAvailability(panel){
     }
     root.innerHTML='<div class="ps-front-head"><div><h2>Team Availability</h2><p>Status and Pay Type save automatically. Press Enter or leave Notes to save.</p></div></div>'+
       '<section class="adm-kpis">'+Object.entries(counts).map(([name,n])=>'<div class="adm-total"><span>'+name+'</span><strong>'+n+'</strong></div>').join('')+'</section>'+
-      '<div class="ps-tools"><label>Month<input type="month" value="'+month+'"></label><label>Worker<select><option value="">All workers</option>'+
+      '<div class="ps-tools"><label>Month<input type="month" min="'+firstMonth+'" value="'+month+'"></label><label>Worker<select><option value="">All workers</option>'+
       rosterWorkers.map(w=>'<option '+(worker===w?'selected':'')+'>'+w+'</option>').join('')+'</select></label>'+
       '<div class="ps-periods" role="group" aria-label="Availability view">'+options.map(v=>'<button data-view="'+v+'" aria-pressed="'+(view===v)+'">'+v+'</button>').join('')+'</div></div>'+
       '<p role="status">'+esc(message||label(from)+(from===dayPlus(until,-1)?'':' – '+label(dayPlus(until,-1))))+'</p>'+
@@ -74,7 +74,7 @@ export async function mountAvailability(panel){
     }
     tools.querySelector('input').onchange=e=>{
       if(!e.target.value||guard()){e.target.value=month;return;}
-      month=e.target.value;view='Month';draw();
+      month=e.target.value<firstMonth?firstMonth:e.target.value;view='Month';draw();
     };
     tools.querySelector('select').onchange=e=>{
       if(guard()){e.target.value=worker;return;}

@@ -7,6 +7,18 @@ export function crewOptions(job,visit){
     return crewOptions(job,{...visit,people:job.battery?['Matt']:['Matt',...teams.A]});
   }
   const choices=[{label:current.join(', '),people:current}];
+  const alternatives={
+    'cable run':[['Anil','Pritom'],['Anil','Noor']],
+    'rectification electrician':[['Matt'],['Shane']],
+    'rectification team':[['Anil'],['Venus'],['Kush']],
+    'warehouse':[['Noor'],['Pritom']]
+  }[visit.work.toLowerCase()];
+  if(alternatives){
+    for(const people of alternatives){
+      if(people.length===current.length&&people.join()!==current.join())choices.push({label:people.join(', '),people});
+    }
+    return choices;
+  }
   if(visit.work!=='Installation'&&!visit.work.startsWith('PV installation'))return choices;
   const electrician=current.find(p=>['Matt','Shane','Scott'].includes(p));
   const simple=current.length===(electrician?4:3)&&Object.values(teams).some(group=>group.every(p=>current.includes(p)));

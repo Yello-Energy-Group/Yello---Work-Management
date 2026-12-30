@@ -227,3 +227,14 @@ main:has(.ps-front-head) #module-panel {padding:16px}
 .ps-roster .adm-scroll td:nth-child(5) select {background:white;min-width:142px}
 .ps-roster .adm-scroll td select {cursor:pointer}
 .ps-roster .adm-scroll tr[data-error] select {outline:2px solid #be3a32}
+
+.ps-allocation {display:flex;align-items:center;gap:14px;padding:12px 14px;border:1px solid #efbd90;border-radius:8px;background:#fff6ec;margin-bottom:14px;flex-wrap:wrap}
+.ps-allocation label {display:grid;gap:5px;font-size:12px;font-weight:650;text-align:center}
+.ps-allocation label:last-of-type {flex:1;min-width:min(260px,100%)}
+.ps-allocation :is(input,select) {width:100%;min-width:0;height:38px}
+.ps-allocation button {align-self:end;background:#ff7900;color:#301400;height:38px;border:0;padding:0 20px}
+.ps-allocation a {margin-left:auto;color:#853600;font-weight:650}
+.ps-crew-visit {display:grid;gap:10px;min-width:0;padding:12px;border:1px solid #efbd90;border-radius:8px;background:#fff8f1}
+.ps-crew-visit legend {font-weight:bold;color:#753300}
+.ps-crew-visit label {grid-template-columns:110px minmax(0,1fr);align-items:center}
+.ps-crew-visit :is(select,input) {width:100%;min-width:0}

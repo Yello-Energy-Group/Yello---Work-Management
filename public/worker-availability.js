@@ -1,4 +1,4 @@
-import {dayPlus,monday,dayNotes,rosterWorkers,rosterFor,rosterOpen,sydneyToday,releasedJob,makePlan} from './project-plan.js';
+import {dayPlus,monday,defaultPay,payTypes,rosterFields,rosterNote,rosterWorkers,rosterFor,rosterOpen,sydneyToday,releasedJob,makePlan} from './project-plan.js';
 import {bindRegisterScroll} from './admin-board.js';
 
 const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -30,38 +30,37 @@ export async function mountAvailability(panel){
     const options=['Month','Today',...weeks.map((_,i)=>'Week '+(i+1))];
     const workers=rosterWorkers.filter(w=>!worker||worker===w);
     const visits=makePlan(jobs,today,days);
-    const counts={Open:0,Blocked:0,'RDO – Leave':0,'RDO – Sick':0,'Weather Paid':0,'Weather Unpaid':0,'Public Holiday':0,'Day Off – No Pay':0};
+    const counts=Object.fromEntries(Object.keys(defaultPay).map(s=>[s,0]));
     const rows=[];
     for(let date=from;date<until;date=dayPlus(date,1)){
       for(const w of workers){
         const entry=days[date]?.[w]||days[date]?.[rosterFor(w)];
         const open=rosterOpen(w,date,days);
-        const status=open?'Open':entry?.types?.join(', ')||'Blocked';
-        const note=entry?.note??entry?.reason??dayNotes[status]??'';
+        const {status,pay}=rosterFields(open,entry);
+        const note=entry?.note??entry?.reason??rosterNote(status,pay);
         const team=rosterFor(w)===w?'Electricians':rosterFor(w);
         const visit=visits.find(v=>v.date===date&&v.people.includes(w));
-        const key=status==='Sick Day'?'RDO – Sick':status;
-        counts[Object.hasOwn(counts,key)?key:'Blocked']++;
-        const disabled=date<today?' disabled':'';
+        counts[status]=(counts[status]||0)+1;
         const id=esc(w+' · '+label(date));
-        const statuses=Object.keys(dayNotes);
+        const statuses=Object.keys(defaultPay);
         if(!statuses.includes(status))statuses.push(status);
         rows.push('<tr data-date="'+date+'" data-worker="'+w+'" data-open="'+open+'" '+(date===today?'aria-current="date"':'')+'>'+
           '<td><span>'+label(date)+'</span></td><td><span>Week '+(weeks.indexOf(monday(date))+1)+'</span></td>'+
           '<td><span>'+w+'<small>'+team+'</small></span></td>'+
-          '<td><select aria-label="Status · '+id+'"'+disabled+'>'+statuses.map(s=>'<option'+(status===s?' selected':'')+'>'+esc(s)+'</option>').join('')+'</select></td>'+
-          '<td><div class="ps-note"><input aria-label="Notes · '+id+'" maxlength="500" title="'+esc(note)+'" value="'+esc(note)+'"'+disabled+'>'+
+          '<td><select aria-label="Status · '+id+'">'+statuses.map(s=>'<option'+(status===s?' selected':'')+'>'+esc(s)+'</option>').join('')+'</select></td>'+
+          '<td><select aria-label="Pay Type · '+id+'">'+payTypes.map(p=>'<option'+(pay===p?' selected':'')+'>'+p+'</option>').join('')+'</select></td>'+
+          '<td><div class="ps-note"><input aria-label="Notes · '+id+'" maxlength="500" title="'+esc(note)+'" value="'+esc(note)+'">'+
           '<button hidden type="button">Save</button></div>'+(visit?'<small>'+esc(visit.job.name)+'</small>':'')+'</td></tr>');
       }
     }
-    root.innerHTML='<div class="ps-front-head"><div><h2>Team Availability</h2><p>Change a status or note, then save the row. Past dates are read-only.</p></div></div>'+
+    root.innerHTML='<div class="ps-front-head"><div><h2>Team Availability</h2><p>Status and Pay Type save automatically. Press Enter or leave Notes to save.</p></div></div>'+
       '<section class="adm-kpis">'+Object.entries(counts).map(([name,n])=>'<div class="adm-total"><span>'+name+'</span><strong>'+n+'</strong></div>').join('')+'</section>'+
       '<div class="ps-tools"><label>Month<input type="month" value="'+month+'"></label><label>Worker<select><option value="">All workers</option>'+
       rosterWorkers.map(w=>'<option '+(worker===w?'selected':'')+'>'+w+'</option>').join('')+'</select></label>'+
       '<div class="ps-periods" role="group" aria-label="Availability view">'+options.map(v=>'<button data-view="'+v+'" aria-pressed="'+(view===v)+'">'+v+'</button>').join('')+'</div></div>'+
       '<p role="status">'+esc(message||label(from)+(from===dayPlus(until,-1)?'':' – '+label(dayPlus(until,-1))))+'</p>'+
-      '<div class="adm-top"><div></div></div><div class="adm-scroll" tabindex="0"><table><thead><tr><th colspan="5">Availability</th></tr>'+
-      '<tr><th>Date</th><th>Week</th><th>Member Name</th><th>Status</th><th>Notes</th></tr></thead><tbody>'+rows.join('')+'</tbody></table></div>';
+      '<div class="adm-top"><div></div></div><div class="adm-scroll" tabindex="0"><table><thead><tr><th colspan="6">Availability</th></tr>'+
+      '<tr><th>Date</th><th>Week</th><th>Member Name</th><th>Status</th><th>Pay Type</th><th>Notes</th></tr></thead><tbody>'+rows.join('')+'</tbody></table></div>';
     const tools=root.querySelector('.ps-tools');
     const scroller=root.querySelector('.adm-scroll');
     const info=root.querySelector('[role=status]');
@@ -91,40 +90,70 @@ export async function mountAvailability(panel){
     else if(current&&view==='Month')scroller.scrollTop=current.offsetTop-scroller.querySelector('tbody').offsetTop;
     for(const row of scroller.querySelectorAll('tbody tr')){
       const {date,worker:resource}=row.dataset;
-      const select=row.querySelector('select'),input=row.querySelector('input'),save=row.querySelector('button');
-      if(select.disabled)continue;
-      let prior=days[date]?.[resource];
-      let original=select.value;
+      const [select,pay]=row.querySelectorAll('select');
+      const input=row.querySelector('input'),save=row.querySelector('button');
+      let prior=days[date]?.[resource],saving=false,queued=false;
+      const read=()=>({status:select.value,payType:pay.value,reason:input.value.trim()});
+      let saved=read(),auto=rosterNote(select.value,pay.value);
       function dirty(){
-        save.hidden=select.value===original&&input.value===input.defaultValue;
+        save.hidden=!saving&&JSON.stringify(read())===JSON.stringify(saved);
         input.title=input.value;
         row.dataset.open=select.value==='Open';
       }
-      select.onchange=()=>{
-        if(select.value===original)input.value=input.defaultValue;
-        else input.value=dayNotes[select.value]||'';
-        dirty();
-      };
+      function change(){
+        if(this===select)pay.value=defaultPay[select.value]||'Unspecified';
+        const next=rosterNote(select.value,pay.value);
+        if(!input.value.trim()||input.value===auto)input.value=next;
+        auto=next;dirty();persist();
+      }
+      select.onchange=pay.onchange=change;
       input.oninput=dirty;
-      input.onkeydown=e=>{if(e.key==='Escape'){input.value=input.defaultValue;select.value=original;dirty();}if(e.key==='Enter'&&!save.hidden)save.click();};
-      save.onclick=async()=>{
-        const open=select.value==='Open';
-        const types=open?[]:select.value.split(', ');
-        const reason=input.value.trim()||dayNotes[select.value]||'';
-        if(open&&!reason){info.textContent='Enter a reason to open this day.';input.focus();return;}
-        select.disabled=input.disabled=save.disabled=true;
+      input.onchange=()=>persist();
+      input.onkeydown=e=>{
+        if(e.key==='Escape'){input.value=saved.reason;dirty();}
+        if(e.key==='Enter')persist();
+      };
+      save.onclick=()=>persist();
+      async function persist(){
+        if(saving){queued=true;return;}
+        const draft=read();
+        if(JSON.stringify(draft)===JSON.stringify(saved))return;
+        const {status,payType,reason}=draft;
+        const open=status==='Open',types=open?[]:status.split(', ');
+        saving=true;save.disabled=true;save.textContent='Saving…';dirty();
         try{
           const res=await fetch('/api/roster-exceptions',{method:'POST',headers:{'Content-Type':'application/json'},
-            body:JSON.stringify({date,resource,open,types,reason,previous:prior?.at||''})});
+            body:JSON.stringify({date,resource,open,types,payType,reason,previous:prior?.at||''})});
           const data=await res.json();
           if(!res.ok)throw Error(data.error||'Could not save availability.');
-          days=data.rosterExceptions;
-          const message=resource+' · '+label(date)+' · '+select.value+' saved';
-          save.hidden=true;
-          if(!pending())draw(message,true);
-          else {info.textContent=message;prior=days[date][resource];original=select.value;input.defaultValue=input.value;select.disabled=input.disabled=save.disabled=false;}
-        }catch(error){info.textContent=error.message;select.disabled=input.disabled=save.disabled=false;}
-      };
+          prior=data.rosterExceptions[date][resource];
+          (days[date]??={})[resource]=prior;
+          counts[saved.status]--;counts[status]++;
+          root.querySelectorAll('.adm-total strong').forEach((n,i)=>n.textContent=Object.values(counts)[i]);
+          saved=draft;row.removeAttribute('data-error');
+          info.textContent=resource+' · '+label(date)+' · '+status+' · '+payType+' saved';
+          const updated=makePlan(jobs,today,days);
+          const assignments=new Map();
+          for(const v of updated)for(const p of v.people)assignments.set(v.date+p,v.job.name);
+          for(const tr of scroller.querySelectorAll('tbody tr')){
+            const cell=tr.lastElementChild,name=assignments.get(tr.dataset.date+tr.dataset.worker);
+            const tag=cell.querySelector('small');
+            if(name)(tag||cell.appendChild(document.createElement('small'))).textContent=name;
+            else tag?.remove();
+          }
+        }catch(error){
+          info.textContent=resource+' · '+label(date)+' · '+error.message;
+          if(!queued){
+            select.value=saved.status;pay.value=saved.payType;
+            if(input.value.trim()===reason)input.value=saved.reason;
+            auto=rosterNote(select.value,pay.value);
+            row.setAttribute('data-error','');
+          }
+        }finally{
+          saving=false;save.disabled=false;save.textContent='Save';dirty();
+          if(queued){queued=false;persist();}
+        }
+      }
     }
   }
   try{await load();draw();}catch(error){root.textContent=error.message;}

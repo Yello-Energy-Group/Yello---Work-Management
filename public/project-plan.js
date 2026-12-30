@@ -22,7 +22,25 @@ export const dayNotes={
   'Public Holiday':'Public Holiday','Day Off – No Pay':'Technician day off given'
 };
 export const leaveTypes={'RDO – Leave':'Annual Leave','RDO – Sick':'Sick Leave','Weather Paid':'Annual Leave','Sick Day':'Sick Leave'};
-export const absenceTypes=[...Object.keys(dayNotes).filter(t=>t!=='Open'),'RDO','Sick Day','Weather'];
+export const defaultPay={Open:'Paid',Blocked:'Unspecified',RDO:'Annual Leave',Weather:'Paid','Public Holiday':'Paid','Day Off':'No Pay'};
+export const payTypes=['Unspecified','Paid','No Pay','Annual Leave','Sick Leave'];
+export function rosterFields(open,entry){
+  const type=entry?.types?.join(', ');
+  const status=open?'Open':type?.startsWith('RDO')||type==='Sick Day'?'RDO':
+    type?.startsWith('Weather')?'Weather':type==='Day Off – No Pay'?'Day Off':type||'Blocked';
+  const pay=entry?.payType??(type==='Weather Unpaid'?'No Pay':type==='Weather Paid'?'Paid':leaveTypes[type]||defaultPay[status]||'Unspecified');
+  return {status,pay};
+}
+export function rosterLeave(status,pay){
+  if(pay==='Annual Leave'||pay==='Sick Leave')return pay;
+  if(status==='Weather'&&pay==='Paid')return 'Annual Leave';
+}
+export function rosterNote(status,pay){
+  if(status==='Weather'&&pay==='No Pay')return dayNotes['Weather Unpaid'];
+  if(status==='Day Off'&&pay==='No Pay')return dayNotes['Day Off – No Pay'];
+  return rosterLeave(status,pay)||dayNotes[status]||'';
+}
+export const absenceTypes=[...Object.keys(dayNotes).filter(t=>t!=='Open'),'RDO','Sick Day','Weather','Day Off'];
 export const rosterColumns=['Matt','Shane','Scott','Team A','Team B'];
 export const rosterWorkers=[...Object.keys(electricDays),...teams.A,...teams.B];
 export function rosterFor(person){

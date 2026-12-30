@@ -5,15 +5,15 @@ import {crewOptions} from './installation-crews.js';
 import {releasedJob,makePlan,sydneyToday} from './project-plan.js';
 
 const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-const headings=['Client Name','Contact Number','Email','Location','Work Type','Sale Date','Job Type','Creation Log','Last Update'];
-const states=['All clients','Review','Approved','Locked','Booked'];
+const headings=['Client Name','Status','Contact Number','Email','Location','Work Type','Sale Date','Job Type','Creation Log','Last Update'];
+const states=['All clients','Proposed','Approved','Locked','Booked'];
 const shortDate=value=>value&&Number.isFinite(Date.parse(value))?
   new Intl.DateTimeFormat('en-AU',{timeZone:'Australia/Sydney',day:'numeric',month:'short',year:'2-digit'}).format(new Date(value)):'Not recorded';
 function listRow(r,visits){
   const f=r.fields,job=releasedJob(r),release=r.crossover.submission;
   const lock=r.jobSchedule?.submissionId===release.id?r.jobSchedule:null;
   const original=r.projectPick?.submissionId===release.id&&r.projectPick.proposal||visits;
-  const state=r.installBooking?'Booked':lock?.reason?'Locked':job.step==='front-jobs-pick'?'Review':'Approved';
+  const state=r.installBooking?'Booked':lock?.reason?'Locked':job.step==='front-jobs-pick'?'Proposed':'Approved';
   const updated=[release.at,f['Last Update'],f['Last Activity'],...(r.events||[]).map(e=>e.at)]
     .filter(d=>Number.isFinite(Date.parse(d))).sort((a,b)=>Date.parse(b)-Date.parse(a))[0];
   const values=[f['Client Name']||f['Preferred Name'],f['Contact Number']||f['Contact 1'],f.Email||f['Email 1'],f.Location||f.Suburb,
@@ -44,15 +44,15 @@ export async function mountInstallationList(panel){
     const inState=(row,state)=>state==='All clients'||row.state===state;
     const visible=matches.filter(row=>inState(row,filter));
     const body=visible.map(({r,state,values})=>'<tr><td><button class="ps-name" data-client="'+esc(r.id)+'">'+esc(values[0])+'</button>'+
-      '<small data-state="'+state+'">'+state+'</small></td>'+
-      values.slice(1).map(value=>'<td>'+esc(value||'Not recorded')+'</td>').join('')+'</tr>').join('');
-    root.innerHTML='<div class="ps-front-head"><div><h2>List View</h2><p>Select a client to review the system proposal and schedule the team.</p></div>'+
+      '</td><td><span data-state="'+state+'">'+state+'</span></td>'+
+      values.slice(1).map(value=>'<td><span>'+esc(value||'Not recorded')+'</span></td>').join('')+'</tr>').join('');
+    root.innerHTML='<div class="ps-front-head"><div><h2>List View</h2><p>Select a client to choose the team and lock the date.</p></div>'+
       '<a href="#install-management/front-jobs-pick">System Job Schedule →</a></div>'+
       '<section class="adm-kpis" aria-label="Installation schedule">'+states.map(state=>'<button data-filter="'+state+'" aria-pressed="'+(filter===state)+'"><span>'+state+'</span><strong>'+matches.filter(row=>inState(row,state)).length+'</strong></button>').join('')+'</section>'+
       '<form class="ps-tools"><label>Work month<select name="month"><option value="">All months</option>'+months.map(m=>'<option value="'+m+'" '+(month===m?'selected':'')+'>'+new Intl.DateTimeFormat('en-AU',{month:'long',year:'numeric',timeZone:'UTC'}).format(new Date(m+'-01'))+'</option>').join('')+'</select></label>'+
       '<label>Client name, contact number, email or location<input type="search" name="query" value="'+esc(query)+'"></label><button>Search</button><button type="button" data-clear>Clear</button></form>'+
       '<p role="status">'+esc(message)+' '+visible.length+' of '+rows.length+' clients · '+filter+'</p>'+
-      '<div class="adm-top"><div></div></div><div class="adm-scroll" tabindex="0"><table><thead><tr><th colspan="4">Client details</th><th colspan="3">Installation</th><th colspan="2">Activity</th></tr><tr>'+
+      '<div class="adm-top"><div></div></div><div class="adm-scroll" tabindex="0"><table><thead><tr><th colspan="5">Client details</th><th colspan="3">Installation</th><th colspan="2">Activity</th></tr><tr>'+
       headings.map(h=>'<th scope="col">'+h+'</th>').join('')+'</tr></thead><tbody>'+body+'</tbody></table></div>';
     root.querySelector('form').onsubmit=e=>{
       e.preventDefault();const form=new FormData(e.target);
@@ -64,7 +64,7 @@ export async function mountInstallationList(panel){
     bindRegisterScroll(root);panel._adminResize=root._adminResize;
   }
   function open({r,job,state,original,visits,values,lock}){
-    const pending=state==='Review',locked=state==='Locked',booked=state==='Booked';
+    const pending=job.step==='front-jobs-pick',locked=state==='Locked',booked=state==='Booked';
     const edit=!pending&&!locked&&!booked;
     const choices=visits.map(v=>crewOptions(job,v));
     const dialog=document.createElement('dialog');

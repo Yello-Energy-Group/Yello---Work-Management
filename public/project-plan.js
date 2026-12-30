@@ -1,5 +1,5 @@
 import {installStep} from './install-steps.js';
-export const teams = {A:['Anil','Lucas','Mahmood'],B:['Venus','Kush','Noor']};
+export const teams = {A:['Anil','Pritom','New Guy'],B:['Venus','Kush','Noor']};
 export const workloadTypes=['Install','Cable Run','Rectification Team','Rectification Electrician','Warehouse'];
 export function workloadType(work){
   if(/^cable run$/i.test(work))return 'Cable Run';
@@ -18,13 +18,12 @@ export const monday=date=>dayPlus(date,-((weekday(date)+6)%7));
 export const confirmable=(date,today)=>date>=today && date<dayPlus(monday(today),14);
 export const absenceTypes=['Blocked','RDO','Sick Day','Weather'];
 export const rosterColumns=['Matt','Shane','Scott','Team A','Team B'];
-export const rosterWorkers=[...Object.keys(electricDays),...teams.A,...teams.B,'Pritom'];
+export const rosterWorkers=[...Object.keys(electricDays),...teams.A,...teams.B];
 export function rosterFor(person){
   const name=String(person).trim().toLowerCase();
   if(name==='matthew')return 'Matt';
   for(const resource of rosterColumns)if(resource.toLowerCase()===name)return resource;
   for(const [team,members] of Object.entries(teams))if(members.some(p=>p.toLowerCase()===name))return 'Team '+team;
-  if(name==='pritom')return 'Pritom';
   return null;
 }
 export function rosterOpen(person,date,exceptions={}){
@@ -61,7 +60,7 @@ export function makePlan(jobs,today,exceptions={}){
       const pv=work==='Installation'&&!battery;
       const complex=pv&&(job.kw>=15||/terracotta/i.test(job.roof||''));
       const helpers=job.kw>=20?3:job.removalCount>=20?2:1;
-      const crews=complex?[['Venus','Kush','Lucas',...['Noor','Pritom','Mahmood'].slice(0,helpers)]]:[teams.A,teams.B];
+      const crews=complex?[['Venus','Kush','Anil',...['Noor','Pritom','New Guy'].slice(0,helpers)]]:[teams.A,teams.B];
       const duration=pv&&job.kw>=30?3:1;
       if(earliest<today&&!job.sample)earliest=today;
       for(let date=earliest;;date=dayPlus(date,1)){

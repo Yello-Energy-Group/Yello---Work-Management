@@ -224,3 +224,11 @@ main:has(.ps-front-head) #module-panel {padding:16px}
 .ps-roster fieldset label:first-of-type {grid-column:1/-1}
 .ps-roster fieldset label:has(:checked) {background:#fff3e6;border-color:#e57518}
 .ps-roster fieldset input[type=checkbox] {width:16px;height:16px;accent-color:#853600}
+
+.ps-roster .ps-tools input[type=month] {width:170px}
+.ps-roster .ps-periods {display:flex;gap:6px;margin-left:auto;white-space:nowrap}
+.ps-roster .ps-periods button[aria-pressed=true] {background:var(--pack-orange);color:var(--pack-ink);border-color:var(--pack-orange)}
+.ps-roster .adm-scroll thead tr:first-child th:first-child {background:#853600}
+.ps-roster .adm-scroll thead tr:nth-child(2) th:first-child {position:sticky;left:0;border-right:1px solid #356878}
+.ps-roster .adm-scroll td.ps-note {max-width:35vw;white-space:pre-wrap;overflow-wrap:anywhere;text-align:left}
+.ps-roster .adm-scroll button[data-edit] {width:auto;background:#fff3e6;color:#753300;border-color:#efc49e}

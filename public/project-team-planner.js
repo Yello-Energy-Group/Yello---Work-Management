@@ -39,7 +39,7 @@ export function renderTeamPlanner(panel,root,records,visits,onQueue,working=fals
     const groupNames=['Team A','Team B'];
     const assigned=['Matt','Shane','Scott'].map(p=>v.people.includes(p)?p:'');
     for(const members of Object.values(teams))assigned.push(v.people.filter(p=>members.includes(p)).join(', '));
-    const technicians=new Set([...Object.values(teams).flat(),'Pritom']);
+    const technicians=new Set(Object.values(teams).flat());
     const crewSize=v.people.filter(person=>technicians.has(person)).length;
     const load=(working&&draft['Load Type'])||(crewSize===3?'3':crewSize>3&&crewSize<=6?'3+'+(crewSize-3):'');
     const requests=working&&!r.installBooking&&!r.jobSchedule?.reason?(draft.requests|| (groupNames.includes(draft['Pull Team'])?[{team:draft['Pull Team'],work:''}]:[])):[];

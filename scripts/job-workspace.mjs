@@ -98,15 +98,10 @@ export function updateJobWorkspace(record,body,context,event){
     const version=record.contracts.at(-1).version;
     next.jobSignOff={...entry,by:reviewer,reviewerId:context.userId,text:notes,orderVersion:version,completionAt:record.projectCompletion.at};
     event(next,{...context,actor:reviewer},'Job Management',`Final project assessment signed off for order V${version}. Job closed.`,at);
-  }else if(['front-jobs-pick','allocate-team','handover-install'].includes(body.action)){
+  }else if(['front-jobs-pick','handover-install'].includes(body.action)){
     if(context.role!=='management'||!submitted(record)||installStep(record)!==body.action)throw Error('This job is not ready for this step.');
     const submissionId=record.crossover.submission.id;
     if(body.action==='front-jobs-pick')next.projectPick={...entry,submissionId};
-    if(body.action==='allocate-team'){
-      const crew=typeof body.crew==='string'?body.crew.trim():'';
-      if(!crew||crew.length>200)throw Error('Enter the assigned crew.');
-      next.installTeam={...entry,submissionId,bookingAt:record.installBooking.at,crew};
-    }
     if(body.action==='handover-install'){
       const note=typeof body.note==='string'?body.note.trim():'';
       if(!note||note.length>1000)throw Error('Enter the handover notes.');

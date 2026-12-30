@@ -86,7 +86,7 @@ export function managerWork(records,payments,rosterExceptions={},today=sydneyTod
     const {r,step,status,next,tags,date,crew}=job;
     const dest=step;
     task(r,'projects','Installation',status,next,'#install-management/'+dest+'/client/'+encodeURIComponent(r.id),
-      {date,owner:crew,risk:tags.includes('risk'),notification:tags.some(t=>['pick','calls','risk','crew','handover'].includes(t))});
+      {date,owner:crew,risk:tags.includes('risk'),notification:tags.some(t=>['pick','calls','risk','handover'].includes(t))});
   }
   for(const r of released)if(r.installHandover?.completionAt&&r.installHandover.completionAt===r.projectCompletion?.at)
     task(r,'projects','Installation','Completed','Installation handed over','#install-management/handover-install/client/'+encodeURIComponent(r.id),{date:r.installHandover.at,owner:r.installHandover.by,done:true});

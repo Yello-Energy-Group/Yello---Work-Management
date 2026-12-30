@@ -131,10 +131,11 @@ try{
   assert.equal((await request(workspacePath,{...unlock,revision:booked.value.record.revision,reason:'Booked'})).status,400);
   assert.equal((await request('/api/activity/preview-18')).value.events.filter(e=>e.type==='communication'&&e.source==='Job Booking'&&e.status.startsWith('Draft')).length,2);
   assert.equal((await request(bookingPath,{revision:job.revision,date:currentDay})).status,400,'Stale booking must not change the job');
-  const team=await request(workspacePath,{action:'allocate-team',revision:booked.value.record.revision,crew:'Sample crew'});
-  assert.equal(team.status,200,team.value.error);
+  const {installStep}=await import('../public/install-steps.js');
+  assert.equal(installStep(booked.value.record),'installation');
+  assert.equal(booked.value.record.jobSchedule.crew,lock.crew);
   let payment=(await request(paymentPath)).value.record;
-  assert.equal(payment.status,'Install Scheduled');assert.equal(payment.bookedDate,currentDay);
+  assert.equal(payment.status,'Install Scheduled');assert.equal(payment.bookedDate,finish.date);
   assert.equal((await request('/api/payments')).value.records.filter(r=>r.id===job.id).length,1);
   const pay=async(body,suffix='')=>{
     const out=await request(paymentPath+suffix,{revision:payment.revision,...body});

@@ -178,7 +178,7 @@ main:has(.ps-front-head) #module-panel {padding:16px}
 .ps-roster .adm-scroll button[data-confirmed=true][data-open=true] {background:#cbe8ff;color:#143d63;border-color:#8aa6b5}
 .ps-roster .adm-scroll button:enabled:hover {outline:2px solid #ff7200}
 
-/* Keep all eight Install Management tabs aligned across steps. */
+/* Keep Install Management tabs aligned across steps. */
 .module-tabs:has([data-route^="install-management/"]) {
   display:grid;
   grid-auto-flow:column;

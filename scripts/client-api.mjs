@@ -481,7 +481,6 @@ export async function handleClients(request,response,url,identity){
         const record=records.find(r=>r.id===id&&accessible(r));
         if(!record)throw Error('Job not found.');
         const next=updateJobWorkspace(record,body,jobContext,event);
-        if(body.action==='allocate-team')checkCrewAvailability(records,id,record.installBooking.date,body.crew);
         if(['front-jobs-pick','schedule','unlock-schedule'].includes(body.action)&&identity&&!['projects','company'].includes(dashboardScope(paymentContext)))
           throw Error('Only Projects or Company can change schedules.');
         if(['front-jobs-pick','schedule'].includes(body.action)){

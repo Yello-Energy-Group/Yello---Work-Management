@@ -148,7 +148,7 @@ export function mountManagers(panel,navigate){
     const roster=body.querySelector('.mgr-week div');
     if(roster)roster.innerHTML='<table><thead><tr><th>Work date</th>'+rosterColumns.map(name=>'<th>'+name+'</th>').join('')+'</tr></thead><tbody>'+
       week.map(d=>'<tr><td>'+formatCrmDate(d.date)+'</td>'+d.resources.map(v=>'<td data-slot="'+v+'">'+v+'</td>').join('')+'</tr>').join('')+'</tbody></table>'+
-      '<small>Includes proposed allocations. A team is marked in use when any member is allocated.</small> <a href="#install-management/front-jobs-pick">Open Front Jobpack</a>';
+      '<small>Includes proposed allocations. A team is marked in use when any member is allocated.</small> <a href="#install-management/front-jobs-pick">Open System Job Schedule</a>';
   }
   function draw(){
     const q=state.query.trim().toLowerCase();

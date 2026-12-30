@@ -117,5 +117,5 @@ export function releasedJob(r){
     workType:f['Work Type']||((parseFloat(f['System Size'])>=15||/terracotta/i.test(f['Roof Type']||''))?'Complex':f['System Type']?'Standard':'Review scope'),
     extendedElectrical:/large commercial|long cable run|difficult back.?up run/i.test([f['Install Notes'],f['Site Instructions / Rep Advice'],...(r.contracts?.at(-1)?.extras||[]).map(e=>e.name)].join(' ')),
     battery:/battery only/i.test(f['System Type']),kw:parseFloat(f['System Size']),value:r.contracts?.at(-1)?.price?.['Total Price'],
-    saved:[...(r.projectAllocation?.submissionId===r.crossover.submission.id?r.projectAllocation.visits:[]).filter(v=>!date||v.work!=='Installation'),...(date?[{date,people,work:'Installation',status:r.installBooking?'Booked':'Aligned'}]:[])]};
+    saved:[...(r.projectAllocation?.submissionId===r.crossover.submission.id?r.projectAllocation.visits:[]).filter(v=>!date||v.work!=='Installation'),...(date&&work.includes('Installation')?[{date,people,work:'Installation',status:r.installBooking?'Booked':'Aligned'}]:[])]};
 }

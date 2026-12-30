@@ -26,7 +26,13 @@ export async function mountInstallStep(panel,step){
     }).join('');
     root.innerHTML='<h2>'+title+'</h2><p>'+records.length+' jobs</p><div class="adm-top"><div></div></div><div class="adm-scroll ps-register"><table><thead><tr><th>Client Name</th><th>Status</th><th>'+(pick?'Allocated Date':team?'Booked Date':'Install Date')+'</th><th>Sale ID</th><th>'+title+'</th></tr></thead><tbody>'+rows+'</tbody></table></div>';
     if(pick){
-      const planner=()=>renderTeamPlanner(panel,root,data.records,plans,()=>{
+      const proposals=plans.flatMap(v=>{
+        const job=data.records.find(r=>r.id===v.job.id);
+        const original=job.projectPick?.submissionId===job.crossover.submission.id&&job.projectPick.proposal;
+        if(!original)return [v];
+        return plans.find(x=>x.job.id===job.id)===v?original.map(entry=>({...entry,job:v.job})):[];
+      });
+      const planner=()=>renderTeamPlanner(panel,root,data.records,proposals,()=>{
         renderDaily(panel,root,dailyRows(data.records,plans,sydneyToday()),planner);
       },false,data.rosterExceptions,null,data.dayReasons);
       planner();

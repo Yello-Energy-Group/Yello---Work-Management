@@ -95,8 +95,8 @@ export async function mountJobInbox(panel,allowBooking){
       return `<article class="pm-booking"><a href="#job-management/${id}">${esc(r.fields['Preferred Name'])} · ${esc(r.fields['Sale ID'])}<small>Submitted ${date(r.crossover.submission.at)} · ${esc(r.crossover.submission.by)}</small></a>
         ${r.projectCompletion?'<p>Project Complete</p>':allowBooking&&!canBook?'<a href="#install-management/job-scheduling">Schedule this job first →</a>':
         `<form data-install-job="${id}" data-revision="${r.revision}">
-          ${allowBooking?schedule?`<p>${esc(schedule.crew)} · Proposed ${date(schedule.date)}</p>`:'':`<label>Installer or crew<input name="crew" value="${esc(schedule?.crew||'')}" required maxlength="200"></label>`}
-          <label>${label}<input type="date" name="date" ${allowBooking?'min="'+sydneyToday()+'" max="'+dayPlus(monday(sydneyToday()),13)+'"':''} value="${esc(value||'')}" required></label>
+          ${allowBooking?schedule?`<p>${esc(schedule.crew)} · ${schedule.reason?'Locked':'Proposed'} ${date(schedule.date)}</p>${schedule.reason?'<a href="#install-management/job-scheduling/client/'+id+'">Review or change schedule</a>':''}`:'':`<label>Installer or crew<input name="crew" value="${esc(schedule?.crew||'')}" required maxlength="200"></label>`}
+          <label>${label}<input type="date" name="date" ${allowBooking&&schedule?.reason?'readonly':''} ${allowBooking?'min="'+sydneyToday()+'" max="'+dayPlus(monday(sydneyToday()),13)+'"':''} value="${esc(value||'')}" required></label>
           <button class="sales-button" type="submit">${allowBooking?(r.installBooking?'Update booking':'Confirm booking'):'Save schedule'}</button><p role="status"></p>
         </form>`}</article>`;
     }).join('')||'<p>No jobs submitted yet.</p>'}`;

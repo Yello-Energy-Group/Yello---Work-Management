@@ -114,14 +114,15 @@ export function updateJobWorkspace(record,body,context,event){
     }
     event(next,context,'Install Management',installSteps.find(([id])=>id===body.action)[1]+' confirmed.',at);
   }else if(body.action==='schedule'){
-    if(installStep(record)==='front-jobs-pick'&&body.approvePick===true)next.projectPick={...entry,submissionId:record.crossover.submission.id};
     if(!['job-scheduling','job-booking'].includes(installStep(next)))throw Error('Pick the released job before scheduling.');
     if(context.role!=='management'||!submitted(record)||record.projectCompletion)throw Error('Only Management can schedule a released, incomplete job.');
     const {date,crew}=body;
+    const reason=typeof body.reason==='string'?body.reason.trim():'';
+    if(!reason||reason.length>500)throw Error('Enter a reason for locking the schedule (up to 500 characters).');
     if(typeof date!=='string'||!/^\d{4}-\d{2}-\d{2}$/.test(date)||new Date(date).toJSON()?.slice(0,10)!==date)throw Error('Enter a valid proposed installation date.');
     if(typeof crew!=='string'||!crew.trim()||crew.trim().length>200)throw Error('Enter an installer or crew name of up to 200 characters.');
-    next.jobSchedule={...entry,date,crew:crew.trim(),submissionId:record.crossover.submission.id};
-    event(next,context,'Job Scheduling',`Proposed ${date} with ${crew.trim()}.`,at);
+    next.jobSchedule={...entry,date,reason,crew:crew.trim(),submissionId:record.crossover.submission.id};
+    event(next,context,'Job Scheduling',`Locked ${date} with ${crew.trim()}. Reason: ${reason}`,at);
   }else{
     if(!['message','instruction'].includes(body.action))throw Error('Choose a valid job action.');
     if(body.action==='instruction'&&context.role!=='management')throw Error('Management permission is required to set an instruction.');

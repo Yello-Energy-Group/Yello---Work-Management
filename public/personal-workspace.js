@@ -8,7 +8,7 @@ const options=(list,key)=>list.map(([v,label])=>'<option value="'+esc(v)+'" '+(v
 const person=t=>t.r.fields['Preferred Name']||t.r.fields['Client Name']||t.r.fields['Sale ID'];
 const button=(action,label,id='')=>'<button type="button" data-do="'+action+'" data-id="'+esc(id)+'">'+label+'</button>';
 const boardLinks={admin:[['order-management','Orders'],['grid-management','Grid'],['stc-management','STC'],['meter-management','Meter']],
-  systems:[['job-crossover-check','Cross Bridge'],['training','Training']],projects:[['install-management/front-jobs-pick','Front Jobpack'],['install-management/job-scheduling','Job Schedule']],
+  systems:[['job-crossover-check','Cross Bridge'],['training','Training']],projects:[['install-management/front-jobs-pick','System Job Schedule'],['install-management/job-scheduling','Project Job Schedule']],
   finance:[['payment-management/client-ready','Client Ready'],['inventory-management','Inventory']]};
 
 const categoryOf=item=>item?.category||'General';

@@ -1,3 +1,4 @@
+import {focusedInstallId} from './install-steps.js';
 import {bindRegisterScroll} from './admin-board.js';
 import {clientCardFields,openClientCard} from './project-client-card.js';
 import {sydneyToday,dayPlus,teams,rosterOpen,rosterColumns,workloadTypes,workloadType} from './project-plan.js';
@@ -5,34 +6,16 @@ import {sydneyToday,dayPlus,teams,rosterOpen,rosterColumns,workloadTypes,workloa
 import {formatCrmDate} from './crm-standards.js';
 
 const groups=[
-  ['Workflow',['Type of Work','Work Type','Open Day','Date','Load Type','Days Allowed','Client Name','OFP Value','Details']],
+  ['Workflow',['Decision','Type of Work','Work Type','Open Day','Date','Load Type','Days Allowed','Client Name','OFP Value','Details']],
   ['Electrician',['Matthew','Shane','Scott']],
   ['Technician',['Team A','Team B','Pull Team']]
 ];
 const columnCount=groups.reduce((count,[,fields])=>count+fields.length,0);
 function tableHead(visibleGroups){
-  return visibleGroups.map(([label,fields])=>'<colgroup span="'+fields.length+'"'+(label==='Workflow'?'':' class="ps-workers"')+'></colgroup>').join('')+'<thead><tr>'+
-    visibleGroups.map(([label,fields])=>'<th scope="colgroup">'+label+'</th>'+'<td></td>'.repeat(fields.length-1)).join('')+'</tr><tr>'+
-    visibleGroups.flatMap(([,fields])=>fields.map(field=>'<th scope="col">'+field+'</th>')).join('')+'</tr></thead>';
-}
-
-function hideEmptyColumns(table){
-  const rows=Array.from(table.tBodies[0].rows);
-  const visible=Array.from({length:columnCount},(_,index)=>rows.some(row=>{
-    const cell=row.cells[index];
-    const value=cell.textContent.trim();
-    return (value!==''&&value!=='—')||cell.querySelector('button, input, select:not(:disabled), [role="img"]');
-  }));
-  let index=0;
-  const visibleGroups=groups.map(([label,fields])=>[label,fields.filter(()=>visible[index++])]).filter(([,fields])=>fields.length);
-  for(const row of rows)Array.from(row.cells).forEach((cell,i)=>{cell.hidden=!visible[i];});
-  for(const heading of table.querySelectorAll('colgroup, thead'))heading.remove();
-  // Use the visible column count for each monthly register heading.
   const columns=visibleGroups.map(([,fields])=>'<colgroup>'+fields.map(field=>'<col data-field="'+field+'">').join('')+'</colgroup>').join('');
   const categories=visibleGroups.map(([label,fields])=>'<th scope="colgroup" colspan="'+fields.length+'">'+label+'</th>').join('');
   const headings=visibleGroups.flatMap(([,fields])=>fields.map(field=>'<th scope="col">'+field+'</th>')).join('');
-  table.insertAdjacentHTML('afterbegin',columns+'<thead><tr>'+categories+'</tr><tr>'+headings+'</tr></thead>');
-  table.style.setProperty('--jobpack-columns',visible.filter(Boolean).length);
+  return columns+'<thead><tr>'+categories+'</tr><tr>'+headings+'</tr></thead>';
 }
 const weekday=new Intl.DateTimeFormat('en-AU',{weekday:'long',timeZone:'UTC'});
 const aud=new Intl.NumberFormat('en-AU',{style:'currency',currency:'AUD'});
@@ -43,7 +26,8 @@ function select(label,values,current){
   return '<select aria-label="'+label+'" data-choice="'+label+'"><option value="">Choose</option>'+values.map(v=>'<option'+(v===current?' selected':'')+'>'+v+'</option>').join('')+'</select>';
 }
 export function renderTeamPlanner(panel,root,records,visits,onQueue,working=false,exceptions={},replan,dayReasons={}){
-  let month=sydneyToday().slice(0,7);
+  const focus=focusedInstallId();
+  let month=(visits.find(v=>v.job.id===focus)?.date||sydneyToday()).slice(0,7);
   let filter='';
   let drafts={};
   try{drafts=JSON.parse(localStorage.getItem(storageKey))||{};}catch{}
@@ -58,7 +42,7 @@ export function renderTeamPlanner(panel,root,records,visits,onQueue,working=fals
     const technicians=new Set([...Object.values(teams).flat(),'Pritom']);
     const crewSize=v.people.filter(person=>technicians.has(person)).length;
     const load=(working&&draft['Load Type'])||(crewSize===3?'3':crewSize>3&&crewSize<=6?'3+'+(crewSize-3):'');
-    const requests=working?(draft.requests|| (groupNames.includes(draft['Pull Team'])?[{team:draft['Pull Team'],work:''}]:[])):[];
+    const requests=working&&!r.installBooking&&!r.jobSchedule?.reason?(draft.requests|| (groupNames.includes(draft['Pull Team'])?[{team:draft['Pull Team'],work:''}]:[])):[];
     const client=esc(name);
     const dateCell='<td>'+esc(formatCrmDate(v.date))+'</td>';
     const type=workloadType(v.work);
@@ -67,10 +51,17 @@ export function renderTeamPlanner(panel,root,records,visits,onQueue,working=fals
     const ofpBalance=r.contracts?.at(-1)?.price?.['OFP Balance'];
     const ofpValue=Number.isFinite(ofpBalance)?aud.format(ofpBalance):'—';
     const details='<button type="button" data-client="'+esc(r.id)+'" title="'+esc(info)+'">Details</button>';
-    const pull=working?select('Pull Team',groupNames.filter(team=>rosterOpen(team,v.date,exceptions)),''):'<select aria-label="Pull Team in Job Schedule" disabled><option>—</option></select>';
-    const main='<tr data-key="'+esc(key)+'"><td>'+esc(type)+'</td><td>'+esc(v.job.workType||'—')+'</td>'+dayCell(v.date)+dateCell+
+    const pull=working&&!r.installBooking&&!r.jobSchedule?.reason?select('Pull Team',groupNames.filter(team=>rosterOpen(team,v.date,exceptions)),''):'<select aria-label="Pull Team in Project Job Schedule" disabled><option>—</option></select>';
+    const pending=v.job.step==='front-jobs-pick';
+    const editable=working&&!r.installBooking&&!r.projectCompletion;
+    const status=pending?'Review':r.installBooking?'Booked':working&&r.jobSchedule?.reason?'Locked':'Approved';
+    const decision='<td><select class="ps-decision" data-job-id="'+esc(r.id)+'" data-state="'+status+'" aria-label="Decision for '+client+'"><option value="" disabled selected>'+status+'</option><option value="review">Review job</option>'+
+      (pending&&!working?'<option value="approve">Approved</option>':'')+
+      (editable?'<option value="edit">'+(status==='Locked'?'Edit & relock':'Edit')+'</option>'+(status==='Locked'?'':'<option value="lock">Lock schedule</option>'):'')+
+      (!working&&!pending?'<option value="project">Open in Projects</option>':'')+'</select></td>';
+    const main='<tr data-key="'+esc(key)+'">'+decision+'<td>'+esc(type)+'</td><td>'+esc(v.job.workType||'—')+'</td>'+dayCell(v.date)+dateCell+
       '<td>'+esc(load)+'</td><td>'+esc(days)+'</td><td>'+client+'</td><td>'+ofpValue+'</td><td>'+details+'</td>'+resourceCells(v.date,assigned)+'<td>'+pull+'</td></tr>';
-    return main+requests.map((request,i)=>'<tr class="ps-team-request" data-key="'+esc(key)+'"><td><input data-work="'+i+'" aria-label="Requested type of work" placeholder="Type of work" maxlength="120" value="'+esc(request.work)+'"></td><td>Team request</td>'+
+    return main+requests.map((request,i)=>'<tr class="ps-team-request" data-key="'+esc(key)+'"><td></td><td><input data-work="'+i+'" aria-label="Requested type of work" placeholder="Type of work" maxlength="120" value="'+esc(request.work)+'"></td><td>Team request</td>'+
       dayCell(v.date)+dateCell+'<td></td><td>1</td><td>'+esc(name)+'</td><td></td><td>'+details+'</td>'+resourceCells(v.date,['','','',...groupNames.map(t=>t===request.team?t:'')])+'<td>'+esc(request.team)+'</td></tr>').join('');
   }
   function resourceCells(date,assignments=[]){
@@ -83,6 +74,49 @@ export function renderTeamPlanner(panel,root,records,visits,onQueue,working=fals
       const open=working?'<button type="button" data-open-day="'+date+'" data-worker="'+resource+'" aria-label="Open '+resource+' on '+date+'">Open day</button>':'';
       return '<td class="ps-blocked-day">'+tick+'Blocked'+open+'</td>';
     }).join('');
+  }
+  function decisionDialog(record,action){
+    const entries=visits.filter(v=>v.job.id===record.id).sort((a,b)=>a.date.localeCompare(b.date));
+    const approve=action==='approve',edit=action==='edit',review=action==='review';
+    const dialog=document.createElement('dialog');
+    dialog.className='grid-dialog ps-decision-dialog';
+    const name=record.fields['Client Name']||record.fields['Preferred Name'];
+    const original=record.projectPick?.submissionId===record.crossover.submission.id?record.projectPick.proposal:null;
+    const prior=record.jobSchedule?.submissionId===record.crossover.submission.id?record.jobSchedule:null;
+    const title=approve?'Approve for Projects':review?'Review job':edit?'Edit project dates':'Lock project schedule';
+    dialog.innerHTML='<form><h3>'+title+'</h3><h4>'+esc(name)+'</h4>'+
+      entries.map(v=>{
+        const proposed=original?.find(p=>p.work===v.work);
+        return '<div class="ps-visit"><div><b>'+esc(v.work)+'</b><small>'+esc(v.people.join(', '))+'</small>'+
+          (working&&proposed&&proposed.date!==v.date?'<small>System date · '+esc(formatCrmDate(proposed.date))+'</small>':'')+'</div>'+
+          (edit?'<input required type="date" name="visit" aria-label="'+esc(v.work)+' date" value="'+v.date+'">':'<strong>'+esc(formatCrmDate(v.date))+'</strong>')+'</div>';
+      }).join('')+
+      (working&&prior?.reason?'<p>Last locked by '+esc(prior.by)+' · '+esc(prior.reason)+'</p>':'')+
+      (approve?'<p>Send all visits to Projects for scheduling. The system dates will stay here.</p>':review?'':'<label>Reason for locking<textarea name="reason" required maxlength="500" placeholder="Explain why these dates were chosen"></textarea></label>')+
+      '<p role="alert"></p><footer><button type="button">'+(review?'Close':'Cancel')+'</button>'+
+      (review?'':'<button type="submit">'+(approve?'Approve job':'Lock schedule')+'</button>')+'</footer></form>';
+    root.append(dialog);
+    dialog.onclose=()=>dialog.remove();
+    dialog.querySelector('button').onclick=()=>dialog.close();
+    dialog.querySelector('form').onsubmit=async e=>{
+      e.preventDefault();e.stopPropagation();
+      const fields=new FormData(e.currentTarget);
+      const finish=entries.find(v=>v.work==='Installation')||entries.at(-1);
+      const dates=edit?fields.getAll('visit'):entries.map(v=>v.date);
+      const body=approve?{action:'front-jobs-pick',proposal:entries.map(({date,work,people})=>({date,work,people}))}:
+        {action:'schedule',date:dates[entries.indexOf(finish)],crew:finish.people.join(', '),visitDates:dates,reason:fields.get('reason')};
+      const submit=dialog.querySelector('[type=submit]');submit.disabled=true;
+      try{
+        const res=await fetch('/api/job-workspace/'+encodeURIComponent(record.id),{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({...body,revision:record.revision})});
+        const result=await res.json();
+        if(!res.ok)throw Error(result.error||'Unable to save the schedule.');
+        if(!root.isConnected)return;
+        dialog.close();
+        const target='#install-management/job-scheduling/client/'+encodeURIComponent(record.id);
+        if(location.hash===target)location.reload();else location.hash=target;
+      }catch(error){dialog.querySelector('[role=alert]').textContent=error.message;submit.disabled=false;}
+    };
+    dialog.showModal();
   }
   function openDay(button){
     const resource=button.dataset.worker,date=button.dataset.openDay;
@@ -119,9 +153,8 @@ export function renderTeamPlanner(panel,root,records,visits,onQueue,working=fals
     const entry=dayReasons[date];
     const explanation=entry?.reason||(off?'All crews are off roster.':'Reason required · Crew available with no allocated work.');
     const dayButton='<button class="ps-unallocated-button" type="button" data-explain="'+date+'" aria-haspopup="dialog" aria-label="Unallocated day · '+esc(formatCrmDate(date))+'" title="'+esc(explanation)+'">Unallocated day</button>';
-    const edit=working&&!off?'<button type="button" data-explain="'+date+'">'+(entry?'Edit reason':'Add reason')+'</button>':'';
-    return '<tr class="ps-open-day"><td>'+(working?'Unallocated':dayButton)+'</td><td></td>'+dayCell(date)+'<td>'+esc(formatCrmDate(date))+'</td>'+
-      '<td></td><td></td><td></td><td></td><td class="ps-day-reason">'+(working?esc(explanation)+' '+edit:'')+'</td>'+resourceCells(date)+'<td></td></tr>';
+    return '<tr class="ps-open-day"><td></td><td>'+dayButton+'</td><td></td>'+dayCell(date)+'<td>'+esc(formatCrmDate(date))+'</td>'+
+      '<td></td><td></td><td></td><td></td><td class="ps-day-reason">'+(entry?'Recorded':'')+'</td>'+resourceCells(date)+'<td></td></tr>';
   }
   function editReason(date){
     const off=rosterColumns.every(worker=>!rosterOpen(worker,date,exceptions));
@@ -129,12 +162,12 @@ export function renderTeamPlanner(panel,root,records,visits,onQueue,working=fals
     dialog.className='grid-dialog ps-day-dialog';
     dialog.setAttribute('aria-label','Unallocated day');
     const heading='<h3>Unallocated day · '+esc(formatCrmDate(date))+'</h3>';
-    dialog.innerHTML=heading+(off
-      ?'<p>'+esc(dayReasons[date]?.reason||'All crews are off roster.')+'</p><form method="dialog"><button autofocus>Close</button></form>'
+    dialog.innerHTML=heading+(off||!working
+      ?'<p>'+esc(dayReasons[date]?.reason||(off?'All crews are off roster.':'Awaiting a reason in Project Job Schedule.'))+'</p><form method="dialog"><button autofocus>Close</button></form>'
       :'<form><label>Why is this day unallocated?<textarea required maxlength="500" name="reason">'+esc(dayReasons[date]?.reason)+'</textarea></label><p role="status"></p><button type="button">Cancel</button> <button type="submit">Save reason</button></form>');
     root.append(dialog);
     dialog.onclose=()=>dialog.remove();
-    if(off){dialog.showModal();return;}
+    if(off||!working){dialog.showModal();return;}
     dialog.querySelector('[type=button]').onclick=()=>dialog.close();
     dialog.querySelector('form').onsubmit=async event=>{
       event.preventDefault();event.stopPropagation();
@@ -166,13 +199,18 @@ export function renderTeamPlanner(panel,root,records,visits,onQueue,working=fals
       return '<button data-type="'+type+'" aria-pressed="'+(filter===type)+'"><span>'+type+'</span><strong>'+count+'</strong></button>';
     }).join('');
     const rows=body.join('')||'<tr><td>No matching work this month.</td>'+'<td></td>'.repeat(columnCount-1)+'</tr>';
-    const heading=working?'<h2>Job Schedule</h2>':
-      '<div class="ps-front-head"><div><h2>Front Jobpack</h2><p>Review proposed dates and crews before scheduling jobs.</p></div><button type="button" data-queue>Job queue <span aria-hidden="true">→</span></button></div>';
-    const toolbarEnd=working?'<button type="button" data-queue>Schedule and calendar</button>':
-      '<div class="ps-key"><span>Assigned</span><span>Blocked</span><span>Approved day</span></div>';
-    const sheetTitle=working?'Project Jobpack':new Intl.DateTimeFormat('en-AU',{month:'long',year:'numeric',timeZone:'UTC'}).format(new Date(month+'-01T00:00:00Z'))+' · Team allocations';
-    root.innerHTML=heading+'<section class="adm-kpis" aria-label="Monthly workload">'+totals+'</section><div class="ps-tools"><label>Month<input type="month" value="'+esc(month)+'"></label><label>Type of work<select data-filter><option value="">All work</option>'+workloadTypes.map(t=>'<option'+(t===filter?' selected':'')+'>'+t+'</option>').join('')+'</select></label>'+toolbarEnd+'</div><h3 class="ps-sheet-title" id="jobpack-heading">'+sheetTitle+'</h3><div class="adm-top ps-sheet-scrollbar" role="region" aria-label="Scroll Jobpack columns" tabindex="0"><div></div></div><div class="adm-scroll ps-register ps-month-sheet" tabindex="0"><table aria-labelledby="jobpack-heading">'+tableHead(groups)+'<tbody>'+rows+'</tbody></table></div><p role="status">'+(working?'Pull Team requests are drafts saved in this browser.':'System allocations')+'</p>';
-    if(!working)hideEmptyColumns(root.querySelector('.ps-month-sheet table'));
+    const title=working?'Project Job Schedule':'System Job Schedule';
+    const hint=working?'Review approved jobs, adjust dates and lock the schedule with a reason.':'Review system proposals and approve jobs for the Project Job Schedule.';
+    const heading='<div class="ps-front-head"><div><h2>'+title+'</h2><p>'+hint+'</p></div><button type="button" data-queue>'+(working?'Schedule and calendar':'Job queue')+' <span aria-hidden="true">→</span></button></div>';
+    const toolbarEnd='<div class="ps-key"><span>Assigned</span><span>Blocked</span><span>Approved day</span></div>';
+    const sheetTitle=new Intl.DateTimeFormat('en-AU',{month:'long',year:'numeric',timeZone:'UTC'}).format(new Date(month+'-01T00:00:00Z'))+' · Team allocations';
+    root.innerHTML=heading+'<section class="adm-kpis" aria-label="Monthly workload">'+totals+'</section><div class="ps-tools"><label>Month<input type="month" value="'+esc(month)+'"></label><label>Type of work<select data-filter><option value="">All work</option>'+workloadTypes.map(t=>'<option'+(t===filter?' selected':'')+'>'+t+'</option>').join('')+'</select></label>'+toolbarEnd+'</div><h3 class="ps-sheet-title" id="jobpack-heading">'+sheetTitle+'</h3><div class="adm-top ps-sheet-scrollbar" role="region" aria-label="Scroll schedule columns" tabindex="0"><div></div></div><div class="adm-scroll ps-register ps-month-sheet" tabindex="0"><table aria-labelledby="jobpack-heading">'+tableHead(groups)+'<tbody>'+rows+'</tbody></table></div><p role="status">'+(working?'Pull Team requests are drafts saved in this browser.':'System allocations')+'</p>';
+    for(const select of root.querySelectorAll('.ps-decision'))select.onchange=()=>{
+      const action=select.value;select.selectedIndex=0;
+      const job=clients.get(select.dataset.jobId);
+      if(action==='project'){location.hash='#install-management/job-scheduling/client/'+encodeURIComponent(job.id);return;}
+      decisionDialog(job,action);
+    };
     root.querySelector('[type=month]').onchange=e=>{if(e.target.value){month=e.target.value;draw();}};
     root.querySelectorAll('[data-type]').forEach(b=>b.onclick=()=>{filter=filter===b.dataset.type?'':b.dataset.type;draw();});
     root.querySelector('[data-filter]').onchange=e=>{filter=e.target.value;draw();};
@@ -202,4 +240,9 @@ export function renderTeamPlanner(panel,root,records,visits,onQueue,working=fals
     bindRegisterScroll(root);panel._adminResize=root._adminResize;
   }
   draw();
+  const selected=[...root.querySelectorAll('.ps-decision')].find(b=>b.dataset.jobId===focus);
+  if(selected){
+    selected.closest('tr').classList.add('ps-focused');
+    selected.scrollIntoView({block:'center',inline:'nearest'});
+  }
 }

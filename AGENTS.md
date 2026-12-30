@@ -1,5 +1,9 @@
 # Work Management CRM
 
+## Project scheduling
+
+System Job Schedule is the read-only proposed plan. Review and approve a released job with all visits together. Project Job Schedule uses the same monthly layout and only includes approved or previously scheduled work. Change dates in Projects only. Save the original allocation, require a reason to lock or revise dates, check roster and crew conflicts and keep a history. Client booking follows the locked schedule.
+
 ## Stock and Projects · 21 December 2026
 
 Work CRM owns the stock register. Accounts verifies opening counts and confirms a reservation for each signed line against the exact SKU and available units. A missing count stays unknown. Sales demand alone cannot satisfy Inventory. Require current reserved stock for Systems verification and Projects release. Require separate warehouse packing evidence for the same allocation before dispatch. Withdrawal invalidates current readiness and pending confirmation. Preserve release history.

@@ -30,8 +30,7 @@ export async function mountProjectSchedule(panel){
     if(!response.ok)throw Error(data.error||'Unable to load released jobs.');
     exceptions=data.rosterExceptions||{};dayReasons=data.dayReasons||{};
     sourceRecords=new Map(data.records.map(r=>[r.id,r]));
-    records=data.records.filter(r=>!r.projectCompletion).map(releasedJob);
-    if(view==='Calendar'&&data.records.length&&data.records.every(r=>r.workflowSample||String(r.id).startsWith('sample-payment-')))source='10 sample clients';
+    records=data.records.filter(r=>!r.projectCompletion).map(releasedJob).filter(job=>job.step!=='front-jobs-pick');
   }catch(e){root.textContent=e.message;return;}
   if(!root.isConnected)return;
   if(records.some(j=>j.id===focusedInstallId()))selected=focusedInstallId()+'/Installation';
@@ -64,7 +63,7 @@ export async function mountProjectSchedule(panel){
     const btn=(action,label,active=false)=>'<button type="button" data-action="'+action+'" aria-pressed="'+active+'">'+label+'</button>';
     const choice=(label,values,active)=>'<label>'+label+'<select name="'+label+'">'+values.map(v=>'<option '+(v===active?'selected':'')+'>'+v+'</option>').join('')+'</select></label>';
     const open=v=>'<button type="button" class="ps-name" data-visit="'+esc(visitKey(v))+'">'+esc(v.job.name)+'</button>';
-    root.innerHTML='<header class="ps-head"><h2>Job Schedule</h2>'+choice('Register',['Released jobs','10 sample clients'],source)+'</header>'+
+    root.innerHTML='<header class="ps-head"><h2>Project Job Schedule</h2>'+choice('Register',['Released jobs','10 sample clients'],source)+'</header>'+
       '<section class="adm-kpis" aria-label="Scheduling totals">'+card('Allocated through',short(latest(visits)))+card('Confirmed through',short(latest(visits.filter(v=>v.status==='Booked'))))+card('Scott · days used this month',scott+' / 12')+card('This week · $80k target',sum(installValues.filter(v=>v.date>=first&&v.date<dayPlus(first,7))))+card('This month · $320k target',sum(installValues.filter(v=>v.date.startsWith(month))))+'</section>'+
       '<form class="ps-tools">'+choice('Resource',['All teams','Team A','Team B','Matt','Scott','Shane'],resource)+'<label>Client, suburb or sale ID<input name="query" value="'+esc(query)+'"></label><button>Search</button>'+btn('clear','Clear')+'</form>'+
       '<nav class="ps-nav">'+btn('Register','Register',view==='Register')+btn('Calendar','Calendar',view==='Calendar')+
@@ -91,7 +90,6 @@ export async function mountProjectSchedule(panel){
         dialog.innerHTML='<h2>'+esc(v.job.name)+'</h2><p>'+esc(v.job.sale)+' · '+esc(v.job.suburb)+'</p><p>'+esc(v.work)+' · '+formatCrmDate(v.date)+' · '+esc(v.status)+'</p><p>'+esc(v.people.join(', '))+'</p>'+
           cardMarkup(clientCardFields((!demo&&sourceRecords.get(v.job.id))||{fields:{'Client Name':v.job.name,'System Type':v.job.battery?'Battery Only':'PV','System Size':v.job.battery?'Not applicable':v.job.kw+' kW'}}))+
           (demo&&v.status!=='Booked'?(confirmable(v.date,today)?btn('confirm','Confirm agreed client booking'):'<p>Client confirmation opens in the first two weeks.</p>'):'')+
-          (!demo&&v.work==='Installation'&&['front-jobs-pick','job-scheduling'].includes(v.job.step)?'<form data-align><label>Allocated date<input required type="date" name="date" value="'+esc(v.date)+'"></label><label>Assigned crew<input required name="crew" value="'+esc(v.people.join(', '))+'"></label><button>Review allocation</button><p role="status"></p></form>':'')+
           (!demo?'<a class="sales-button" href="#job-management/'+encodeURIComponent(v.job.id)+'">Open job</a>':'')+btn('close','Close');
         root.append(dialog);dialog.showModal();dialog.oncancel=()=>{selected=null;};
       }
@@ -100,20 +98,6 @@ export async function mountProjectSchedule(panel){
   root.onsubmit=async e=>{
     if(e.target.method==='dialog')return;
     e.preventDefault();
-    if(e.target.hasAttribute('data-align')){
-      const form=e.target,notice=form.querySelector('[role=status]');
-      const job=records.find(j=>selected===j.id+'/Installation'),d=new FormData(form);
-      const date=d.get('date'),crew=d.get('crew').trim();
-      if(!crew)return;
-      if(!window.confirm('Save '+job.name+' on '+formatCrmDate(date)+' with '+crew+'?'))return;
-      form.querySelector('button').disabled=true;
-      try{
-        const response=await fetch('/api/job-workspace/'+encodeURIComponent(job.id),{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({action:'schedule',approvePick:job.step==='front-jobs-pick',date,crew,revision:job.revision})});
-        const result=await response.json();if(!response.ok)throw Error(result.error||'Unable to save allocation.');
-        if(root.isConnected)await mountProjectSchedule(panel);
-      }catch(error){notice.textContent=error.message;form.querySelector('button').disabled=false;}
-      return;
-    }
     const form=new FormData(e.target);resource=form.get('Resource');query=form.get('query').trim();draw();};
   root.onchange=e=>{if(e.target.name==='Register'){source=e.target.value;selected=null;draw();}};
   root.onclick=e=>{
@@ -129,7 +113,7 @@ export async function mountProjectSchedule(panel){
     else return;
     draw();
   };
-  if(!focusedInstallId()&&view==='Register'){
+  if(view==='Register'){
     renderTeamPlanner(panel,root,[...sourceRecords.values()],makePlan(records,today,exceptions),draw,true,exceptions,updated=>makePlan(records,today,exceptions=updated),dayReasons);
   }else draw();
 }

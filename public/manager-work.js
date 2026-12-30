@@ -84,7 +84,7 @@ export function managerWork(records,payments,rosterExceptions={},today=sydneyTod
   const visits=makePlan(released.filter(r=>!r.projectCompletion).map(releasedJob),today,rosterExceptions);
   for(const job of dailyRows(released,visits,today)){
     const {r,step,status,next,tags,date,crew}=job;
-    const dest=step==='front-jobs-pick'?'job-scheduling':step;
+    const dest=step;
     task(r,'projects','Installation',status,next,'#install-management/'+dest+'/client/'+encodeURIComponent(r.id),
       {date,owner:crew,risk:tags.includes('risk'),notification:tags.some(t=>['pick','calls','risk','crew','handover'].includes(t))});
   }

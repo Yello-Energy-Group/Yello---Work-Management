@@ -2845,7 +2845,7 @@ async function mount(draft,previousReview){
     if(role==='management'){
       if(route.section!=='release-inbox')shortcuts.push(link('Release Inbox','#release-inbox'));
       if(route.section==='job-management'||route.section==='release-inbox')
-        shortcuts.push(link('Front Jobpack','#install-management/front-jobs-pick'));
+        shortcuts.push(link('System Job Schedule','#install-management/front-jobs-pick'));
       if(route.jobpack)for(const [page,label] of Object.entries(jobpackLabels)){
         if(page!==route.page)shortcuts.push(link(label,'#install-management/'+page));
       }

@@ -94,12 +94,21 @@ try{
   const bookingPath='/api/job-management/preview-18/booking';
   const workspacePath='/api/job-workspace/preview-18';
   assert.equal((await request(bookingPath,{revision:job.revision,date:currentDay})).status,400,'A new booking must follow scheduling');
-  const picked=await request(workspacePath,{action:'front-jobs-pick',revision:job.revision});
+  const {makePlan,releasedJob,sydneyToday}=await import('../public/project-plan.js');
+  const board=(await request('/api/job-management')).value;
+  const proposal=makePlan(board.records.filter(r=>!r.projectCompletion).map(releasedJob),sydneyToday(),board.rosterExceptions)
+    .filter(v=>v.job.id===job.id).map(({date,work,people})=>({date,work,people}));
+  assert.equal((await request(workspacePath,{action:'front-jobs-pick',revision:job.revision,proposal:[]})).status,400);
+  const picked=await request(workspacePath,{action:'front-jobs-pick',revision:job.revision,proposal});
   assert.equal(picked.status,200,picked.value.error);
   job=(await request('/api/clients/preview-18')).value.record;
-  const scheduled=await request(workspacePath,{action:'schedule',revision:job.revision,date:currentDay,crew:'Sample crew'});
+  const visits=job.projectPick.proposal;
+  const finish=visits.find(v=>v.work==='Installation')||visits.at(-1);
+  const lock={action:'schedule',revision:job.revision,date:finish.date,crew:finish.people.join(', '),visitDates:visits.map(v=>v.date)};
+  assert.equal((await request(workspacePath,lock)).status,400);
+  const scheduled=await request(workspacePath,{...lock,reason:'Sample scheduling check'});
   assert.equal(scheduled.status,200,scheduled.value.error);
-  assert.equal(scheduled.value.job.schedule.crew,'Sample crew');
+  assert.equal(scheduled.value.job.schedule.crew,finish.people.join(', '));
   const chatted=await request(workspacePath,{action:'message',revision:scheduled.value.job.revision,text:'Sample team handover'});
   assert.equal(chatted.status,200,chatted.value.error);
   const instructed=await request(workspacePath,{action:'instruction',revision:chatted.value.job.revision,text:'Call before attending.'});
@@ -108,9 +117,10 @@ try{
   assert.equal(instructed.value.job.instructions.at(-1).text,'Call before attending.');
   job=(await request('/api/clients/preview-18')).value.record;
   assert.equal((await request(bookingPath,{revision:job.revision,date:'2026-02-30'})).status,400);
-  const booked=await request(bookingPath,{revision:job.revision,date:currentDay});
+  assert.equal((await request(bookingPath,{revision:job.revision,date:'2035-05-15'})).status,400);
+  const booked=await request(bookingPath,{revision:job.revision,date:finish.date});
   assert.equal(booked.status,200,booked.value.error);
-  assert.equal(booked.value.record.installBooking.date,currentDay);
+  assert.equal(booked.value.record.installBooking.date,finish.date);
   assert.equal((await request('/api/activity/preview-18')).value.events.filter(e=>e.type==='communication'&&e.source==='Job Booking'&&e.status.startsWith('Draft')).length,2);
   assert.equal((await request(bookingPath,{revision:job.revision,date:currentDay})).status,400,'Stale booking must not change the job');
   const team=await request(workspacePath,{action:'allocate-team',revision:booked.value.record.revision,crew:'Sample crew'});

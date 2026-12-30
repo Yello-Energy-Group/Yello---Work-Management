@@ -3,7 +3,7 @@ import {taskAssigneeLabels} from '../public/task-workspace-policy.js';
 import {dashboardData,dashboardScope,dashboardActivity} from './manager-dashboard.mjs';
 import {bridgeApproval,bridgeSummary} from '../public/crossover-policy.js';
 import {installStep} from '../public/install-steps.js';
-import {makePlan,releasedJob,sydneyToday,dayPlus,rosterColumns,rosterOpen} from '../public/project-plan.js';
+import {makePlan,releasedJob,sydneyToday,rosterColumns,rosterOpen} from '../public/project-plan.js';
 import {collectionPlan,collectionEmail,emailConfigured,submitCollectionEmail} from './payment-collections.mjs';
 import {advanceGrid,gridDocumentLabels,sourceDocumentLabel} from '../public/grid-completion.js';
 import {gridStage} from '../public/grid-stages.js';
@@ -481,23 +481,35 @@ export async function handleClients(request,response,url,identity){
         if(!record)throw Error('Job not found.');
         const next=updateJobWorkspace(record,body,jobContext,event);
         if(body.action==='allocate-team')checkCrewAvailability(records,id,record.installBooking.date,body.crew);
-        if(body.action==='schedule'){
-          checkCrewAvailability(records,id,body.date,body.crew);
+        if(['front-jobs-pick','schedule'].includes(body.action)){
+          if(identity&&!['projects','company'].includes(dashboardScope(paymentContext)))throw Error('Only Projects or Company can approve and lock schedules.');
           const jobs=records.filter(r=>submitted(r)&&!r.projectCompletion).map(releasedJob);
-          const visits=makePlan(jobs,sydneyToday(),rosterExceptions).filter(v=>v.job.id===id);
-          const finish=visits.find(v=>v.work==='Installation');
-          const prep=visits.filter(v=>v.work!=='Installation');
-          if(prep.length&&finish&&finish.date!==body.date){
-            const shift=Math.round((Date.parse(body.date)-Date.parse(finish.date))/86400000);
-            for(const v of prep){
-              v.date=dayPlus(v.date,shift);
-
-              if(v.people.some(p=>!rosterOpen(p,v.date,rosterExceptions)))
-                throw Error('The revised date puts preparation outside crew availability. Choose another completion date.');
-            }
+          const current=makePlan(jobs,sydneyToday(),rosterExceptions).filter(v=>v.job.id===id)
+            .map(({date,work,people})=>({date,work,people}));
+          if(!current.length)throw Error('No current proposal. Refresh the schedule.');
+          const submissionId=record.crossover.submission.id;
+          if(body.action==='front-jobs-pick'){
+            if(JSON.stringify(current)!==JSON.stringify(body.proposal))throw Error('The proposal changed. Refresh and review the new allocation.');
+            next.projectPick.proposal=current;
+            next.projectAllocation={submissionId,visits:current.map(v=>({...v,status:'Aligned'}))};
+          }else{
+            const dates=body.visitDates;
+            if(!Array.isArray(dates)||dates.length!==current.length)throw Error('Review all visit dates before locking.');
+            const revised=current.map((visit,i)=>{
+              const date=dates[i];
+              if(typeof date!=='string'||!/^\d{4}-\d{2}-\d{2}$/.test(date)||new Date(date).toJSON()?.slice(0,10)!==date)
+                throw Error('Choose valid visit dates.');
+              if(date!==visit.date&&date<sydneyToday())throw Error('Choose a current or future date.');
+              if(i&&date<=dates[i-1])throw Error('Keep visits in sequence on separate dates.');
+              checkCrewAvailability(records,id,date,visit.people.join(','));
+              return {...visit,date,status:'Aligned'};
+            });
+            const finish=revised.find(v=>v.work==='Installation')||revised.at(-1);
+            if(body.date!==finish.date||body.crew!==finish.people.join(', '))throw Error('Review the current crew and completion date.');
+            next.projectAllocation={submissionId,visits:revised};
+            next.projectPick=record.projectPick?.submissionId===submissionId?{...record.projectPick,proposal:record.projectPick.proposal||current}:{submissionId,proposal:current};
+            (next.scheduleHistory??=[]).push({...next.jobSchedule,visits:revised});
           }
-          for(const v of prep)checkCrewAvailability(records,id,v.date,v.people.join(','));
-          next.projectAllocation={submissionId:record.crossover.submission.id,visits:prep.map(({job,...visit})=>visit)};
         }
         await persist(records.map(r=>r.id===id?next:r));
         return detail(next);
@@ -514,6 +526,8 @@ export async function handleClients(request,response,url,identity){
         const current=records.find(r=>r.id===id);
         if(!current)throw Error('Job not found.');
         if((!current.installBooking||current.jobSchedule)&&!currentSchedule(current))throw Error('Save a current schedule before confirming the client booking.');
+        const locked=currentSchedule(current);
+        if(locked?.reason&&locked.date!==body.date)throw Error('Change the date and lock it with a reason in Project Job Schedule first.');
         const next=bookInstall(current,body,context,event);
         checkCrewAvailability(records,id,body.date,currentSchedule(current)?.crew);
         queueBookingDrafts(next);

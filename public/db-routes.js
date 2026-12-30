@@ -2,7 +2,7 @@ export const orderPages = {client:'Client Details',project:'Project Details',gri
 export const labels = {'sales-management':'Sales Orders','assigned-records':'Assigned Records','job-management':'Eligible Jobs','job-source':'Signed job source','release-inbox':'Release Inbox',
   'job-crossover-check':'Job Crossover Check','activity-logs':'Activity Logs','payment-management':'Payment Register','completed-sales':'Completed Sales',
   'grid-management':'Grid History','sales-dashboard':'Sales Dashboard','admin-management':'Admin Management','finance-management':'Finance Management'};
-export const jobpackLabels = {'front-jobs-pick':'Front Jobpack','job-scheduling':'Project Jobpack'};
+export const jobpackLabels = {'front-jobs-pick':'System Job Schedule','job-scheduling':'Project Job Schedule'};
 export const menus = {management:['sales-dashboard','sales-management','admin-management','job-management','release-inbox','finance-management','activity-logs','completed-sales'],
   administration:['admin-management'],rep:['assigned-records','job-management'],projects:['job-management','release-inbox'],finance:['finance-management']};
 const ids=/^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/i;

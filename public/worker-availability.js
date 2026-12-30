@@ -41,7 +41,7 @@ export async function mountAvailability(panel){
         const {status,pay}=rosterFields(open,entry|| (holiday?{types:['Public Holiday']}:undefined));
         const note=entry?.note??entry?.reason??holiday??rosterNote(status,pay);
         const team=rosterFor(w)===w?'Electricians':rosterFor(w);
-        const visit=visits.find(v=>v.date===date&&v.people.includes(w));
+        const visit=!open&&visits.find(v=>v.date===date&&v.people.includes(w));
         counts[status]=(counts[status]||0)+1;
         const id=esc(w+' · '+label(date));
         const statuses=Object.keys(defaultPay);
@@ -52,7 +52,7 @@ export async function mountAvailability(panel){
           '<td><select aria-label="Status · '+id+'">'+statuses.map(s=>'<option'+(status===s?' selected':'')+'>'+esc(s)+'</option>').join('')+'</select></td>'+
           '<td><select aria-label="Pay Type · '+id+'">'+payTypes.map(p=>'<option'+(pay===p?' selected':'')+'>'+p+'</option>').join('')+'</select></td>'+
           '<td><div class="ps-note"><input aria-label="Notes · '+id+'" maxlength="500" title="'+esc(note)+'" value="'+esc(note)+'">'+
-          '<button hidden type="button">Save</button></div>'+(visit?'<small>'+esc((!open?'Reassign · ':'')+visit.job.name)+'</small>':'')+'</td></tr>');
+          '<button hidden type="button">Save</button></div>'+(visit?'<small>Reassign scheduled work</small>':'')+'</td></tr>');
       }
     }
     root.innerHTML='<div class="ps-front-head"><div><h2>Team Availability</h2><p>Status and Pay Type save automatically. Press Enter or leave Notes to save.</p></div></div>'+
@@ -136,12 +136,12 @@ export async function mountAvailability(panel){
           saved=draft;row.removeAttribute('data-error');
           info.textContent=resource+' · '+label(date)+' · '+status+' · '+payType+' saved';
           const updated=makePlan(jobs,today,days);
-          const assignments=new Map();
-          for(const v of updated)for(const p of v.people)assignments.set(v.date+p,v.job.name);
+          const assignments=new Set();
+          for(const v of updated)for(const p of v.people)assignments.add(v.date+p);
           for(const tr of scroller.querySelectorAll('tbody tr')){
-            const cell=tr.lastElementChild,name=assignments.get(tr.dataset.date+tr.dataset.worker);
+            const cell=tr.lastElementChild,assigned=assignments.has(tr.dataset.date+tr.dataset.worker);
             const tag=cell.querySelector('small');
-            if(name)(tag||cell.appendChild(document.createElement('small'))).textContent=(tr.dataset.open==='false'?'Reassign · ':'')+name;
+            if(assigned&&tr.dataset.open==='false')(tag||cell.appendChild(document.createElement('small'))).textContent='Reassign scheduled work';
             else tag?.remove();
           }
         }catch(error){

@@ -1,3 +1,4 @@
+import {priorities} from '../public/schedule-priority.js';
 import {installSteps,installStep} from '../public/install-steps.js';
 import {randomUUID} from 'node:crypto';
 import {settledPaymentDate} from '../public/payment-date.js';
@@ -87,7 +88,11 @@ export function updateJobWorkspace(record,body,context,event){
   if(record.revision!==body.revision)throw Error('This job changed. Refresh before saving.');
   const next=structuredClone(record),at=new Date().toISOString();
   const entry={id:randomUUID(),at,by:context.actor};
-  if(body.action==='sign-off'){
+  if(body.action==='schedule-priority'){
+    if(context.role!=='management'||!priorities.includes(body.priority)||record.projectCompletion)throw Error('Choose a valid priority for an active job.');
+    next.schedulePriority=body.priority;
+    event(next,context,'Job Scheduling','Priority changed from '+(record.schedulePriority||'Normal')+' to '+body.priority,at);
+  }else if(body.action==='sign-off'){
     const reviewer=signOffReviewer(context);
     if(!reviewer)throw Error('Only Vick or Nidhi can sign off a job.');
     if(record.jobSignOff)throw Error('This job has already been signed off.');

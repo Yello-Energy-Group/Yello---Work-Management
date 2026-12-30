@@ -154,18 +154,18 @@ main:has(.ps-front-head) #module-panel {padding:16px}
 .ps-list .ps-tools button:not([data-clear]) {background:var(--pack-orange);color:var(--pack-ink)}
 .ps-list .adm-scroll table {min-width:1180px}
 .ps-list .adm-scroll :is(th,td) {font-size:12px}
-.ps-list .adm-scroll td:nth-child(n+9),.ps-list .adm-scroll td:nth-child(7) {white-space:nowrap}
+.ps-list .adm-scroll td:nth-child(n+10),.ps-list .adm-scroll td:nth-child(8) {white-space:nowrap}
 .ps-list .adm-scroll thead tr:first-child th {position:static;text-align:center;background:#102f36;color:white;height:36px}
 .ps-list .adm-scroll thead tr:last-child th {height:38px;background:#fff3e6;color:#301400}
 .ps-list .adm-scroll td {text-align:center;max-width:190px;overflow-wrap:anywhere}
 .ps-list .adm-scroll td:first-child {min-width:164px;text-align:left}
-.ps-list .adm-scroll td:nth-child(5) {min-width:156px}
+.ps-list .adm-scroll td:nth-child(6) {min-width:156px}
 .ps-list .adm-scroll tbody tr:hover td {background:#fff8f1}
 .ps-list .adm-scroll td {padding:5px 7px}
 .ps-list .adm-scroll td>:is(span,.ps-name) {display:flex;align-items:center;justify-content:center;width:100%;min-width:84px;min-height:36px;height:auto;padding:4px 6px;border:1px solid #efc49e;border-radius:5px;background:#fff5eb;color:#60300e;line-height:1.25;overflow-wrap:anywhere}
-.ps-list .adm-scroll td:nth-child(4) {min-width:192px}
+.ps-list .adm-scroll td:nth-child(5) {min-width:192px}
 .ps-list .adm-scroll td:nth-child(3) {min-width:110px}
-.ps-list .adm-scroll thead tr:first-child th,.ps-list .adm-scroll :is(td,th):is(:nth-child(5),:nth-child(8),:last-child) {border-right:1px solid #699399}
+.ps-list .adm-scroll thead tr:first-child th,.ps-list .adm-scroll :is(td,th):is(:nth-child(6),:nth-child(9),:last-child) {border-right:1px solid #699399}
 .ps-list .adm-scroll tr>:first-child {border-left:1px solid #699399}
 .ps-list .adm-scroll tbody tr:last-child td {border-bottom:1px solid #699399}
 .ps-list .adm-scroll td>span[data-state] {background:#e9f3fd;border-color:#a7c8e6;color:#174675}
@@ -238,3 +238,34 @@ main:has(.ps-front-head) #module-panel {padding:16px}
 .ps-crew-visit legend {font-weight:bold;color:#753300}
 .ps-crew-visit label {grid-template-columns:110px minmax(0,1fr);align-items:center}
 .ps-crew-visit :is(select,input) {width:100%;min-width:0}
+
+.ps-list [data-priority]{width:100%;min-width:112px;height:36px;font-size:12px;font-weight:650}
+.ps-list [data-rank="0"]{background:#ffe6e1;color:#882223}
+.ps-list [data-rank="1"]{background:#ffead0;color:#863600}
+.ps-list [data-rank="2"]{background:#e9f3fd;color:#174675}
+.ps-list [data-rank="3"]{background:#e1f6ed;color:#10623b}
+.ps-list [data-rank="4"]{background:#eeeef2;color:#4a4951}
+.ps-inline{border:1px solid #ebbd91;border-radius:8px;overflow:hidden;margin-bottom:14px;background:#fffaf5}
+.ps-inline header,.ps-inline footer{display:flex;align-items:center;gap:12px;padding:10px 14px;flex-wrap:wrap}
+.ps-inline header{background:#20465c;color:white}
+.ps-inline header span{margin-left:auto}
+.ps-inline footer input{flex:1;min-width:160px}
+.ps-inline footer button{background:#ff7900;color:#301400}
+.ps-inline p,.ps-inline details{margin:8px 14px;font-size:13px}
+.ps-inline summary{cursor:pointer;font-weight:bold}
+.ps-inline article{padding:8px;border-top:1px solid #ebbd91}
+.ps-people{overflow:auto;max-height:38vh}
+.ps-people table{width:100%;border-collapse:collapse}
+.ps-people :is(th,td){padding:6px;border:1px solid #dfdfe7;text-align:center;font-size:12px}
+.ps-people th{background:#fff0df}
+.ps-people td{background:white}
+.ps-people button{width:100%;min-width:48px;min-height:34px}
+.ps-people button[aria-pressed=true]{background:#106b52;color:white}
+.ps-people button:disabled{background:#e5e9ed;color:#4e5961}
+.ps-people button.conflict{background:#9b2838;color:white}
+.ps-month-sheet [data-log]{margin-top:4px;padding:3px;font-size:12px}
+
+.ps-month-sheet [data-toggle]{padding:4px;width:100%;height:30px}
+.ps-month-sheet [data-toggle][aria-pressed=true],.ps-people button[aria-pressed=true]:disabled{background:#106b52;color:white;opacity:1}
+.ps-month-sheet [data-toggle]:disabled:not([aria-pressed=true]){background:#e6e9ec}
+.ps-month-sheet:has([data-toggle]) table {min-width:1850px}

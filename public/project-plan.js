@@ -1,3 +1,4 @@
+import {changes,compareJobs} from './schedule-priority.js';
 import {nswHoliday} from './nsw-holidays.js';
 import {installStep} from './install-steps.js';
 export const teams = {A:['Anil','Pritom','New Guy'],B:['Venus','Kush','Noor']};
@@ -81,7 +82,7 @@ export function makePlan(jobs,today,exceptions={}){
     visits.push({...visit,job});
   }
   for(const job of jobs)for(const visit of job.saved||[])add(job,visit);
-  const queue=[...jobs].sort((a,b)=>Number(!!b.urgent)-Number(!!a.urgent)||Number(!!b.stock)-Number(!!a.stock)||a.entry.localeCompare(b.entry)||a.id.localeCompare(b.id));
+  const queue=jobs.filter(j=>j.priority!=='On Hold').sort(compareJobs);
   for(const job of queue){
     let earliest=job.earliest||today;
     for(const work of job.work){
@@ -148,7 +149,7 @@ export function releasedJob(r){
     if(type==='Cable Run')work.unshift('Cable run');
     else work.push(type==='Install'?'Installation':type);
   }
-  return {id:r.id,step:installStep(r),revision:r.revision,name:f['Client Name']||f['Preferred Name'],sale:f['Sale ID'],suburb:f.Suburb,email:f['Email 1'],phone:f['Contact 1'],
+  return {priority:r.schedulePriority||'Normal',promised:f['Promised Installation Date']||f['Promised Install Date'],changes:changes(r),id:r.id,step:installStep(r),revision:r.revision,name:f['Client Name']||f['Preferred Name'],sale:f['Sale ID'],suburb:f.Suburb,email:f['Email 1'],phone:f['Contact 1'],
     entry:r.crossover.submission.at.slice(0,10),work,stock:r.crossover.inventory?.status==='Prepared',
     roof:f['Roof Type'],removalCount:Number(f['Panels to Remove'])||0,
     workType:f['Work Type']||((parseFloat(f['System Size'])>=15||/terracotta/i.test(f['Roof Type']||''))?'Complex':f['System Type']?'Standard':'Review scope'),

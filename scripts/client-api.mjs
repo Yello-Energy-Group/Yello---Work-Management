@@ -1,3 +1,5 @@
+import {changes,locks,signature} from '../public/schedule-priority.js';
+import {crewError} from '../public/schedule-rules.js';
 import {workspace,recipients,taskRecipients} from './personal-workspace.mjs';
 import {taskAssigneeLabels} from '../public/task-workspace-policy.js';
 import {dashboardData,dashboardScope,dashboardActivity} from './manager-dashboard.mjs';
@@ -174,6 +176,9 @@ export async function handleClients(request,response,url,identity){
   const context=identity||{...localContext,systemsReview:role==='management'&&
     (userId==='systems'||userId==='vick'||(!userId&&localPreview))};
   const jobContext=identity?context:{...context,userId:process.env.WORK_CRM_REVIEW_USER_ID?.trim().toLowerCase()};
+  const scheduleManager=context.role==='management'&&(identity?
+    dashboardScope(context)==='company'||(process.env.WORK_CRM_PROJECTS_MANAGER_USER_IDS||'').split(',').map(s=>s.trim()).filter(Boolean).includes(context.actor):
+    localPreview&&(!userId||['vick','projects-manager'].includes(userId)));
   const accountsCheck=context.role==='management'&&(identity
     ? (process.env.WORK_CRM_ACCOUNTS_REVIEW_USER_IDS||'').split(',').map(v=>v.trim()).filter(Boolean).includes(context.actor)
     : (!userId&&localPreview)||['accountant','senior-management'].includes(paymentRole));
@@ -480,13 +485,37 @@ export async function handleClients(request,response,url,identity){
       const task=queue.then(async()=>{
         const record=records.find(r=>r.id===id&&accessible(r));
         if(!record)throw Error('Job not found.');
-        if(['front-jobs-pick','schedule','unlock-schedule','handover-install'].includes(body.action)&&!installationApproved(record))
+        if(['schedule-priority','schedule-draft','front-jobs-pick','schedule','unlock-schedule','handover-install'].includes(body.action)&&!installationApproved(record))
           throw Error('A current Systems Manager release is required before installation work.');
         const cutoff=scheduleCutoff();
         if(body.action==='unlock-schedule'&&currentSchedule(record)?.date<cutoff)throw Error('Schedules older than two months are read-only.');
-        const next=updateJobWorkspace(record,body,jobContext,event);
-        if(['front-jobs-pick','schedule','unlock-schedule'].includes(body.action)&&identity&&!['projects','company'].includes(dashboardScope(paymentContext)))
+        if(['schedule-priority','schedule-draft','front-jobs-pick','schedule','unlock-schedule'].includes(body.action)&&!scheduleManager&&identity&&!['projects','company'].includes(dashboardScope(paymentContext)))
           throw Error('Only Projects or Company can change schedules.');
+        if(['front-jobs-pick','schedule','schedule-draft'].includes(body.action)&&record.schedulePriority==='On Hold')throw Error('Remove the hold in List View before scheduling.');
+        const limited=changes(record)>=3;
+        if(body.action==='unlock-schedule'&&limited&&!scheduleManager)throw Error('A Projects Manager or Company manager must unlock this job.');
+        if(['schedule','schedule-draft'].includes(body.action)){
+          if(record.installBooking||record.projectCompletion)throw Error('Booked or completed jobs cannot be edited.');
+          if(limited&&(currentSchedule(record)?.reason||record.managerRelease?.submissionId!==record.crossover.submission.id))throw Error('Manager unlock required before another change.');
+        }
+        if(body.action==='schedule-draft'){
+          if(context.role!=='management'||body.revision!==record.revision||record.projectPick?.submissionId!==record.crossover.submission.id)throw Error('Refresh the approved job before editing.');
+          const visits=record.projectAllocation?.visits||[];
+          if(!Array.isArray(body.visits)||!visits.length||body.visits.length!==visits.length)throw Error('Review the proposed visits.');
+          const draft=body.visits.map((v,i)=>{
+            const base=visits[i];
+            if(!/^\d{4}-\d{2}-\d{2}$/.test(v.date)||new Date(v.date).toJSON()?.slice(0,10)!==v.date||!Array.isArray(v.people)||v.people.some(p=>!rosterWorkers.includes(p))||new Set(v.people).size!==v.people.length)throw Error('Check draft date and workers.');
+            if((base.date<cutoff||v.date<cutoff)&&signature([base])!==signature([{...base,date:v.date,people:v.people}]))throw Error('Older visits are read-only.');
+            return {date:v.date,people:v.people,work:base.work};
+          });
+          const next=structuredClone(record);
+          next.scheduleDraft={submissionId:record.crossover.submission.id,visits:draft,by:context.actor,at:new Date().toISOString()};
+          next.revision++;
+          await persist(records.map(r=>r.id===id?next:r));
+          return detail(next);
+        }
+        const next=updateJobWorkspace(record,body,jobContext,event);
+        if(body.action==='unlock-schedule'&&limited)next.managerRelease={by:context.actor,submissionId:record.crossover.submission.id};
         if(['front-jobs-pick','schedule'].includes(body.action)){
           const jobs=records.filter(r=>installationApproved(r)&&!r.projectCompletion).map(releasedJob);
           const current=makePlan(jobs,sydneyToday(),rosterExceptions).filter(v=>v.job.id===id)
@@ -512,8 +541,13 @@ export async function handleClients(request,response,url,identity){
               }
               if(i&&date<=dates[i-1])throw Error('Keep visits in sequence on separate dates.');
               const options=crewOptions(jobs.find(j=>j.id===id),visit);
-              const choice=body.visitCrews===undefined?visit:options.find(o=>JSON.stringify(o.people)===JSON.stringify(body.visitCrews?.[i]));
-              if(!choice)throw Error('Select an eligible crew for each visit.');
+              let choice=body.visitCrews===undefined?visit:options.find(o=>JSON.stringify(o.people)===JSON.stringify(body.visitCrews?.[i]));
+              if(!choice){
+                const people=body.visitCrews?.[i];
+                const problem=crewError(jobs.find(j=>j.id===id),visit,people);
+                if(problem)throw Error(problem);
+                choice={people};
+              }
               if(choice.people.includes('Scott')){
                 const days=new Set(jobs.filter(j=>j.id!==id).flatMap(j=>j.saved).filter(v=>v.people.includes('Scott')&&v.date.startsWith(date.slice(0,7))).map(v=>v.date));
                 if(days.size>=12)throw Error('Scott has reached his monthly allocation.');
@@ -525,7 +559,10 @@ export async function handleClients(request,response,url,identity){
             if(body.date!==finish.date||body.crew!==finish.people.join(', '))throw Error('Review the current crew and completion date.');
             next.projectAllocation={submissionId,visits:revised};
             next.projectPick=record.projectPick?.submissionId===submissionId?{...record.projectPick,proposal:record.projectPick.proposal||current}:{submissionId,proposal:current};
-            (next.scheduleHistory??=[]).push({...next.jobSchedule,visits:revised});
+            const previous=locks(record).at(-1)?.visits||current;
+            (next.scheduleHistory??=[]).push({...next.jobSchedule,previous,visits:revised});
+            delete next.scheduleDraft;
+            delete next.managerRelease;
           }
         }
         await persist(records.map(r=>r.id===id?next:r));
@@ -614,7 +651,7 @@ export async function handleClients(request,response,url,identity){
     if(url.pathname==='/api/job-management'){
       if(context.role!=='management'){json(response,403,{error:'Management permission is required.'});return true;}
       if(request.method!=='GET'){json(response,405,{error:'Read-only job inbox.'});return true;}
-      json(response,200,{rosterExceptions,dayReasons,records:records.filter(installationApproved).map(r=>project(r,context))});return true;
+      json(response,200,{rosterExceptions,dayReasons,records:records.filter(installationApproved).map(r=>({...project(r,context),scheduleManager}))});return true;
     }
     const match=url.pathname.match(/^\/api\/(clients|rep-clients)(?:\/([^/]+))?(?:\/documents(?:\/([^/]+))?)?$/);
     if(!match){json(response,404,{error:'Not found.'});return true;}

@@ -1,3 +1,4 @@
+import {priorities,compareJobs,changes} from './schedule-priority.js';
 import {bindRegisterScroll} from './admin-board.js';
 import {soldDate} from './admin-model.js';
 import {formatCrmDate} from './crm-standards.js';
@@ -5,7 +6,7 @@ import {crewOptions} from './installation-crews.js';
 import {scheduleCutoff,rosterOpen,releasedJob,makePlan,sydneyToday} from './project-plan.js';
 
 const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-const headings=['Client Name','Status','Contact Number','Email','Location','Work Type','Sale Date','Job Type','Creation Log','Last Update'];
+const headings=['Client Name','Status','Priority','Contact Number','Email','Location','Work Type','Sale Date','Job Type','Creation Log','Last Update'];
 const states=['All clients','Proposed','Approved','Locked','Booked'];
 const shortDate=value=>value&&Number.isFinite(Date.parse(value))?
   new Intl.DateTimeFormat('en-AU',{timeZone:'Australia/Sydney',day:'numeric',month:'short',year:'2-digit'}).format(new Date(value)):'Not recorded';
@@ -35,7 +36,7 @@ export async function mountInstallationList(panel){
     const active=data.records.filter(r=>!r.projectCompletion);
     const visits=makePlan(active.map(releasedJob),sydneyToday(),data.rosterExceptions);
     rows=active.map(r=>listRow(r,visits.filter(v=>v.job.id===r.id)))
-      .sort((a,b)=>String(a.visits[0]?.date||'').localeCompare(String(b.visits[0]?.date||'')));
+      .sort((a,b)=>compareJobs(a.job,b.job)||String(a.visits[0]?.date||'').localeCompare(String(b.visits[0]?.date||'')));
   }
   function draw(message=''){
     if(!root.isConnected)return;
@@ -46,6 +47,7 @@ export async function mountInstallationList(panel){
     const visible=matches.filter(row=>inState(row,filter));
     const body=visible.map(({r,state,values})=>'<tr><td><button class="ps-name" data-client="'+esc(r.id)+'">'+esc(values[0])+'</button>'+
       '</td><td><span data-state="'+state+'">'+state+'</span></td>'+
+      '<td><select data-priority="'+esc(r.id)+'" aria-label="Priority for '+esc(values[0])+'" data-rank="'+priorities.indexOf(r.schedulePriority||'Normal')+'">'+priorities.map(p=>'<option'+(p===(r.schedulePriority||'Normal')?' selected':'')+'>'+p+'</option>').join('')+'</select></td>'+
       values.slice(1).map(value=>'<td><span>'+esc(value||'Not recorded')+'</span></td>').join('')+'</tr>').join('');
     root.innerHTML='<div class="ps-front-head"><div><h2>List View</h2><p>Select a client to choose the team and lock the date.</p></div>'+
       '<a href="#install-management/front-jobs-pick">System Job Schedule →</a></div>'+
@@ -53,7 +55,7 @@ export async function mountInstallationList(panel){
       '<form class="ps-tools"><label>Work month<select name="month"><option value="">All months</option>'+months.map(m=>'<option value="'+m+'" '+(month===m?'selected':'')+'>'+new Intl.DateTimeFormat('en-AU',{month:'long',year:'numeric',timeZone:'UTC'}).format(new Date(m+'-01'))+'</option>').join('')+'</select></label>'+
       '<label>Client name, contact number, email or location<input type="search" name="query" value="'+esc(query)+'"></label><button>Search</button><button type="button" data-clear>Clear</button></form>'+
       '<p role="status">'+esc(message)+' '+visible.length+' of '+rows.length+' clients · '+filter+'</p>'+
-      '<div class="adm-top"><div></div></div><div class="adm-scroll" tabindex="0"><table><thead><tr><th colspan="5">Client details</th><th colspan="3">Installation</th><th colspan="2">Activity</th></tr><tr>'+
+      '<div class="adm-top"><div></div></div><div class="adm-scroll" tabindex="0"><table><thead><tr><th colspan="6">Client details</th><th colspan="3">Installation</th><th colspan="2">Activity</th></tr><tr>'+
       headings.map(h=>'<th scope="col">'+h+'</th>').join('')+'</tr></thead><tbody>'+body+'</tbody></table></div>';
     root.querySelector('form').onsubmit=e=>{
       e.preventDefault();const form=new FormData(e.target);
@@ -62,9 +64,22 @@ export async function mountInstallationList(panel){
     root.querySelector('[data-clear]').onclick=()=>{filter=states[0];month=query='';draw();};
     for(const b of root.querySelectorAll('[data-filter]'))b.onclick=()=>{filter=filter===b.dataset.filter?states[0]:b.dataset.filter;draw();};
     for(const b of root.querySelectorAll('[data-client]'))b.onclick=()=>open(rows.find(row=>row.r.id===b.dataset.client));
+    for(const field of root.querySelectorAll('[data-priority]'))field.onchange=async()=>{
+      const row=rows.find(item=>item.r.id===field.dataset.priority);
+      field.disabled=true;
+      try{
+        const response=await fetch('/api/job-workspace/'+encodeURIComponent(row.r.id),{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({action:'schedule-priority',priority:field.value,revision:row.r.revision})});
+        if(!response.ok)throw Error((await response.json()).error);
+        await load();draw('Priority saved');
+      }catch(e){field.value=row.job.priority;field.disabled=false;root.querySelector('[role=status]').textContent=e.message;}
+    };
     bindRegisterScroll(root);panel._adminResize=root._adminResize;
   }
   function open({r,job,state,original,visits,values,lock}){
+    if(job.priority==='On Hold'||changes(r)>=3||r.scheduleDraft){
+      if(job.priority==='On Hold'){root.querySelector('[role=status]').textContent='Change the priority to resume scheduling.';return;}
+      location.hash='#install-management/job-scheduling/client/'+encodeURIComponent(r.id);return;
+    }
     const pending=job.step==='front-jobs-pick',locked=state==='Locked',booked=state==='Booked';
     const cutoff=scheduleCutoff();
     const archived=!pending&&visits.every(v=>v.date<cutoff);

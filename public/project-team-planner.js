@@ -27,7 +27,11 @@ function hideEmptyColumns(table){
   const visibleGroups=groups.map(([label,fields])=>[label,fields.filter(()=>visible[index++])]).filter(([,fields])=>fields.length);
   for(const row of rows)Array.from(row.cells).forEach((cell,i)=>{cell.hidden=!visible[i];});
   for(const heading of table.querySelectorAll('colgroup, thead'))heading.remove();
-  table.insertAdjacentHTML('afterbegin',tableHead(visibleGroups));
+  // Use the visible column count for each monthly register heading.
+  const columns=visibleGroups.map(([,fields])=>'<colgroup>'+fields.map(field=>'<col data-field="'+field+'">').join('')+'</colgroup>').join('');
+  const categories=visibleGroups.map(([label,fields])=>'<th scope="colgroup" colspan="'+fields.length+'">'+label+'</th>').join('');
+  const headings=visibleGroups.flatMap(([,fields])=>fields.map(field=>'<th scope="col">'+field+'</th>')).join('');
+  table.insertAdjacentHTML('afterbegin',columns+'<thead><tr>'+categories+'</tr><tr>'+headings+'</tr></thead>');
   table.style.setProperty('--jobpack-columns',visible.filter(Boolean).length);
 }
 const weekday=new Intl.DateTimeFormat('en-AU',{weekday:'long',timeZone:'UTC'});
@@ -162,7 +166,12 @@ export function renderTeamPlanner(panel,root,records,visits,onQueue,working=fals
       return '<button data-type="'+type+'" aria-pressed="'+(filter===type)+'"><span>'+type+'</span><strong>'+count+'</strong></button>';
     }).join('');
     const rows=body.join('')||'<tr><td>No matching work this month.</td>'+'<td></td>'.repeat(columnCount-1)+'</tr>';
-    root.innerHTML='<h2>'+(working?'Job Schedule':'Front Jobpack')+'</h2><section class="adm-kpis" aria-label="Monthly workload">'+totals+'</section><div class="ps-tools"><label>Month<input type="month" value="'+esc(month)+'"></label><label>Type of work<select data-filter><option value="">All work</option>'+workloadTypes.map(t=>'<option'+(t===filter?' selected':'')+'>'+t+'</option>').join('')+'</select></label><button type="button" data-queue>'+(working?'Schedule and calendar':'Job queue')+'</button></div><h3 class="ps-sheet-title" id="jobpack-heading">'+(working?'Project Jobpack':'Front Jobpack')+'</h3><div class="adm-top ps-sheet-scrollbar" role="region" aria-label="Scroll Jobpack columns" tabindex="0"><div></div></div><div class="adm-scroll ps-register ps-month-sheet" tabindex="0"><table aria-labelledby="jobpack-heading">'+tableHead(groups)+'<tbody>'+rows+'</tbody></table></div><p role="status">'+(working?'Pull Team requests are drafts saved in this browser.':'System allocations')+'</p>';
+    const heading=working?'<h2>Job Schedule</h2>':
+      '<div class="ps-front-head"><div><h2>Front Jobpack</h2><p>Review proposed dates and crews before scheduling jobs.</p></div><button type="button" data-queue>Job queue <span aria-hidden="true">→</span></button></div>';
+    const toolbarEnd=working?'<button type="button" data-queue>Schedule and calendar</button>':
+      '<div class="ps-key"><span>Assigned</span><span>Blocked</span><span>Approved day</span></div>';
+    const sheetTitle=working?'Project Jobpack':new Intl.DateTimeFormat('en-AU',{month:'long',year:'numeric',timeZone:'UTC'}).format(new Date(month+'-01T00:00:00Z'))+' · Team allocations';
+    root.innerHTML=heading+'<section class="adm-kpis" aria-label="Monthly workload">'+totals+'</section><div class="ps-tools"><label>Month<input type="month" value="'+esc(month)+'"></label><label>Type of work<select data-filter><option value="">All work</option>'+workloadTypes.map(t=>'<option'+(t===filter?' selected':'')+'>'+t+'</option>').join('')+'</select></label>'+toolbarEnd+'</div><h3 class="ps-sheet-title" id="jobpack-heading">'+sheetTitle+'</h3><div class="adm-top ps-sheet-scrollbar" role="region" aria-label="Scroll Jobpack columns" tabindex="0"><div></div></div><div class="adm-scroll ps-register ps-month-sheet" tabindex="0"><table aria-labelledby="jobpack-heading">'+tableHead(groups)+'<tbody>'+rows+'</tbody></table></div><p role="status">'+(working?'Pull Team requests are drafts saved in this browser.':'System allocations')+'</p>';
     if(!working)hideEmptyColumns(root.querySelector('.ps-month-sheet table'));
     root.querySelector('[type=month]').onchange=e=>{if(e.target.value){month=e.target.value;draw();}};
     root.querySelectorAll('[data-type]').forEach(b=>b.onclick=()=>{filter=filter===b.dataset.type?'':b.dataset.type;draw();});

@@ -17,6 +17,7 @@ const weekday=date=>new Date(date+'T12:00:00Z').getUTCDay();
 export const monday=date=>dayPlus(date,-((weekday(date)+6)%7));
 export const confirmable=(date,today)=>date>=today && date<dayPlus(monday(today),14);
 export const rosterColumns=['Matt','Shane','Scott','Team A','Team B'];
+export const rosterWorkers=[...Object.keys(electricDays),...teams.A,...teams.B,'Pritom'];
 export function rosterFor(person){
   const name=String(person).trim().toLowerCase();
   if(name==='matthew')return 'Matt';
@@ -28,7 +29,12 @@ export function rosterFor(person){
 export function rosterOpen(person,date,exceptions={}){
   const resource=rosterFor(person);
   if(!resource)return true;
-  return (electricDays[resource]||[1,2,3,4,5]).includes(weekday(date))||!!exceptions[date]?.[resource];
+  const day=exceptions[date]||{};
+  const member=rosterWorkers.find(p=>p.toLowerCase()===String(person).trim().toLowerCase());
+  if(resource.startsWith('Team ')&&!member)return teams[resource.slice(-1)].every(p=>rosterOpen(p,date,exceptions));
+  const override=day[member]||day[resource];
+  if(override)return override.open!==false;
+  return (electricDays[resource]||[1,2,3,4,5]).includes(weekday(date));
 }
 export function makePlan(jobs,today,exceptions={}){
   const visits=[],busy=new Map(),scottDays=new Map();

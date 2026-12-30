@@ -69,9 +69,10 @@ export function renderTeamPlanner(panel,root,records,visits,onQueue,working=fals
       const name=assignments[index];
       const tick=name?'<span class="ps-assigned" role="img" aria-label="'+esc(name)+' assigned" title="'+esc(name)+'">&#10003;</span>':'';
       const approval=exceptions[date]?.[resource];
-      if(approval)return '<td class="ps-approved-day" title="'+esc(approval.by+' · '+approval.reason)+'">'+tick+'Approved day</td>';
-      if(rosterOpen(resource,date))return '<td>'+tick+'</td>';
-      const open=working?'<button type="button" data-open-day="'+date+'" data-worker="'+resource+'" aria-label="Open '+resource+' on '+date+'">Open day</button>':'';
+      const available=rosterOpen(resource,date,exceptions);
+      if(available&&(approval||!rosterOpen(resource,date)))return '<td class="ps-approved-day" title="'+esc(approval?approval.by+' · '+approval.reason:'Confirmed in Worker Availability')+'">'+tick+'Approved day</td>';
+      if(available)return '<td>'+tick+'</td>';
+      const open=working&&date>=sydneyToday()?'<button type="button" data-open-day="'+date+'" data-worker="'+resource+'" aria-label="Open '+resource+' on '+date+'">Open day</button>':'';
       return '<td class="ps-blocked-day">'+tick+'Blocked'+open+'</td>';
     }).join('');
   }

@@ -166,3 +166,20 @@ main:has(.ps-front-head) #module-panel {padding:16px}
 .ps-list .ps-decision-dialog fieldset {display:grid;gap:8px;min-width:0;border:1px solid #d4e0e5;border-radius:8px}
 .ps-list .ps-decision-dialog fieldset label {display:grid;grid-template-columns:80px minmax(0,1fr);align-items:center}
 .ps-list .ps-decision-dialog :is(input,select) {min-width:0;width:100%}
+.ps-roster .ps-tools {align-items:end}
+.ps-roster .adm-kpis .adm-total span {background:#853600}
+.ps-roster .adm-kpis .adm-total strong {background:#fff3e6;color:#301400}
+.ps-roster .adm-scroll thead tr:first-child th {background:#102f36;color:white}
+.ps-roster .adm-scroll small {display:block;font-weight:400;max-width:106px;white-space:nowrap;text-overflow:ellipsis;overflow:hidden}
+.ps-roster .adm-scroll :is(td,th) {text-align:center;padding:5px}
+.ps-roster .adm-scroll td:first-child {min-width:100px;font-weight:bold}
+.ps-roster .adm-scroll button {width:100%;min-width:80px;padding-inline:5px;background:#e6e9ec;color:#394550;border-color:#c7d2d9}
+.ps-roster .adm-scroll button[data-open=true] {color:#10623b;background:#e1f6ed;border-color:#a4d7bf}
+.ps-roster .adm-scroll button[data-confirmed=true] {background:#fff1f3;color:#921f36;border-color:#ebafba}
+.ps-roster .adm-scroll button[data-confirmed=true][data-open=true] {background:#cbe8ff;color:#143d63;border-color:#8aa6b5}
+.ps-roster .adm-scroll button:enabled:hover {outline:2px solid #ff7200}
+
+main:has(.project-schedule) .module-tabs {flex-wrap:nowrap;overflow-x:auto;gap:3px;padding-inline:12px}
+main:has(.project-schedule) .module-tab {flex:none;white-space:nowrap;padding-inline:10px}
+.ps-roster tr[aria-current=date] td {border-block:2px solid var(--pack-orange)}
+.ps-roster tr[aria-current=date] td:first-child {background:var(--pack-wash)}

@@ -7,7 +7,7 @@ export async function mountAvailability(panel){
   const root=document.createElement('section');
   root.className='adm project-schedule ps-roster';
   panel.replaceChildren(root);
-  root.textContent='Loading worker availability…';
+  root.textContent='Loading team availability…';
   const today=sydneyToday();
   let month=today.slice(0,7),worker='',days={},jobs=[];
   async function load(){
@@ -38,7 +38,7 @@ export async function mountAvailability(panel){
       }).join('');
       rows.push('<tr data-date="'+date+'"><td>'+label+'</td>'+cells+'</tr>');
     }
-    root.innerHTML='<div class="ps-front-head"><div><h2>Worker Availability</h2><p>Choose a worker’s day to confirm a change. A tick marks a confirmed change.</p></div></div>'+
+    root.innerHTML='<div class="ps-front-head"><div><h2>Team Availability</h2><p>Choose a worker’s day to confirm a change. A tick marks a confirmed change.</p></div></div>'+
       '<section class="adm-kpis">'+Object.entries(counts).map(([label,n])=>'<div class="adm-total"><span>'+label+'</span><strong>'+n+'</strong></div>').join('')+'</section>'+
       '<div class="ps-tools"><label>Month<input type="month" value="'+month+'"></label><label>Worker<select><option value="">All workers</option>'+
       rosterWorkers.map(w=>'<option '+(worker===w?'selected':'')+'>'+w+'</option>').join('')+'</select></label><button>Today</button></div>'+

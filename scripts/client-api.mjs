@@ -582,7 +582,7 @@ export async function handleClients(request,response,url,identity){
           entry.history=[...history,prior];
         }
         const next={...rosterExceptions,[date]:{...day,[resource]:entry}};
-        if(open&&!rosterOpen(resource,date,next))throw Error('Check individual workers in Worker Availability first.');
+        if(open&&!rosterOpen(resource,date,next))throw Error('Check individual workers in Team Availability first.');
         if(!open){
           for(const r of records.filter(r=>submitted(r)&&!r.projectCompletion)){
             const conflict=releasedJob(r).saved.some(v=>v.date===date&&v.people.some(p=>rosterOpen(p,date,rosterExceptions)&&!rosterOpen(p,date,next)));

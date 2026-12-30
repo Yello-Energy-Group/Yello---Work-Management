@@ -15,7 +15,7 @@ import {fileURLToPath} from 'node:url';
 import path from 'node:path';
 import {createGridSamples} from '../public/grid-data.js';
 import {reconcileRelease,processCrossoverReminders} from './crossover-model.mjs';
-import {submitted} from '../public/crossover-policy.js';
+import {submitted,installationApproved} from '../public/crossover-policy.js';
 import {pdfPreview} from './pdf-preview.mjs';
 import {setTimeout as pause} from 'node:timers/promises';
 import {canRespond,repDocuments} from './review-corrections.mjs';
@@ -300,7 +300,7 @@ export async function handleClients(request,response,url,identity){
           next.payment.history.push({at:document.at,actor:context.actor,action:`${document.label} attached`});
           event(next,context,'Payment Management',`${document.label} attached.`,document.at);
         }else if(['partial-completion','full-completion'].includes(body.action)){
-          if(current.revision!==body.revision||!submitted(current)||installStep(current)!=='installation')throw Error('Only a current released job can be marked complete. Refresh before trying again.');
+          if(current.revision!==body.revision||!installationApproved(current)||installStep(current)!=='installation')throw Error('Only a current released job can be marked complete. Refresh before trying again.');
           const evidence=typeof body.evidence==='string'?body.evidence.trim().slice(0,1000):'';
           if(!evidence)throw Error('Completion evidence or reference is required.');
           next=structuredClone(current);
@@ -480,11 +480,13 @@ export async function handleClients(request,response,url,identity){
       const task=queue.then(async()=>{
         const record=records.find(r=>r.id===id&&accessible(r));
         if(!record)throw Error('Job not found.');
+        if(['front-jobs-pick','schedule','unlock-schedule','handover-install'].includes(body.action)&&!installationApproved(record))
+          throw Error('A current Systems Manager release is required before installation work.');
         const next=updateJobWorkspace(record,body,jobContext,event);
         if(['front-jobs-pick','schedule','unlock-schedule'].includes(body.action)&&identity&&!['projects','company'].includes(dashboardScope(paymentContext)))
           throw Error('Only Projects or Company can change schedules.');
         if(['front-jobs-pick','schedule'].includes(body.action)){
-          const jobs=records.filter(r=>submitted(r)&&!r.projectCompletion).map(releasedJob);
+          const jobs=records.filter(r=>installationApproved(r)&&!r.projectCompletion).map(releasedJob);
           const current=makePlan(jobs,sydneyToday(),rosterExceptions).filter(v=>v.job.id===id)
             .map(({date,work,people})=>({date,work,people}));
           if(!current.length)throw Error('No current proposal. Refresh the schedule.');
@@ -533,6 +535,7 @@ export async function handleClients(request,response,url,identity){
       const job=queue.then(async()=>{
         const current=records.find(r=>r.id===id);
         if(!current)throw Error('Job not found.');
+        if(!installationApproved(current))throw Error('Systems Manager approval is required before booking.');
         if((!current.installBooking||current.jobSchedule)&&!currentSchedule(current))throw Error('Save a current schedule before confirming the client booking.');
         const locked=currentSchedule(current);
         if(locked?.reason&&locked.date!==body.date)throw Error('Change the date and lock it with a reason in Project Job Schedule first.');
@@ -598,7 +601,7 @@ export async function handleClients(request,response,url,identity){
     if(url.pathname==='/api/job-management'){
       if(context.role!=='management'){json(response,403,{error:'Management permission is required.'});return true;}
       if(request.method!=='GET'){json(response,405,{error:'Read-only job inbox.'});return true;}
-      json(response,200,{rosterExceptions,dayReasons,records:records.filter(submitted).map(r=>project(r,context))});return true;
+      json(response,200,{rosterExceptions,dayReasons,records:records.filter(installationApproved).map(r=>project(r,context))});return true;
     }
     const match=url.pathname.match(/^\/api\/(clients|rep-clients)(?:\/([^/]+))?(?:\/documents(?:\/([^/]+))?)?$/);
     if(!match){json(response,404,{error:'Not found.'});return true;}

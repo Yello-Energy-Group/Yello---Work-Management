@@ -3,7 +3,14 @@ import {sampleWorkflowClients} from './workflow-samples.mjs';
 import {managerWork,weekCoverage} from '../public/manager-work.js';
 import {updateClient} from './client-model.mjs';
 
+import {installationApproved} from '../public/crossover-policy.js';
 const clients=sampleWorkflowClients();
+assert(!installationApproved(clients[3]));
+assert(installationApproved(clients[4]));
+const invalid=structuredClone(clients[4]);
+invalid.crossover.release.id='different-release';
+assert(!installationApproved(invalid));
+assert(!managerWork([invalid],[],{},'2026-12-16').rows.some(t=>t.dept==='projects'));
 const today='2026-12-16';
 function snapshot(){
   return managerWork(clients,[],{},today).rows;

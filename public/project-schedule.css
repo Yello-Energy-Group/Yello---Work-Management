@@ -152,7 +152,9 @@ main:has(.ps-front-head) #module-panel {padding:16px}
 .ps-list .ps-tools label:nth-child(2) {flex:1;min-width:240px}
 .ps-list .ps-tools input[type=search] {width:100%}
 .ps-list .ps-tools button:not([data-clear]) {background:var(--pack-orange);color:var(--pack-ink)}
-.ps-list .adm-scroll table {min-width:1320px}
+.ps-list .adm-scroll table {min-width:1180px}
+.ps-list .adm-scroll :is(th,td) {font-size:12px}
+.ps-list .adm-scroll td:nth-child(n+8),.ps-list .adm-scroll td:nth-child(6) {white-space:nowrap}
 .ps-list .adm-scroll thead tr:first-child th {position:static;text-align:center;background:#102f36;color:white;height:36px}
 .ps-list .adm-scroll thead tr:last-child th {height:38px;background:#fff3e6;color:#301400}
 .ps-list .adm-scroll td {text-align:center;max-width:190px;overflow-wrap:anywhere}

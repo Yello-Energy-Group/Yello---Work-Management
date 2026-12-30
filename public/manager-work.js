@@ -1,5 +1,5 @@
 import {sold,work,soldDate,currentStatus} from './admin-model.js';
-import {bridgeApproval,bridgeColumns,bridgeSummary,bridgeFindings,sourceBoard} from './crossover-policy.js';
+import {installationApproved,bridgeApproval,bridgeColumns,bridgeSummary,bridgeFindings,sourceBoard} from './crossover-policy.js';
 import {dailyRows} from './project-daily.js';
 import {releasedJob,makePlan,sydneyToday,dayPlus,rosterColumns,rosterFor,rosterOpen} from './project-plan.js';
 import {registerRow} from './payments.js';
@@ -54,7 +54,7 @@ export function managerWork(records,payments,rosterExceptions={},today=sydneyTod
     const summary=bridgeSummary(r);
     if(c.accounts&&summary.states[2]!=='New')task(r,'finance','Price & Extras','Completed','Price and extras confirmed',board('order')+'?focus=check-pricing',{done:true,date:c.accounts.at,owner:c.accounts.by});
     if(summary.sent){
-      released.push(r);
+      if(installationApproved(r))released.push(r);
       task(r,'systems','Cross Bridge','Submitted','Released to Projects',review('submit'),{date:c.submission.at,done:true,owner:c.submission.by});
     }else{
       const pending=['Resubmitted','Pending'].flatMap(state=>bridgeColumns.filter((_,i)=>summary.states[i]===state));

@@ -12,6 +12,12 @@ export function submitted(r){
   if(!c.submission.independent)return legacyColumns.every(([k])=>legacyCheck(r,k)==="Done")&&c.release.stamp===JSON.stringify([bridgeSource(r),c.repCall?.at,legacyColumns.map(([k])=>legacyCheck(r,k))]);
   return ready(r)&&c.release.stamp===releaseStamp(r);
 }
+// Install intake requires the Systems-confirmed release for this exact order.
+export function installationApproved(r){
+  const {submission:s,release}=r.crossover||{};
+  return Boolean(s?.workflow==='cross-bridge'&&s.independent===true&&s.id&&s.by&&s.at&&
+    release?.id===s.id&&release.by===s.by&&s.version===currentOrder(r)?.version&&submitted(r));
+}
 export function workStatus(r){return submitted(r)?'Approved':['Awaiting','Working On it','Need Help'].includes(r.crossover?.status)?r.crossover.status:Object.keys(r.crossover?.reviews||{}).length?'Working On it':'Awaiting';}
 export function dateChecked(r){return Object.values(r.crossover?.reviews||{}).map(v=>v.at).filter(Boolean).sort().at(-1)||'';}
 export function formatCheckedAt(value){return formatCrmDate(value,'Not checked');}

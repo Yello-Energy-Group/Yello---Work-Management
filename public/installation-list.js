@@ -7,6 +7,8 @@ import {releasedJob,makePlan,sydneyToday} from './project-plan.js';
 const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const headings=['Client Name','Contact Number','Email','Location','Work Type','Sale Date','Job Type','Creation Log','Last Update'];
 const states=['All clients','Review','Approved','Locked','Booked'];
+const shortDate=value=>value&&Number.isFinite(Date.parse(value))?
+  new Intl.DateTimeFormat('en-AU',{timeZone:'Australia/Sydney',day:'numeric',month:'short',year:'2-digit'}).format(new Date(value)):'Not recorded';
 function listRow(r,visits){
   const f=r.fields,job=releasedJob(r),release=r.crossover.submission;
   const lock=r.jobSchedule?.submissionId===release.id?r.jobSchedule:null;
@@ -15,8 +17,8 @@ function listRow(r,visits){
   const updated=[release.at,f['Last Update'],f['Last Activity'],...(r.events||[]).map(e=>e.at)]
     .filter(d=>Number.isFinite(Date.parse(d))).sort((a,b)=>Date.parse(b)-Date.parse(a))[0];
   const values=[f['Client Name']||f['Preferred Name'],f['Contact Number']||f['Contact 1'],f.Email||f['Email 1'],f.Location||f.Suburb,
-    f['Work Type']||job.workType,formatCrmDate(soldDate(r)),f['Job Type']||r.contracts?.at(-1)?.systemType||f['System Type'],
-    f['Creation Log']||formatCrmDate(f['Creation Date']||release.at),formatCrmDate(updated)];
+    f['Work Type']||job.workType,shortDate(soldDate(r)),f['Job Type']||r.contracts?.at(-1)?.systemType||f['System Type'],
+    (f['Creation Log']&&!Number.isFinite(Date.parse(f['Creation Log']))?f['Creation Log']:shortDate(f['Creation Log']||f['Creation Date']||release.at)),shortDate(updated)];
   return {r,job,state,lock,visits,original,values};
 }
 
@@ -41,8 +43,8 @@ export async function mountInstallationList(panel){
       row.values.join(' ').toLowerCase().includes(query.toLowerCase()));
     const inState=(row,state)=>state==='All clients'||row.state===state;
     const visible=matches.filter(row=>inState(row,filter));
-    const body=visible.map(({r,state,values,lock,visits})=>'<tr><td><button class="ps-name" data-client="'+esc(r.id)+'">'+esc(values[0])+'</button>'+
-      '<small data-state="'+state+'">'+state+' · '+formatCrmDate(r.installBooking?.date||lock?.date||visits.find(v=>v.work==='Installation')?.date||visits[0]?.date)+'</small></td>'+
+    const body=visible.map(({r,state,values})=>'<tr><td><button class="ps-name" data-client="'+esc(r.id)+'">'+esc(values[0])+'</button>'+
+      '<small data-state="'+state+'">'+state+'</small></td>'+
       values.slice(1).map(value=>'<td>'+esc(value||'Not recorded')+'</td>').join('')+'</tr>').join('');
     root.innerHTML='<div class="ps-front-head"><div><h2>List View</h2><p>Select a client to review the system proposal and schedule the team.</p></div>'+
       '<a href="#install-management/front-jobs-pick">System Job Schedule →</a></div>'+

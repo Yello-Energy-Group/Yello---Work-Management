@@ -91,7 +91,7 @@ const reminderContext={role:'management',actor:'System 24-Hour Reminder'};
 function checkCrewAvailability(records,id,date,crew){
   const assigned=new Set(String(crew||'').toLowerCase().split(/[,;+]/).map(s=>s.trim()).filter(Boolean));
   for(const person of assigned)if(!rosterOpen(person,date,rosterExceptions))
-    throw Error('This worker is off roster. Open the day with a reason in Job Schedule first.');
+    throw Error('This worker is off roster. Ask the Projects Manager to reopen the day in Team Availability.');
   for(const other of records){
     if(other.id===id||!submitted(other)||other.projectCompletion)continue;
     for(const visit of releasedJob(other).saved){
@@ -179,6 +179,9 @@ export async function handleClients(request,response,url,identity){
   const scheduleManager=context.role==='management'&&(identity?
     dashboardScope(context)==='company'||(process.env.WORK_CRM_PROJECTS_MANAGER_USER_IDS||'').split(',').map(s=>s.trim()).filter(Boolean).includes(context.actor):
     localPreview&&(!userId||['vick','projects-manager'].includes(userId)));
+  const canOpenDay=context.role==='management'&&(identity?
+    (process.env.WORK_CRM_PROJECTS_MANAGER_USER_IDS||'').split(',').map(s=>s.trim()).filter(Boolean).includes(context.actor):
+    localPreview&&userId==='projects-manager');
   const accountsCheck=context.role==='management'&&(identity
     ? (process.env.WORK_CRM_ACCOUNTS_REVIEW_USER_IDS||'').split(',').map(v=>v.trim()).filter(Boolean).includes(context.actor)
     : (!userId&&localPreview)||['accountant','senior-management'].includes(paymentRole));
@@ -485,11 +488,11 @@ export async function handleClients(request,response,url,identity){
       const task=queue.then(async()=>{
         const record=records.find(r=>r.id===id&&accessible(r));
         if(!record)throw Error('Job not found.');
-        if(['schedule-priority','schedule-draft','front-jobs-pick','schedule','unlock-schedule','handover-install'].includes(body.action)&&!installationApproved(record))
+        if(['schedule-note','schedule-priority','schedule-draft','front-jobs-pick','schedule','unlock-schedule','handover-install'].includes(body.action)&&!installationApproved(record))
           throw Error('A current Systems Manager release is required before installation work.');
         const cutoff=scheduleCutoff();
         if(body.action==='unlock-schedule'&&currentSchedule(record)?.date<cutoff)throw Error('Schedules older than two months are read-only.');
-        if(['schedule-priority','schedule-draft','front-jobs-pick','schedule','unlock-schedule'].includes(body.action)&&!scheduleManager&&identity&&!['projects','company'].includes(dashboardScope(paymentContext)))
+        if(['schedule-note','schedule-priority','schedule-draft','front-jobs-pick','schedule','unlock-schedule'].includes(body.action)&&!scheduleManager&&identity&&!['projects','company'].includes(dashboardScope(paymentContext)))
           throw Error('Only Projects or Company can change schedules.');
         if(['front-jobs-pick','schedule','schedule-draft'].includes(body.action)&&record.schedulePriority==='On Hold')throw Error('Remove the hold in List View before scheduling.');
         const limited=changes(record)>=3;
@@ -498,6 +501,8 @@ export async function handleClients(request,response,url,identity){
           if(record.installBooking||record.projectCompletion)throw Error('Booked or completed jobs cannot be edited.');
           if(limited&&(currentSchedule(record)?.reason||record.managerRelease?.submissionId!==record.crossover.submission.id))throw Error('Manager unlock required before another change.');
         }
+        if(body.action==='schedule-note'&&(!record.projectAllocation?.visits?.some(v=>v.date>=cutoff)||record.projectCompletion||
+          record.projectPick?.submissionId!==record.crossover.submission.id))throw Error('Select a current approved job to edit notes.');
         if(body.action==='schedule-draft'){
           if(context.role!=='management'||body.revision!==record.revision||record.projectPick?.submissionId!==record.crossover.submission.id)throw Error('Refresh the approved job before editing.');
           const visits=record.projectAllocation?.visits||[];
@@ -506,6 +511,7 @@ export async function handleClients(request,response,url,identity){
             const base=visits[i];
             if(!/^\d{4}-\d{2}-\d{2}$/.test(v.date)||new Date(v.date).toJSON()?.slice(0,10)!==v.date||!Array.isArray(v.people)||v.people.some(p=>!rosterWorkers.includes(p))||new Set(v.people).size!==v.people.length)throw Error('Check draft date and workers.');
             if((base.date<cutoff||v.date<cutoff)&&signature([base])!==signature([{...base,date:v.date,people:v.people}]))throw Error('Older visits are read-only.');
+            if(v.date>=cutoff)checkCrewAvailability(records,id,v.date,v.people.join(','));
             return {date:v.date,people:v.people,work:base.work};
           });
           const next=structuredClone(record);
@@ -614,7 +620,7 @@ export async function handleClients(request,response,url,identity){
       if(context.role!=='management'){json(response,403,{error:'Management permission is required.'});return true;}
       if(request.method!=='POST'){json(response,405,{error:'Use POST to approve a day.'});return true;}
       if(!request.headers['content-type']?.startsWith('application/json')){json(response,415,{error:'JSON is required.'});return true;}
-      if(identity&&!['projects','company'].includes(dashboardScope(paymentContext)))throw Error('Only Projects or Company can confirm availability.');
+      if(identity&&!canOpenDay&&!['projects','company'].includes(dashboardScope(paymentContext)))throw Error('Only Projects or Company can confirm availability.');
       const {resource,date,reason:note,open=true,previous,types,payType}=await readBody(request);
       if(payType!==undefined&&(!payTypes.includes(payType)||!Array.isArray(types)))throw Error('Choose a valid pay type.');
       if(types!==undefined&&(!Array.isArray(types)||types.some(t=>!absenceTypes.includes(t))||new Set(types).size!==types.length||open!==(types.length===0)))
@@ -634,6 +640,8 @@ export async function handleClients(request,response,url,identity){
           entry.history=[...history,prior];
         }
         const next={...rosterExceptions,[date]:{...day,[resource]:entry}};
+        if(!canOpenDay&&rosterWorkers.some(p=>!rosterOpen(p,date,rosterExceptions)&&rosterOpen(p,date,next)))
+          throw Error('Only the Projects Manager can reopen a worker’s day in Team Availability.');
         if(open&&!rosterOpen(resource,date,next))throw Error('Check individual workers in Team Availability first.');
         if(!open){
           for(const r of records.filter(r=>submitted(r)&&!r.projectCompletion)){
@@ -651,7 +659,7 @@ export async function handleClients(request,response,url,identity){
     if(url.pathname==='/api/job-management'){
       if(context.role!=='management'){json(response,403,{error:'Management permission is required.'});return true;}
       if(request.method!=='GET'){json(response,405,{error:'Read-only job inbox.'});return true;}
-      json(response,200,{rosterExceptions,dayReasons,records:records.filter(installationApproved).map(r=>({...project(r,context),scheduleManager}))});return true;
+      json(response,200,{canOpenDay,rosterExceptions,dayReasons,records:records.filter(installationApproved).map(r=>({...project(r,context),scheduleManager}))});return true;
     }
     const match=url.pathname.match(/^\/api\/(clients|rep-clients)(?:\/([^/]+))?(?:\/documents(?:\/([^/]+))?)?$/);
     if(!match){json(response,404,{error:'Not found.'});return true;}

@@ -45,11 +45,11 @@ export function mountAllocationPicker(bar,{first,clients,visits,unavailable,focu
     for(const field of [electrician,...workers]){
       for(const option of field.options){
         if(!option.value)continue;
-        option.disabled=workers.some(w=>w!==field&&w.value===option.value)||
+        option.disabled=(!v&&date.value&&unavailable(option.value,date.value))||workers.some(w=>w!==field&&w.value===option.value)||
           !!possible&&!possible.some(p=>p.includes(option.value));
       }
     }
-    for(const opt of team.options)if(opt.value)opt.disabled=!!possible&&!possible.some(p=>teams[opt.value].every(w=>p.includes(w)));
+    for(const opt of team.options)if(opt.value)opt.disabled=(!v&&date.value&&teams[opt.value].some(p=>unavailable(p,date.value)))||!!possible&&!possible.some(p=>teams[opt.value].every(w=>p.includes(w)));
     bar.querySelector('[type=submit]').textContent=v?.job.step==='front-jobs-pick'?'Review & edit':'Edit';
     client.title=client.selectedOptions[0]?.text||'';
   }
@@ -97,4 +97,14 @@ export function mountAllocationPicker(bar,{first,clients,visits,unavailable,focu
   };
   populate();
   if(first.has(focus)){client.value=focus;sync();}
+  return (workDate,person)=>{
+    if(!names.hidden)search.click();
+    date.value=workDate;
+    team.value=client.value='';
+    electrician.value=electricians.includes(person)?person:'';
+    workers.forEach((field,i)=>field.value=!i&&techs.includes(person)?person:'');
+    populate();
+    client.focus();
+    bar.scrollIntoView({block:'nearest'});
+  };
 }

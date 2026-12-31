@@ -88,7 +88,12 @@ export function updateJobWorkspace(record,body,context,event){
   if(record.revision!==body.revision)throw Error('This job changed. Refresh before saving.');
   const next=structuredClone(record),at=new Date().toISOString();
   const entry={id:randomUUID(),at,by:context.actor};
-  if(body.action==='schedule-priority'){
+  if(body.action==='schedule-note'){
+    const text=typeof body.text==='string'?body.text.trim():'';
+    if(context.role!=='management'||!text||text.length>1000)throw Error('Enter a schedule note of up to 1,000 characters.');
+    (next.scheduleNotes??=[]).push({...entry,text,submissionId:record.crossover.submission.id});
+    event(next,context,'Job Scheduling','Schedule note updated',at);
+  }else if(body.action==='schedule-priority'){
     if(context.role!=='management'||!priorities.includes(body.priority)||record.projectCompletion)throw Error('Choose a valid priority for an active job.');
     next.schedulePriority=body.priority;
     event(next,context,'Job Scheduling','Priority changed from '+(record.schedulePriority||'Normal')+' to '+body.priority,at);

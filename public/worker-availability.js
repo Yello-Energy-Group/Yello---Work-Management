@@ -9,11 +9,12 @@ export async function mountAvailability(panel){
   panel.replaceChildren(root);
   root.textContent='Loading team availability…';
   const today=sydneyToday(),firstMonth='2015-01';
-  let month=today.slice(0,7),worker='',view='Month',days={},jobs=[];
+  let canOpenDay=false,month=today.slice(0,7),worker='',view='Month',days={},jobs=[];
   async function load(){
     const res=await fetch('/api/job-management',{cache:'no-store'});
     if(!res.ok)throw Error('Cannot load worker availability.');
     const data=await res.json();
+    canOpenDay=data.canOpenDay===true;
     days=data.rosterExceptions||{};
     jobs=data.records.filter(r=>!r.projectCompletion).map(releasedJob);
   }
@@ -93,6 +94,12 @@ export async function mountAvailability(panel){
     for(const row of scroller.querySelectorAll('tbody tr')){
       const {date,worker:resource}=row.dataset;
       const [select,pay]=row.querySelectorAll('select');
+      function updatePermission(){
+        const locked=!canOpenDay&&!rosterOpen(resource,date,days);
+        [...select.options].find(o=>o.value==='Open').disabled=locked;
+        select.title=locked?'Only the Projects Manager can reopen this day.':'';
+      }
+      updatePermission();
       const input=row.querySelector('input'),save=row.querySelector('button');
       let prior=days[date]?.[resource],saving=false,queued=false;
       const read=()=>({status:select.value,payType:pay.value,reason:input.value.trim()});
@@ -131,6 +138,7 @@ export async function mountAvailability(panel){
           if(!res.ok)throw Error(data.error||'Could not save availability.');
           prior=data.rosterExceptions[date][resource];
           (days[date]??={})[resource]=prior;
+          updatePermission();
           counts[saved.status]--;counts[status]++;
           root.querySelectorAll('.adm-total strong').forEach((n,i)=>n.textContent=Object.values(counts)[i]);
           saved=draft;row.removeAttribute('data-error');

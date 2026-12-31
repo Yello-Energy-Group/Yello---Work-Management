@@ -51,7 +51,10 @@ export function editAllocation(root,record,visits,exceptions,start){
         b.title=why||p;
         b.setAttribute('aria-pressed',String(on));
         const cell=[...root.querySelectorAll('[data-job-id]')].find(x=>x.dataset.jobId===record.id&&x.closest('tr').querySelector('[data-visit-index="'+i+'"]'))?.closest('tr').querySelector('[data-toggle="'+p+'"]');
-        if(cell)cell.setAttribute('aria-pressed',String(on));
+        if(cell&&row.date===base.date){
+          cell.setAttribute('aria-pressed',String(on&&!why));
+          cell.textContent=why?'—':on?'✓':'+';
+        }
         b.textContent=on?'✓':why?'—':'+';
         b.classList.toggle('conflict',on&&!!why);
         if(!fixed&&on&&why)problem=p+' · '+why;
@@ -81,14 +84,19 @@ export function editAllocation(root,record,visits,exceptions,start){
     update();
   }
   lines.forEach((line,i)=>{
-    line.querySelector('input').onchange=e=>{rows[i].date=e.target.value;save();};
+    line.querySelector('input').onchange=e=>{const date=e.target.value;
+      if(!date||date<cutoff){e.target.value=rows[i].date;return;}
+      rows[i].date=date;
+      rows[i].people=rows[i].people.filter(p=>rosterOpen(p,date,exceptions)&&
+        !visits.some(v=>v.job.id!==job.id&&v.date===date&&v.people.includes(p)));
+      save();};
     for(const b of line.querySelectorAll('button'))b.onclick=()=>{
       const p=b.dataset.person,row=rows[i];
       row.people=row.people.includes(p)?row.people.filter(x=>x!==p):[...row.people,p];
       save();
     };
   });
-  host.querySelector('[data-close]').onclick=()=>{if(!saving)host.hidden=true;};
+  host.querySelector('[data-close]').onclick=()=>{if(!saving){host.hidden=true;host.dispatchEvent(new Event('close-editor'));}};
   if(lock)lock.onclick=async()=>{
     const reason=host.querySelector('footer input').value.trim();
     if(!reason){message.textContent='Enter a reason first.';return;}

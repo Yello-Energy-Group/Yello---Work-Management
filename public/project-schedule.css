@@ -283,3 +283,25 @@ main:has(.ps-front-head) #module-panel {padding:16px}
 .ps-list .adm-scroll td:first-child:has(.ps-list-edit) .ps-name {display:inline-flex;vertical-align:middle;width:calc(100% - 52px)}
 .ps-list-edit {display:inline-grid;place-items:center;vertical-align:middle;width:45px;height:36px;margin-left:5px;background:#20465c;color:white;text-decoration:none;font-weight:650}
 .ps-list-edit:hover,.ps-list-edit:focus-visible {background:#853600;color:white}
+
+/* Project schedule keeps dates visible while the worker columns scroll. */
+.ps-tools .ps-weeks{display:flex;gap:5px;white-space:nowrap;margin-left:auto}
+.ps-tools .ps-weeks button[aria-pressed=true]{background:#264459;color:white;border-color:#264459}
+.ps-front-head ~ .ps-month-grid table{min-width:1510px}
+.ps-front-head ~ .ps-month-grid table:not(:has([data-field="Client Name"])){min-width:1060px}
+.ps-front-head ~ .ps-month-grid thead tr:first-child th{position:sticky;top:0;background:#d6e2ee;color:#193952;height:32px}
+.ps-front-head ~ .ps-month-grid thead tr:last-child th{position:sticky;top:32px;background:#fff1df;color:#372436}
+.ps-front-head ~ .ps-month-grid tbody tr>td:first-child{position:sticky;left:0;background:#f6f9fc;z-index:1}
+.ps-front-head ~ .ps-month-grid thead tr:last-child th:first-child{left:0;z-index:3}
+.ps-front-head ~ .ps-month-grid td.ps-off{background:#edf1f5;color:#627182}
+.ps-front-head ~ .ps-month-grid td.ps-free{color:#34645d;background:white}
+.ps-front-head ~ .ps-month-grid button:is([data-note],[data-client],[data-log]){width:100%;padding:3px}
+.ps-front-head ~ .ps-month-grid [data-note]{margin-top:3px}
+.ps-front-head ~ .ps-month-grid [data-explain]{width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;text-align:left;padding:5px 12px}
+.ps-front-head ~ .ps-month-grid td [data-free]{width:100%;height:30px;padding:0}
+.ps-front-head ~ .ps-month-grid td [data-toggle]{min-width:0;padding:0;font-size:15px}
+.ps-front-head ~ .ps-month-grid td [data-toggle][aria-pressed=true]{background:#106b52;color:white}
+.ps-front-head ~ .ps-month-grid td [data-toggle]:disabled[aria-pressed=false]{background:#edf1f5;color:#627182;opacity:1}
+.ps-front-head ~ .ps-month-grid col[data-field="OFP"]{width:92px}
+.ps-front-head ~ .ps-month-grid col[data-field="Details"]{width:90px}
+.ps-front-head ~ .ps-month-grid col[data-field="Client Name"]{width:126px}

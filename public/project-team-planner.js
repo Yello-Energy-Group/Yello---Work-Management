@@ -5,7 +5,7 @@ import {mountAllocationPicker} from './allocation-picker.js';
 import {focusedInstallId} from './install-steps.js';
 import {bindRegisterScroll} from './admin-board.js';
 import {clientCardFields,openClientCard} from './project-client-card.js';
-import {isElectrician,siteKey,rosterWorkers,scheduleCutoff,makePlan,releasedJob,sydneyToday,dayPlus,teams,rosterOpen,rosterColumns,workloadTypes,workloadType} from './project-plan.js';
+import {rosterWorkers,scheduleCutoff,makePlan,releasedJob,sydneyToday,dayPlus,teams,rosterOpen,rosterColumns,workloadTypes,workloadType} from './project-plan.js';
 
 import {formatCrmDate} from './crm-standards.js';
 
@@ -32,13 +32,6 @@ export function renderTeamPlanner(panel,root,records,visits,onQueue,working=fals
   let month=(visits.find(v=>v.job.id===focus)?.date||sydneyToday()).slice(0,7);
   let filter='';
   const clients=new Map(records.map(r=>[r.id,r]));
-  function unavailable(person,date,jobId){
-    const site=jobId&&isElectrician(person)&&siteKey(clients.get(jobId));
-    if(site&&visits.some(v=>v.job.id!==jobId&&v.date===date&&v.job.site===site&&v.people.some(isElectrician)))return true;
-    if(person==='Scott'&&new Set(visits.filter(v=>v.job.id!==jobId&&v.date.startsWith(date.slice(0,7))&&v.people.includes(person)).map(v=>v.date)).size>=12)return true;
-    return !rosterOpen(person,date,exceptions)||visits.some(v=>v.date===date&&v.job.id!==jobId&&
-      v.job.saved?.some(saved=>saved.date===date&&saved.people.includes(person)));
-  }
   function visitRow(v){
     const r=clients.get(v.job.id), name=r.fields['Client Name']||r.fields['Preferred Name'];
     const key=JSON.stringify([r.id,v.date,v.work]);
@@ -88,7 +81,7 @@ export function renderTeamPlanner(panel,root,records,visits,onQueue,working=fals
       .filter(v=>v.job.step==='front-jobs-pick');
     for(const v of proposals)if(v.date>=cutoff&&!first.has(v.job.id))first.set(v.job.id,v);
     const bar=root.querySelector('.ps-allocation');
-    return mountAllocationPicker(bar,{first,clients,visits,unavailable,focus,edit(v,start){
+    return mountAllocationPicker(bar,{first,clients,visits:[...visits,...proposals],focus,edit(v,start){
       const pending=v.job.step==='front-jobs-pick';
       decisionDialog(clients.get(v.job.id),pending?'approve':'edit',start,pending?proposals:visits);
     }});
@@ -197,7 +190,7 @@ export function renderTeamPlanner(panel,root,records,visits,onQueue,working=fals
   function projectView(){
     root.innerHTML='<div class="ps-front-head"><h2>Project Job Schedule</h2><a href="#install-management/front-jobs-pick">System Job Schedule →</a></div>'+
       '<div class="ps-dashboard"></div><form class="ps-allocation"></form><section class="ps-inline" hidden></section>'+
-      '<div class="ps-tools"><label>Month<input type="month" min="2015-01" value="'+month+'"></label><label>Person<select data-who></select></label><div class="ps-weeks" data-periods></div></div>'+
+      '<div class="ps-tools ps-period-bar"><div><label>Month<input type="month" min="2015-01" value="'+month+'"></label><button data-roster>Who’s working</button></div><label>Person<select data-who></select></label><div class="ps-weeks" data-periods></div></div>'+
       '<h3 class="ps-sheet-title" id="jobpack-heading"></h3><div class="adm-top ps-sheet-scrollbar"><div></div></div><div class="adm-scroll ps-register ps-month-sheet ps-month-grid" tabindex="0"></div>';
     const open=r=>{
       if(!r)return;

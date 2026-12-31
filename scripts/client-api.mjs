@@ -1,11 +1,11 @@
 import {changes,locks,signature} from '../public/schedule-priority.js';
-import {crewError} from '../public/schedule-rules.js';
+import {crewError,teamException} from '../public/schedule-rules.js';
 import {workspace,recipients,taskRecipients} from './personal-workspace.mjs';
 import {taskAssigneeLabels} from '../public/task-workspace-policy.js';
 import {dashboardData,dashboardScope,dashboardActivity} from './manager-dashboard.mjs';
 import {bridgeApproval,bridgeSummary} from '../public/crossover-policy.js';
 import {installStep} from '../public/install-steps.js';
-import {crewOptions} from '../public/installation-crews.js';
+
 import {isElectrician,siteKey,scheduleCutoff,makePlan,releasedJob,sydneyToday,payTypes,rosterLeave,leaveTypes,absenceTypes,rosterColumns,rosterWorkers,rosterOpen} from '../public/project-plan.js';
 import {collectionPlan,collectionEmail,emailConfigured,submitCollectionEmail} from './payment-collections.mjs';
 import {advanceGrid,gridDocumentLabels,sourceDocumentLabel} from '../public/grid-completion.js';
@@ -553,6 +553,7 @@ export async function handleClients(request,response,url,identity){
           }else{
             const dates=body.visitDates;
             if(!Array.isArray(dates)||dates.length!==current.length)throw Error('Review all visit dates before locking.');
+            const overrides=[];
             const revised=current.map((visit,i)=>{
               const date=dates[i];
               if(typeof date!=='string'||!/^\d{4}-\d{2}-\d{2}$/.test(date)||new Date(date).toJSON()?.slice(0,10)!==date)
@@ -564,21 +565,24 @@ export async function handleClients(request,response,url,identity){
                 return {...visit,status:'Aligned'};
               }
               if(i&&date<=dates[i-1])throw Error('Keep visits in sequence on separate dates.');
-              const options=crewOptions(jobs.find(j=>j.id===id),visit);
-              let choice=body.visitCrews===undefined?visit:options.find(o=>JSON.stringify(o.people)===JSON.stringify(body.visitCrews?.[i]));
-              if(!choice){
-                const people=body.visitCrews?.[i];
-                const problem=crewError(jobs.find(j=>j.id===id),visit,people);
+              const job=jobs.find(j=>j.id===id);
+              const people=body.visitCrews===undefined?visit.people:body.visitCrews?.[i];
+              const exception=teamException(job,visit,people);
+              if(exception){
+                if(body.confirmTeamException!==true)throw Error('Confirm the team exception before locking. '+exception);
+                overrides.push({date,work:visit.work,exception});
+              }else{
+                const problem=crewError(job,visit,people);
                 if(problem)throw Error(problem);
-                choice={people};
               }
-              if(choice.people.includes('Scott')){
+              if(people.includes('Scott')){
                 const days=new Set(jobs.filter(j=>j.id!==id).flatMap(j=>j.saved).filter(v=>v.people.includes('Scott')&&v.date.startsWith(date.slice(0,7))).map(v=>v.date));
                 if(days.size>=12)throw Error('Scott has reached his monthly allocation.');
               }
-              checkCrewAvailability(records,id,date,choice.people.join(','));
-              return {...visit,people:choice.people,date,status:'Aligned'};
+              checkCrewAvailability(records,id,date,people.join(','));
+              return {...visit,people,date,status:'Aligned'};
             });
+            if(overrides.length)next.jobSchedule.teamExceptions=overrides;
             checkSiteElectrician(revised);
             const finish=revised.find(v=>v.work==='Installation')||revised.at(-1);
             if(body.date!==finish.date||body.crew!==finish.people.join(', '))throw Error('Review the current crew and completion date.');

@@ -66,5 +66,17 @@ try{
   assert(!(await plan()).some(v=>v.job.id===id));
   await post('schedule-action',{command:'Resume'});
   assert((await plan()).some(v=>v.job.id===id));
+  await post('front-jobs-pick',{proposal});
+  const override=['Matt','Anil','Pritom','New Guy'];
+  const request={date,visitDates:[date],visitCrews:[override],crew:override.join(', ')};
+  await post('schedule',request,false);
+  await post('schedule',{...request,confirmTeamException:true});
+  assert.match((await read()).scheduleHistory.at(-1).teamExceptions[0].exception,/Team A/);
+  const {periodTotals}=await import('../public/schedule-dashboard.js');
+  const clients=new Map([[id,{contracts:[{price:{'OFP Balance':4200}}]}]]);
+  const visits=['2027-01-02','2027-01-05'].map((date,i)=>({date,job:{id},people:override,work:i?'Installation':'PV installation · day 1'}));
+  const totals=periodTotals(visits,clients,'2027-01',['2026-12-28','2027-01-04'],'');
+  assert.deepEqual(totals.map(t=>t.jobs),[1,0,1]);
+  assert.deepEqual(totals.map(t=>t.cents),[420000,0,420000]);
   console.log('Priority, hold, revision history and single-use manager unlock passed');
 }finally{server.close();}

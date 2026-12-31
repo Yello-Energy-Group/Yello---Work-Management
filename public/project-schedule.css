@@ -331,3 +331,23 @@ main:has(.ps-front-head) #module-panel {padding:16px}
 .ps-list .adm-scroll table{min-width:2090px}
 .ps-list .adm-scroll td:nth-child(14){min-width:190px}
 .ps-list .adm-scroll td:nth-child(13),.ps-list .adm-scroll td:nth-child(14){white-space:normal}
+
+.ps-inline header [data-actions]{background:#ff8517;color:#261609;font-weight:750;border:1px solid #ffa147}
+.ps-commands:not(:has([data-copy],.ps-action-menu:not([hidden]),.ps-confirm:not([hidden]))){display:none}
+.ps-action-menu:not([hidden]){display:flex;gap:6px;flex:1;flex-wrap:wrap}
+.ps-action-menu button{flex:1;min-width:88px;padding:6px 10px}
+.ps-action-menu button small{display:block;font-size:11px}
+.ps-action-menu button:disabled{opacity:1;background:#e1e7ec;color:#596572}
+.ps-action-menu [data-command=Lock]:enabled{background:#106b52;color:white}
+.ps-people select{min-width:108px;width:100%}
+.ps-tools.ps-period-bar{align-items:center}
+.ps-period-bar label{min-width:140px}
+.ps-period-bar .ps-weeks{display:grid;grid-auto-flow:column;grid-auto-columns:minmax(124px,1fr);flex:1;gap:7px}
+.ps-period-bar .ps-weeks button{height:auto;display:grid;padding:0;overflow:hidden;gap:4px;background:#fff;border:1px solid #dcae85;font-size:12px}
+.ps-period-bar .ps-weeks b{background:#854000;color:white;padding:5px}
+.ps-period-bar .ps-weeks strong{padding:4px 6px 7px;background:#fff1df;color:#713403}
+.ps-period-bar .ps-weeks [aria-pressed=true] :is(b,strong),.ps-period-bar .ps-weeks [data-week="0"] b{background:#20465c;color:white}
+.ps-period-bar .ps-weeks button[aria-pressed=true]{border-color:#20465c}
+.ps-period-bar .ps-weeks button[aria-pressed=true] b{background:#ff8315;color:#2a1809}
+.ps-period-bar [data-roster][aria-pressed=true]{background:#20465c;color:white}
+.ps-period-bar label button{white-space:nowrap}

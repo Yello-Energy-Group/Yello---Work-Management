@@ -430,3 +430,5 @@ Use a single row of square controls for Project Job Schedule. Search by client n
 
 - Project Job Schedule is the sole allocation editor. Show the job, linked files, original system proposal and notes there. The register below is read-only for locked and booked visits. List View links to the editor. Hold and Cancel release unbooked allocations without deleting orders. Rebook requires new confirmation. Record a reason and history for each transition.
 - Never allocate two electricians to one site. Use one electrician across the job’s visits and prevent concurrent electrical assignments at a shared site. Technician-only work needs no electrician.
+
+- Search Project Job Schedule by client, date, work type, load type and days allowed. Choose Team A or Team B in Edit. A PV technician crew exception requires explicit confirmation at lock and a recorded reason. Availability, specialist work and electrician rules still apply. Count locked and booked OFP once per job in the installation week or final visit week.

@@ -1,5 +1,5 @@
-import {rosterWorkers,workloadType} from './project-plan.js';
-export function crewError(job,v,people){
+import {teams,isElectrician,rosterWorkers,workloadType} from './project-plan.js';
+export function crewError(job,v,people,allowTeam=false){
   if(!Array.isArray(people)||!people.length||new Set(people).size!==people.length||people.some(p=>!rosterWorkers.includes(p)))return 'Select individual workers.';
   const electric=p=>['Matt','Shane','Scott'].includes(p);
   const tech=people.filter(p=>!electric(p)),e=people.filter(electric);
@@ -12,8 +12,21 @@ export function crewError(job,v,people){
   if(job.battery)return people.length===1&&e.length?'':'Battery only needs one electrician.';
   const needsElectrician=type==='Install'||job.extendedElectrical;
   if(e.length!==Number(needsElectrician)||e.includes('Scott'))return needsElectrician?'Choose Matt or Shane.':'This PV visit needs technicians only.';
+  if(allowTeam&&teamName(people))return '';
   const complex=job.kw>=15||/terracotta/i.test(job.roof||'');
   const size=complex?3+(job.kw>=20?3:job.removalCount>=20?2:1):3;
   if(tech.length!==size||leads.length<(complex?3:1))return 'Choose '+size+' technicians including '+(complex?'Anil, Venus and Kush.':'an experienced technician.');
   return '';
+}
+
+export function teamName(people){
+  const tech=people.filter(p=>!isElectrician(p));
+  return Object.keys(teams).find(key=>teams[key].length===tech.length&&teams[key].every(p=>tech.includes(p)))||'';
+}
+export function teamException(job,visit,people){
+  if(!Array.isArray(people))return '';
+  const team=teamName(people);
+  if(!team||job.battery||workloadType(visit.work)!=='Install')return '';
+  const problem=crewError(job,visit,people);
+  return problem&&!crewError(job,visit,people,true)?'Team '+team+' has '+teams[team].length+' technicians. The usual requirement is '+problem.replace(/^Choose /,''):'';
 }

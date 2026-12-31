@@ -6,7 +6,7 @@ import {dashboardData,dashboardScope,dashboardActivity} from './manager-dashboar
 import {bridgeApproval,bridgeSummary} from '../public/crossover-policy.js';
 import {installStep} from '../public/install-steps.js';
 
-import {isElectrician,siteKey,scheduleCutoff,makePlan,releasedJob,sydneyToday,payTypes,rosterLeave,leaveTypes,absenceTypes,rosterColumns,rosterWorkers,rosterOpen} from '../public/project-plan.js';
+import {editableVisits,installVisit,isElectrician,siteKey,scheduleCutoff,makePlan,releasedJob,sydneyToday,payTypes,rosterLeave,leaveTypes,absenceTypes,rosterColumns,rosterWorkers,rosterOpen} from '../public/project-plan.js';
 import {collectionPlan,collectionEmail,emailConfigured,submitCollectionEmail} from './payment-collections.mjs';
 import {advanceGrid,gridDocumentLabels,sourceDocumentLabel} from '../public/grid-completion.js';
 import {gridStage} from '../public/grid-stages.js';
@@ -520,14 +520,14 @@ export async function handleClients(request,response,url,identity){
           record.projectPick?.submissionId!==record.crossover.submission.id))throw Error('Select a current approved job to edit notes.');
         if(body.action==='schedule-draft'){
           if(context.role!=='management'||body.revision!==record.revision||record.projectPick?.submissionId!==record.crossover.submission.id)throw Error('Refresh the approved job before editing.');
-          const visits=record.projectAllocation?.visits||[];
+          const visits=editableVisits(releasedJob(record),record.projectAllocation?.visits||[]);
           if(!Array.isArray(body.visits)||!visits.length||body.visits.length!==visits.length)throw Error('Review the proposed visits.');
           const draft=body.visits.map((v,i)=>{
             const base=visits[i];
             if(!/^\d{4}-\d{2}-\d{2}$/.test(v.date)||new Date(v.date).toJSON()?.slice(0,10)!==v.date||!Array.isArray(v.people)||v.people.some(p=>!rosterWorkers.includes(p))||new Set(v.people).size!==v.people.length)throw Error('Check draft date and workers.');
             if((base.date<cutoff||v.date<cutoff)&&signature([base])!==signature([{...base,date:v.date,people:v.people}]))throw Error('Older visits are read-only.');
             if(v.date>=cutoff)checkCrewAvailability(records,id,v.date,v.people.join(','));
-            return {date:v.date,people:v.people,work:base.work};
+            return {date:v.date,people:v.people,work:base.work,confirmed:v.confirmed===true};
           });
           checkSiteElectrician(draft);
           if(new Set(draft.map(v=>v.date)).size!==draft.length)throw Error('Keep visits on separate dates.');
@@ -535,13 +535,13 @@ export async function handleClients(request,response,url,identity){
           next.scheduleDraft={submissionId:record.crossover.submission.id,visits:draft,by:context.actor,at:new Date().toISOString()};
           next.revision++;
           await persist(records.map(r=>r.id===id?next:r));
-          return detail(next);
+          return {...detail(next),scheduleDraft:next.scheduleDraft};
         }
         const next=updateJobWorkspace(record,body,jobContext,event);
         if((body.action==='unlock-schedule'||body.action==='schedule-action'&&scheduleManager&&body.command!=='Resume')&&limited)next.managerRelease={by:context.actor,submissionId:record.crossover.submission.id};
         if(['front-jobs-pick','schedule'].includes(body.action)){
           const jobs=records.filter(r=>installationApproved(r)&&!r.projectCompletion).map(releasedJob);
-          const current=makePlan(jobs,sydneyToday(),rosterExceptions).filter(v=>v.job.id===id)
+          let current=makePlan(jobs,sydneyToday(),rosterExceptions).filter(v=>v.job.id===id)
             .map(({date,work,people})=>({date,work,people}));
           if(!current.length)throw Error('No current proposal. Refresh the schedule.');
           const submissionId=record.crossover.submission.id;
@@ -551,7 +551,10 @@ export async function handleClients(request,response,url,identity){
             next.projectPick.proposal=current;
             next.projectAllocation={submissionId,visits:current.map(v=>({...v,status:'Aligned'}))};
           }else{
+            current=editableVisits(releasedJob(record),current);
             const dates=body.visitDates;
+            if(current.filter(installVisit).length>1&&current.some((v,i)=>installVisit(v)&&v.date>=cutoff&&body.confirmedDays?.[i]!==dates?.[i]))
+              throw Error('Confirm each installation day and crew before locking.');
             if(!Array.isArray(dates)||dates.length!==current.length)throw Error('Review all visit dates before locking.');
             const overrides=[];
             const revised=current.map((visit,i)=>{
@@ -595,7 +598,7 @@ export async function handleClients(request,response,url,identity){
           }
         }
         await persist(records.map(r=>r.id===id?next:r));
-        return detail(next);
+        return body.action==='schedule-note'?{...detail(next),scheduleNote:next.scheduleNotes.at(-1)}:detail(next);
       });
       queue=task.catch(()=>{});json(response,200,{job:await task});return true;
     }

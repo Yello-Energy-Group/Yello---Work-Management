@@ -87,7 +87,7 @@ export function renderTeamPlanner(panel,root,records,visits,onQueue,working=fals
     }});
   }
   function decisionDialog(record,action,start,source=visits){
-    if(working&&['edit','lock'].includes(action))return editAllocation(root,record,visits,exceptions,start);
+    if(working&&['edit','lock'].includes(action))return editAllocation(root,record,visits,exceptions,start,clients);
     const entries=source.filter(v=>v.job.id===record.id).sort((a,b)=>a.date.localeCompare(b.date));
     const approve=action==='approve',review=!approve;
     const dialog=document.createElement('dialog');

@@ -63,7 +63,7 @@ export function scheduleDashboard(root,clients,visits,exceptions,month,prefs,edi
       if(!entries.length)return '<tr><td>'+label(d)+'</td><td colspan="9" class="ps-gap">'+(people.every(p=>!rosterOpen(p,d,exceptions))?'Off roster':esc(dayReasons[d]?.reason||'No confirmed work'))+'</td>'+cells()+'</tr>';
       return entries.map(v=>{
         const r=clients.get(v.job.id);
-        return '<tr><td>'+label(d)+'</td><td>'+esc(v.job.name)+'</td><td>'+scheduleState(r)+'</td><td>'+esc(v.work)+'</td><td>'+esc(v.job.workType)+'</td><td>'+loadLabel(v)+'</td><td>'+esc(r.fields['Days Allowed']||v.job.saved.length)+'</td><td>'+ofp(r)+'</td><td><button data-client="'+esc(r.id)+'">Details</button></td><td><button data-open="'+esc(r.id)+'">Edit</button></td>'+cells(v)+'</tr>';
+        return '<tr><td>'+label(d)+'</td><td>'+esc(v.job.name)+'</td><td><b class="ps-status" data-state="'+scheduleState(r)+'">'+scheduleState(r)+'</b></td><td>'+esc(v.work)+'</td><td>'+esc(v.job.workType)+'</td><td>'+loadLabel(v)+'</td><td>'+esc(r.fields['Days Allowed']||v.job.saved.length)+'</td><td>'+ofp(r)+'</td><td><button data-client="'+esc(r.id)+'">Details</button></td><td><button data-open="'+esc(r.id)+'">Edit</button></td>'+cells(v)+'</tr>';
       });
     });
     const fields=prefs.roster?['Date']:['Date','Client Name','Status','Work','Work Type','Load Type','Days Allowed','OFP','Details','Edit'];

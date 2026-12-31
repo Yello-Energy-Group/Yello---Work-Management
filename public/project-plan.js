@@ -74,6 +74,29 @@ export function siteKey(record){
   const address=f['Installation Address']||f['Site Address']||f.Location||f.Address;
   return String(address||'').toLowerCase().replace(/[^a-z0-9/]/g,'');
 }
+export function installDays(job){
+  const value=parseInt(job.daysAllowed,10);
+  return value>0&&value<=366?value:!job.battery&&job.kw>=30?3:1;
+}
+export const installVisit=v=>workloadType(v.work)==='Install';
+const visitName=(job,i)=> (job.battery?'Battery':'PV')+' installation · day '+(i+1);
+
+// Older approvals may have saved just the final installation visit.
+// Expand the editable copy only. The saved allocation stays intact until lock.
+export function editableVisits(job,visits){
+  const finish=visits.findIndex(v=>v.work==='Installation');
+  const existing=visits.filter(installVisit).length;
+  const missing=installDays(job)-existing;
+  if(finish<0||missing<=0)return visits;
+  const last=visits[finish],result=visits.slice(0,finish);
+  let date=last.date;
+  for(let i=0;i<missing;i++){
+    result.push({...last,date,work:visitName(job,existing+i),
+      people:last.people.filter(p=>job.battery||job.extendedElectrical||!isElectrician(p))});
+    do{date=dayPlus(date,1);}while([0,6].includes(weekday(date)));
+  }
+  return [...result,{...last,date},...visits.slice(finish+1)];
+}
 export function makePlan(jobs,today,exceptions={}){
   const visits=[],busy=new Map(),scottDays=new Map();
   function add(job,visit){
@@ -99,16 +122,20 @@ export function makePlan(jobs,today,exceptions={}){
       const complex=pv&&(job.kw>=15||/terracotta/i.test(job.roof||''));
       const helpers=job.kw>=20?3:job.removalCount>=20?2:1;
       const crews=complex?[['Venus','Kush','Anil',...['Noor','Pritom','New Guy'].slice(0,helpers)]]:[teams.A,teams.B];
-      const duration=pv&&job.kw>=30?3:1;
+      const duration=work==='Installation'?installDays(job):1;
       if(earliest<today&&!job.sample)earliest=today;
       const previousElectrician=visits.find(v=>v.job.id===job.id&&v.people.some(isElectrician))?.people.find(isElectrician);
       if(previousElectrician?.toLowerCase()==='scott'&&(work==='Rectification Electrician'||pv))continue;
       for(let date=earliest;;date=dayPlus(date,1)){
         const dates=[date];
+        const needsDailyElectrician=battery||job.extendedElectrical;
+        const daily=previousElectrician||'Matt';
+        if(duration>1&&needsDailyElectrician&&!electricDays[daily]?.includes(weekday(date)))continue;
 
         while(dates.length<duration){
-          const next=dayPlus(dates.at(-1),1);
-          dates.push(weekday(next)===6?dayPlus(next,2):weekday(next)===0?dayPlus(next,1):next);
+          let next=dayPlus(dates.at(-1),1);
+          while([0,6].includes(weekday(next))||(needsDailyElectrician&&!electricDays[daily].includes(weekday(next))))next=dayPlus(next,1);
+          dates.push(next);
         }
         const free=(p,d)=>(!previousElectrician||!isElectrician(p)||previousElectrician.toLowerCase()===p.toLowerCase())&&rosterOpen(p,d,exceptions)&&!busy.get(d)?.has(p)&&
           !(job.site&&isElectrician(p)&&visits.some(v=>v.date===d&&v.job.site===job.site&&v.people.some(isElectrician)));
@@ -128,14 +155,14 @@ export function makePlan(jobs,today,exceptions={}){
           earliest=dayPlus(date,1);break;
         }
         const finish=dates.at(-1);
-        const electricalDates=job.extendedElectrical?dates:[finish];
+        const electricalDates=job.extendedElectrical||battery?dates:[finish];
         const electrician=(battery&&!job.work.includes('Rectification Electrician')?['Matt','Shane','Scott']:['Matt','Shane']).find(p=>
           electricalDates.every(d=>free(p,d))&&
           (p!=='Scott'||(scottDays.get(finish.slice(0,7))?.size||0)<12));
         const crew=battery?[]:crews.find(group=>dates.every(d=>group.every(p=>free(p,d))));
         if(!electrician||!crew)continue;
         dates.forEach((d,i)=>add(job,{date:d,people:[...(electricalDates.includes(d)?[electrician]:[]),...crew],
-          work:d===finish?work:'PV installation · day '+(i+1),status:'Aligned'}));
+          work:d===finish?work:visitName(job,i),status:'Aligned'}));
         earliest=dayPlus(finish,1);break;
       }
     }
@@ -158,7 +185,7 @@ export function releasedJob(r){
     if(type==='Cable Run')work.unshift('Cable run');
     else work.push(type==='Install'?'Installation':type);
   }
-  return {site:siteKey(r),priority:r.schedulePause?.submissionId===r.crossover.submission.id?'On Hold':r.schedulePriority||'Normal',promised:f['Promised Installation Date']||f['Promised Install Date'],changes:changes(r),id:r.id,step:installStep(r),revision:r.revision,name:f['Client Name']||f['Preferred Name'],sale:f['Sale ID'],suburb:f.Suburb,email:f['Email 1'],phone:f['Contact 1'],
+  return {daysAllowed:f['Days Allowed'],site:siteKey(r),priority:r.schedulePause?.submissionId===r.crossover.submission.id?'On Hold':r.schedulePriority||'Normal',promised:f['Promised Installation Date']||f['Promised Install Date'],changes:changes(r),id:r.id,step:installStep(r),revision:r.revision,name:f['Client Name']||f['Preferred Name'],sale:f['Sale ID'],suburb:f.Suburb,email:f['Email 1'],phone:f['Contact 1'],
     entry:r.crossover.submission.at.slice(0,10),work,stock:r.crossover.inventory?.status==='Prepared',
     roof:f['Roof Type'],removalCount:Number(f['Panels to Remove'])||0,
     workType:f['Work Type']||((parseFloat(f['System Size'])>=15||/terracotta/i.test(f['Roof Type']||''))?'Complex':f['System Type']?'Standard':'Review scope'),

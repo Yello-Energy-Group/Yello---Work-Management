@@ -432,3 +432,5 @@ Use a single row of square controls for Project Job Schedule. Search by client n
 - Never allocate two electricians to one site. Use one electrician across the job’s visits and prevent concurrent electrical assignments at a shared site. Technician-only work needs no electrician.
 
 - Search Project Job Schedule by client, date, work type, load type and days allowed. Choose Team A or Team B in Edit. A PV technician crew exception requires explicit confirmation at lock and a recorded reason. Availability, specialist work and electrician rules still apply. Count locked and booked OFP once per job in the installation week or final visit week.
+
+- Highlight the selected scheduling action, box each job summary field and provide a client Activity Log with a return control that preserves the editor. Days Allowed drives distinct installation dates. Confirm each day before lock and reconfirm a changed date or crew. Remind the scheduler of unfinished multi-day drafts before locking another job.

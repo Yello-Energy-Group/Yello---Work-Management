@@ -9,7 +9,9 @@ import {releasedJob,makePlan,sydneyToday} from '../public/project-plan.js';
 
 const temp=await mkdtemp(join(tmpdir(),'allocation-check-'));
 Object.assign(process.env,{WORK_CRM_REVIEW_DATA_DIR:temp,WORK_CRM_PROJECTS_USER_IDS:'coordinator',WORK_CRM_PROJECTS_MANAGER_USER_IDS:'manager'});
-await writeFile(join(temp,'clients.json'),JSON.stringify(sampleWorkflowClients(true)));
+const samples=sampleWorkflowClients(true);
+samples.find(r=>r.id==='preview-install-8003').fields['Days Allowed']=2;
+await writeFile(join(temp,'clients.json'),JSON.stringify(samples));
 const {handleClients}=await import('./client-api.mjs');
 let actor='coordinator';
 const server=createServer((req,res)=>handleClients(req,res,new URL(req.url,'http://localhost'),{actor,role:'management'}));
@@ -17,7 +19,7 @@ await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
 try{
   const url='http://127.0.0.1:'+server.address().port+'/api/';
   const records=async()=> (await (await fetch(url+'job-management')).json()).records;
-  const id='preview-install-8001';
+  let id='preview-install-8001';
   const read=async()=> (await records()).find(r=>r.id===id);
   const post=async(action,extra={},ok=true)=>{
     const revision=(await read()).revision;
@@ -78,5 +80,15 @@ try{
   const totals=periodTotals(visits,clients,'2027-01',['2026-12-28','2027-01-04'],'');
   assert.deepEqual(totals.map(t=>t.jobs),[1,0,1]);
   assert.deepEqual(totals.map(t=>t.cents),[420000,0,420000]);
+  id='preview-install-8003';
+  const days=(await plan()).filter(v=>v.job.id===id).map(({date,work,people})=>({date,work,people}));
+  assert.equal(days.length,2);
+  assert(days[0].date<days[1].date);
+  assert(!days[0].people.some(p=>['Matt','Shane','Scott'].includes(p)));
+  await post('front-jobs-pick',{proposal:days});
+  const multi={date:days[1].date,crew:days[1].people.join(', '),visitDates:days.map(v=>v.date),visitCrews:days.map(v=>v.people)};
+  await post('schedule',{...multi,confirmedDays:[days[0].date]},false);
+  await post('schedule',{...multi,confirmedDays:multi.visitDates});
+  assert.equal((await read()).scheduleHistory.at(-1).visits.length,2);
   console.log('Priority, hold, revision history and single-use manager unlock passed');
 }finally{server.close();}

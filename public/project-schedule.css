@@ -351,3 +351,21 @@ main:has(.ps-front-head) #module-panel {padding:16px}
 .ps-period-bar .ps-weeks button[aria-pressed=true] b{background:#ff8315;color:#2a1809}
 .ps-period-bar [data-roster][aria-pressed=true]{background:#20465c;color:white}
 .ps-period-bar label button{white-space:nowrap}
+
+.ps-inline .ps-facts{background:#fffaf5;padding:10px;gap:7px;border-block:1px solid #edc6a1}
+.ps-inline .ps-facts>div{border:1px solid #e0b795;border-radius:6px;padding:8px 10px;background:white;text-align:center}
+.ps-inline .ps-facts>div:first-child{background:#e7f1fb;border-color:#83adcc;color:#184f78}
+.ps-inline .ps-facts>div:first-child b{color:inherit}
+.ps-month-grid .ps-status{display:block;border-radius:5px;border:1px solid #8bc9b9;background:#e4f5ef;color:#136149;padding:6px 2px}
+.ps-month-grid .ps-status[data-state=Booked]{border-color:#83adcc;background:#e7f1fb;color:#184f78}
+.ps-inline header [data-actions],.ps-inline header [data-activity]{background:#fff;color:#20465c;border:1px solid #cad6e0}
+.ps-inline header [data-actions][aria-expanded=true],.ps-inline header [data-activity][aria-pressed=true]{background:#ff8517;color:#261609;border-color:#ffa147}
+.ps-action-menu button[data-command]:enabled[aria-pressed=true]{background:#20465c;color:white;box-shadow:inset 0 -4px #ff8517;border-color:#20465c}
+.ps-action-menu button[data-command]:enabled[aria-pressed=true]::before{content:'✓  '}
+.ps-action-menu button[data-command=Lock]:enabled:not([aria-pressed=true]){background:white;color:#136149}
+.ps-dashboard .adm-kpis button[data-stage][aria-pressed=true]{outline:2px solid #20465c;outline-offset:-2px}
+.ps-dashboard .adm-kpis button[data-stage][aria-pressed=true] span{background:#20465c;color:white}
+.ps-activity{padding:12px}
+.ps-activity>div{max-height:42vh;overflow:auto;margin-top:10px}
+.ps-activity article{border:1px solid #c3d5e1;border-radius:5px;background:white;margin-bottom:6px;font-size:13px;overflow-wrap:anywhere}
+.ps-people [data-day]{display:block;white-space:nowrap;margin-top:4px;padding:4px 8px}

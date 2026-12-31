@@ -10,7 +10,7 @@ export function crewError(job,v,people,allowTeam=false){
   if(type==='Rectification Team')return !e.length&&leads.length?'':'Include Anil, Venus or Kush for technician rectification.';
   if(type==='Rectification Electrician')return people.length===1&&['Matt','Shane'].includes(people[0])?'':'Choose Matt or Shane for electrical rectification.';
   if(job.battery)return people.length===1&&e.length?'':'Battery only needs one electrician.';
-  const needsElectrician=type==='Install'||job.extendedElectrical;
+  const needsElectrician=v.work==='Installation'||job.extendedElectrical;
   if(e.length!==Number(needsElectrician)||e.includes('Scott'))return needsElectrician?'Choose Matt or Shane.':'This PV visit needs technicians only.';
   if(allowTeam&&teamName(people))return '';
   const complex=job.kw>=15||/terracotta/i.test(job.roof||'');

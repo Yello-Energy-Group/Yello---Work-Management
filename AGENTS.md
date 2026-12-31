@@ -436,3 +436,5 @@ Use a single row of square controls for Project Job Schedule. Search by client n
 - Highlight the selected scheduling action, box each job summary field and provide a client Activity Log with a return control that preserves the editor. Days Allowed drives distinct installation dates. Confirm each day before lock and reconfirm a changed date or crew. Remind the scheduler of unfinished multi-day drafts before locking another job.
 
 - Project Job Schedule filters by year (2015 onward), month or all months, person and day status. Open means rostered, including assigned workers. Unallocated excludes saved reservations. Blocked follows Team Availability. For all workers a day matches if at least one person matches. Keep confirmed OFP totals separate from availability counts.
+
+- Confirmed Visits shows locked and booked clients with phone, email and site. Keep unallocated-day reasons in Day notes. Today’s Jobs shows distinct locked and booked jobs for the current Sydney date. Keep the on-page schedule guide aligned with team membership and scheduling rules.

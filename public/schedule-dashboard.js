@@ -63,6 +63,11 @@ export function scheduleDashboard(root,clients,visits,exceptions,month,prefs,edi
   const allVisits=[...visits,...history];
   const confirmed=allVisits.filter(v=>['Locked','Booked'].includes(scheduleState(clients.get(v.job.id))));
   const byDay=d=>confirmed.filter(v=>v.date===d);
+  function clientInfo(v){
+    const f=clients.get(v.job.id).fields;
+    const contact=[f['Contact Number']||f['Contact 1'],f.Email||f['Email 1'],f.Location||f.Address||f.Suburb].filter(Boolean);
+    return '<div class="ps-visit-client"><strong>'+esc(v.job.name)+'</strong>'+contact.map(value=>'<small>'+esc(value)+'</small>').join('')+'</div>';
+  }
   const actions=['Approved','Draft','Locked','Booked','Unlock','Rebook','Hold','Cancelled'];
   const matches=(r,a)=>['Rebook','Unlock'].includes(a)?r.scheduleHistory?.at(-1)?.action?.toLowerCase()===a.toLowerCase():scheduleState(r)===a;
   function draw(){
@@ -71,9 +76,16 @@ export function scheduleDashboard(root,clients,visits,exceptions,month,prefs,edi
     for(let d=start;prefs.week?(annual?d.startsWith(start.slice(0,7)):d<dayPlus(start,7)):d.startsWith(month);d=dayPlus(d,1))if(d.startsWith(month))days.push(d);
     const people=prefs.person?[prefs.person]:rosterWorkers;
     const jobs=active.filter(r=>matches(r,prefs.action));
-    dash.innerHTML='<div class="ps-front-head"><strong>Jobs by action · All dates</strong><small>Choose a count to open the job list</small></div>'+
-      '<section class="adm-kpis">'+actions.map(a=>'<button data-stage="'+a+'" aria-pressed="'+(a===prefs.action)+'"><span>'+a+'</span><strong>'+active.filter(r=>matches(r,a)).length+'</strong></button>').join('')+'</section>'+
-      (prefs.action?'<div class="ps-results">'+(jobs.map(r=>'<button data-open="'+esc(r.id)+'">'+esc(releasedJob(r).name)+'</button>').join('')||'No matching jobs')+'</div>':'');
+    const today=sydneyToday(),todayVisits=byDay(today);
+    const todayLabel='Today’s Jobs';
+    const todayCount=new Set(todayVisits.map(v=>v.job.id)).size;
+    const selectedToday=prefs.action===todayLabel;
+    const results=selectedToday?
+      '<div class="ps-today-list"><strong>'+label(today)+' · Sydney</strong>'+
+      (todayVisits.map(v=>'<div>'+clientInfo(v)+'<span>'+esc(v.work)+' · '+esc(v.people.join(', '))+'</span><button data-client="'+esc(v.job.id)+'">Details</button></div>').join('')||'<p>No locked or booked jobs today.</p>')+'</div>':
+      prefs.action?'<div class="ps-results">'+(jobs.map(r=>'<button data-open="'+esc(r.id)+'">'+esc(releasedJob(r).name)+'</button>').join('')||'No matching jobs')+'</div>':'';
+    dash.innerHTML='<div class="ps-front-head"><strong>Jobs by action</strong><small>Today in Sydney · Other counts cover all dates</small></div>'+
+      '<section class="adm-kpis">'+[todayLabel,...actions].map(a=>'<button data-stage="'+a+'" aria-pressed="'+(a===prefs.action)+'"><span>'+a+'</span><strong>'+(a===todayLabel?todayCount:active.filter(r=>matches(r,a)).length)+'</strong></button>').join('')+'</section>'+results;
     const tools=root.querySelector('.ps-tools');
     const totals=periodTotals(confirmed,clients,month,weeks,prefs.person);
     const box=i=>{
@@ -91,31 +103,27 @@ export function scheduleDashboard(root,clients,visits,exceptions,month,prefs,edi
     });
     for(const option of tools.querySelector('[data-days]').options){
       const key=option.value;
-      const count=key?availability.filter(row=>row.workers.some(w=>w[key])).length:days.length;
+      const count=key?availability.filter(row=>row.workers.some(w=>w[key])).length:confirmed.filter(v=>days.includes(v.date)&&(!prefs.person||v.people.includes(prefs.person))).length;
       option.textContent=option.dataset.label+' · '+count;
     }
     const matchesDay=availability.filter(row=>!filter||row.workers.some(w=>w[filter]));
-    const note=d=>'<button type="button" class="ps-day-note" data-explain="'+d+'">'+esc(dayReasons[d]?.reason||'Add reason')+'</button>';
+    const note=d=>'<button type="button" class="ps-day-note" data-explain="'+d+'">'+esc(dayReasons[d]?.reason||'Add day note')+'</button>';
     const rows=matchesDay.flatMap(({d,workers,allocated})=>{
       const entries=byDay(d).filter(v=>!prefs.person||v.people.includes(prefs.person));
       if(filter){
         const matching=workers.filter(w=>w[filter]);
         const details=filter==='blocked'?[...new Set(matching.map(w=>w.description))].map(esc).join(' · '):
-          !allocated.length?note(d):matching.filter(w=>!w.unallocated).length+' assigned · '+matching.filter(w=>w.unallocated).length+' free';
+          filter==='unallocated'&&!allocated.length?note(d):matching.filter(w=>!w.unallocated).length+' assigned · '+matching.filter(w=>w.unallocated).length+' free';
         return '<tr><td>'+label(d)+'</td><td>'+matching.length+' / '+workers.length+'</td><td class="ps-day-detail">'+details+'</td>'+
           workers.map(w=>'<td>'+(w[filter]?'<b class="ps-match" data-match="'+filter+'" title="'+esc(w.description)+'">'+(w.blocked?'Blocked':w.unallocated?'Free':'Assigned')+'</b>':'')+'</td>').join('')+'</tr>';
       }
       const cells=v=>workers.map(w=>'<td>'+(v?.people.includes(w.person)?'<b class="ps-check" title="'+w.person+' assigned">✓</b>':w.blocked?'<b class="ps-absent" title="'+esc(w.description)+'">—</b>':!w.unallocated?'<small title="'+esc(w.description)+'">Busy</small>':'')+'</td>').join('');
-      if(!entries.length){
-        const description=workers.every(w=>w.blocked)?'Off roster':workers.some(w=>!w.unallocated&&w.open)?'Crew reserved · Awaiting confirmation':allocated.length?'No assignment for this person':note(d);
-        return '<tr><td>'+label(d)+'</td><td colspan="9" class="ps-gap">'+description+'</td>'+cells()+'</tr>';
-      }
       return entries.map(v=>{
         const r=clients.get(v.job.id);
-        return '<tr><td>'+label(d)+'</td><td>'+esc(v.job.name)+'</td><td><b class="ps-status" data-state="'+scheduleState(r)+'">'+scheduleState(r)+'</b></td><td>'+esc(v.work)+'</td><td>'+esc(v.job.workType)+'</td><td>'+loadLabel(v)+'</td><td>'+esc(r.fields['Days Allowed']||v.job.saved.length)+'</td><td>'+ofp(r)+'</td><td><button data-client="'+esc(r.id)+'">Details</button></td><td>'+(r.projectCompletion?'Done':'<button data-open="'+esc(r.id)+'">Edit</button>')+'</td>'+cells(v)+'</tr>';
+        return '<tr><td>'+label(d)+'</td><td>'+clientInfo(v)+'</td><td><b class="ps-status" data-state="'+scheduleState(r)+'">'+scheduleState(r)+'</b></td><td>'+esc(v.work)+'</td><td>'+esc(v.job.workType)+'</td><td>'+loadLabel(v)+'</td><td>'+esc(r.fields['Days Allowed']||v.job.saved.length)+'</td><td>'+ofp(r)+'</td><td><button data-client="'+esc(r.id)+'">Details</button></td><td>'+(r.projectCompletion?'Done':'<button data-open="'+esc(r.id)+'">Edit</button>')+'</td>'+cells(v)+'</tr>';
       });
     });
-    const fields=filter?['Date','Matching','Day notes']:['Date','Client Name','Status','Work','Work Type','Load Type','Days Allowed','OFP','Details','Edit'];
+    const fields=filter?['Date','Matching','Day notes']:['Date','Client details','Status','Work','Work Type','Load Type','Days Allowed','OFP','Details','Edit'];
     const groups=['Electricians','Technicians'].map((g,i)=>{
       const n=people.filter(p=>(rosterWorkers.indexOf(p)<3)===(i===0)).length;
       return n?'<th colspan="'+n+'">'+g+'</th>':'';
@@ -124,7 +132,15 @@ export function scheduleDashboard(root,clients,visits,exceptions,month,prefs,edi
     const columns=fields.map(field=>'<col data-field="'+field+'">').join('');
     sheet.classList.toggle('ps-availability-grid',!!filter);
     sheet.classList.toggle('ps-single-person',!!prefs.person);
-    sheet.innerHTML='<table aria-labelledby="jobpack-heading"><colgroup>'+columns+'<col span="'+people.length+'"></colgroup><thead><tr><th colspan="'+fields.length+'">'+(filter?'Team availability':'Confirmed visits')+'</th>'+groups+'</tr><tr>'+[...fields,...people].map(f=>'<th>'+f+'</th>').join('')+'</tr></thead><tbody>'+(rows.join('')||'<tr><td colspan="'+(fields.length+people.length)+'">No days match these filters.</td></tr>')+'</tbody></table>';
+    const empty=filter?'No days match these filters.':'No locked or booked visits for this selection. Choose an approved job or draft above to schedule it.';
+    sheet.innerHTML='<table aria-labelledby="jobpack-heading"><colgroup>'+columns+'<col span="'+people.length+'"></colgroup><thead><tr><th colspan="'+fields.length+'">'+(filter?'Team availability':'Confirmed visits')+'</th>'+groups+'</tr><tr>'+[...fields,...people].map(f=>'<th>'+f+'</th>').join('')+'</tr></thead><tbody>'+(rows.join('')||'<tr><td colspan="'+(fields.length+people.length)+'" class="ps-empty"><div>'+empty+'</div></td></tr>')+'</tbody></table>';
+    let help=root.querySelector('.ps-note-help');
+    if(!help){
+      help=document.createElement('p');help.className='ps-note-help';
+      root.querySelector('.ps-period-bar').after(help);
+      help.textContent='Day notes explain why a date has no allocated work. Choose Add day note on an empty date. For a client request, open Edit and use Scheduling notes.';
+    }
+    help.hidden=filter!=='unallocated';
     resize();
     const caption=filter?tools.querySelector('[data-days]').selectedOptions[0].dataset.label+' · '+matchesDay.length+' matching days':'Confirmed schedule · '+confirmed.filter(v=>days.includes(v.date)&&(!prefs.person||v.people.includes(prefs.person))).length+' visits';
     root.querySelector('#jobpack-heading').textContent=caption+' · '+label(days[0])+' – '+label(days.at(-1))+' '+month.slice(0,4);

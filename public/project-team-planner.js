@@ -1,3 +1,4 @@
+import {scheduleGuide} from './schedule-guide.js';
 import {periodControls,scheduleDashboard} from './schedule-dashboard.js';
 import {editAllocation} from './schedule-editor.js';
 
@@ -158,10 +159,10 @@ export function renderTeamPlanner(panel,root,records,visits,onQueue,working=fals
     const dialog=document.createElement('dialog');
     dialog.className='grid-dialog ps-day-dialog';
     dialog.setAttribute('aria-label','Unallocated day');
-    const heading='<h3>Unallocated day · '+esc(formatCrmDate(date))+'</h3>';
+    const heading='<h3>Day note · '+esc(formatCrmDate(date))+'</h3><p>This note applies to the whole date. Use Scheduling notes in Edit for a client request.</p>';
     dialog.innerHTML=heading+(off||!working||date<cutoff
       ?'<p>'+esc(dayReasons[date]?.reason||(off?'All crews are off roster.':'Awaiting a reason in Project Job Schedule.'))+'</p><form method="dialog"><button autofocus>Close</button></form>'
-      :'<form><label>Why is this day unallocated?<textarea required maxlength="500" name="reason">'+esc(dayReasons[date]?.reason)+'</textarea></label><p role="status"></p><button type="button">Cancel</button> <button type="submit">Save reason</button></form>');
+      :'<form><label>Why was no work allocated on this date?<textarea required maxlength="500" name="reason">'+esc(dayReasons[date]?.reason)+'</textarea></label><p role="status"></p><button type="button">Cancel</button> <button type="submit">Save reason</button></form>');
     root.append(dialog);
     dialog.onclose=()=>dialog.remove();
     if(off||!working||date<cutoff){dialog.showModal();return;}
@@ -193,7 +194,7 @@ export function renderTeamPlanner(panel,root,records,visits,onQueue,working=fals
       '<div class="ps-tools ps-period-bar"><div class="ps-day-filters">'+
       '<label>Year<select data-year></select></label><label>Month<select data-month></select></label>'+
       '<label>Person<select data-who></select></label><label>Day status<select data-days>'+
-      [['','All days'],['open','Open days'],['blocked','Blocked days'],['unallocated','Unallocated days']].map(([key,title])=>'<option value="'+key+'" data-label="'+title+'">'+title+'</option>').join('')+
+      [['','Confirmed visits'],['open','Open days'],['blocked','Blocked days'],['unallocated','Unallocated days']].map(([key,title])=>'<option value="'+key+'" data-label="'+title+'">'+title+'</option>').join('')+
       '</select></label><button type="button" data-reset-period>Reset</button></div><div class="ps-weeks" data-periods></div></div>'+
       '<h3 class="ps-sheet-title" id="jobpack-heading"></h3><div class="adm-top ps-sheet-scrollbar"><div></div></div><div class="adm-scroll ps-register ps-month-sheet ps-month-grid" tabindex="0"></div>';
     const open=r=>{
@@ -212,10 +213,20 @@ export function renderTeamPlanner(panel,root,records,visits,onQueue,working=fals
       }
     };
     allocationBar();
-    const reason=document.createElement('button');
-    reason.textContent='Day notes';
-    reason.onclick=()=>{const date=root.querySelector('.ps-allocation [type=date]');if(date.value)editReason(date.value);else {date.focus();date.title='Choose a date for day notes';date.showPicker?.();}};
-    root.querySelector('.ps-front-head').append(reason);
+    const heading=root.querySelector('.ps-front-head');
+    heading.insertAdjacentHTML('beforeend','<button type="button" data-notes>Day notes</button><button type="button" data-guide>How to use this page</button>');
+    const showNotes=()=>{
+      prefs.week=0;prefs.person='';prefs.day='unallocated';
+      dashboard();
+      root.querySelector('.ps-month-sheet').scrollTo(0,0);
+      root.querySelector('.ps-period-bar').scrollIntoView({block:'start'});
+    };
+    heading.querySelector('[data-notes]').onclick=showNotes;
+    heading.querySelector('[data-guide]').onclick=()=>scheduleGuide(root,showNotes);
+    root.querySelector('.ps-dashboard').onclick=e=>{
+      const button=e.target.closest('[data-client]');
+      if(button)openClientCard(root,clients.get(button.dataset.client));
+    };
     const dashboard=()=>scheduleDashboard(root,clients,visits,exceptions,month,prefs,open,dayReasons,()=>{
       bindRegisterScroll(root);panel._adminResize=root._adminResize;
     });

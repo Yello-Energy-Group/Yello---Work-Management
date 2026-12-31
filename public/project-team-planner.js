@@ -1,4 +1,4 @@
-import {scheduleDashboard} from './schedule-dashboard.js';
+import {periodControls,scheduleDashboard} from './schedule-dashboard.js';
 import {editAllocation} from './schedule-editor.js';
 
 import {mountAllocationPicker} from './allocation-picker.js';
@@ -185,12 +185,16 @@ export function renderTeamPlanner(panel,root,records,visits,onQueue,working=fals
     };
     dialog.showModal();
   }
-  const prefs={week:0,person:'',action:'',roster:false};
+  const prefs={week:0,person:'',action:'',day:''};
   let initial=true;
   function projectView(){
     root.innerHTML='<div class="ps-front-head"><h2>Project Job Schedule</h2><a href="#install-management/front-jobs-pick">System Job Schedule →</a></div>'+
       '<div class="ps-dashboard"></div><form class="ps-allocation"></form><section class="ps-inline" hidden></section>'+
-      '<div class="ps-tools ps-period-bar"><div><label>Month<input type="month" min="2015-01" value="'+month+'"></label><button data-roster>Who’s working</button></div><label>Person<select data-who></select></label><div class="ps-weeks" data-periods></div></div>'+
+      '<div class="ps-tools ps-period-bar"><div class="ps-day-filters">'+
+      '<label>Year<select data-year></select></label><label>Month<select data-month></select></label>'+
+      '<label>Person<select data-who></select></label><label>Day status<select data-days>'+
+      [['','All days'],['open','Open days'],['blocked','Blocked days'],['unallocated','Unallocated days']].map(([key,title])=>'<option value="'+key+'" data-label="'+title+'">'+title+'</option>').join('')+
+      '</select></label><button type="button" data-reset-period>Reset</button></div><div class="ps-weeks" data-periods></div></div>'+
       '<h3 class="ps-sheet-title" id="jobpack-heading"></h3><div class="adm-top ps-sheet-scrollbar"><div></div></div><div class="adm-scroll ps-register ps-month-sheet ps-month-grid" tabindex="0"></div>';
     const open=r=>{
       if(!r)return;
@@ -212,16 +216,25 @@ export function renderTeamPlanner(panel,root,records,visits,onQueue,working=fals
     reason.textContent='Day notes';
     reason.onclick=()=>{const date=root.querySelector('.ps-allocation [type=date]');if(date.value)editReason(date.value);else {date.focus();date.title='Choose a date for day notes';date.showPicker?.();}};
     root.querySelector('.ps-front-head').append(reason);
-    const dashboard=()=>scheduleDashboard(root,clients,visits,exceptions,month,prefs,open,dayReasons);
+    const dashboard=()=>scheduleDashboard(root,clients,visits,exceptions,month,prefs,open,dayReasons,()=>{
+      bindRegisterScroll(root);panel._adminResize=root._adminResize;
+    });
+    const dates=[...visits.map(v=>v.date),...Object.keys(exceptions),...Object.keys(dayReasons),
+      ...[...clients.values()].flatMap(r=>[r.installBooking?.date,r.jobSchedule?.date]).filter(Boolean)];
+    periodControls(root,month,dates,(value,reset)=>{
+      month=value;prefs.week=0;
+      if(reset){prefs.person='';prefs.day='';}
+      dashboard();root.querySelector('.ps-month-sheet').scrollTo(0,0);
+    });
     dashboard();
-    root.querySelector('[type=month]').onchange=e=>{if(e.target.value>='2015-01'){prefs.week=0;month=e.target.value;dashboard();}};
     root.querySelector('.ps-month-sheet').onclick=e=>{
+      const explain=e.target.closest('[data-explain]');
+      if(explain)return editReason(explain.dataset.explain);
       const button=e.target.closest('[data-client]');
       if(button)openClientCard(root,clients.get(button.dataset.client));
     };
     root.querySelector('.ps-inline').addEventListener('draft-saved',dashboard);
     root.querySelector('.ps-inline').addEventListener('close-editor',()=>{dashboard();allocationBar();});
-    bindRegisterScroll(root);panel._adminResize=root._adminResize;
     if(initial&&focus&&clients.has(focus)){initial=false;open(clients.get(focus));}
   }
   function draw(){

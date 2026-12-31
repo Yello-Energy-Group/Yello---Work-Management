@@ -6,7 +6,7 @@ import {dashboardData,dashboardScope,dashboardActivity} from './manager-dashboar
 import {bridgeApproval,bridgeSummary} from '../public/crossover-policy.js';
 import {installStep} from '../public/install-steps.js';
 import {crewOptions} from '../public/installation-crews.js';
-import {scheduleCutoff,makePlan,releasedJob,sydneyToday,payTypes,rosterLeave,leaveTypes,absenceTypes,rosterColumns,rosterWorkers,rosterOpen} from '../public/project-plan.js';
+import {isElectrician,siteKey,scheduleCutoff,makePlan,releasedJob,sydneyToday,payTypes,rosterLeave,leaveTypes,absenceTypes,rosterColumns,rosterWorkers,rosterOpen} from '../public/project-plan.js';
 import {collectionPlan,collectionEmail,emailConfigured,submitCollectionEmail} from './payment-collections.mjs';
 import {advanceGrid,gridDocumentLabels,sourceDocumentLabel} from '../public/grid-completion.js';
 import {gridStage} from '../public/grid-stages.js';
@@ -88,13 +88,22 @@ let reopened=false;
 for(const record of records){if(record.contracts.length&&!record.reviewRequired){record.reviewRequired=true;reopened=true;}const revision=record.revision;reconcileRelease(record,context,event);if(ensurePayment(record)||revision!==record.revision)reopened=true;}
 if(reopened)await persist(records);
 const reminderContext={role:'management',actor:'System 24-Hour Reminder'};
+function checkSiteElectrician(visits){
+  if(new Set(visits.flatMap(v=>v.people.filter(isElectrician))).size>1)
+    throw Error('Only one electrician can be assigned across this job’s visits.');
+}
 function checkCrewAvailability(records,id,date,crew){
   const assigned=new Set(String(crew||'').toLowerCase().split(/[,;+]/).map(s=>s.trim()).filter(Boolean));
+  const electricians=[...assigned].filter(isElectrician);
+  if(electricians.length>1)throw Error('Only one electrician can be allocated to a site.');
+  const site=electricians.length&&siteKey(records.find(r=>r.id===id));
   for(const person of assigned)if(!rosterOpen(person,date,rosterExceptions))
     throw Error('This worker is off roster. Ask the Projects Manager to reopen the day in Team Availability.');
   for(const other of records){
     if(other.id===id||!submitted(other)||other.projectCompletion)continue;
     for(const visit of releasedJob(other).saved){
+      if(site&&visit.date===date&&visit.people.some(isElectrician)&&siteKey(other)===site)
+        throw Error('An electrician is already allocated to this site on that date.');
       if(visit.date===date&&visit.people.some(p=>assigned.has(p.toLowerCase()))){
         throw Error('A crew member already has a visit on that date. Review the calendar before saving.');
       }
@@ -488,14 +497,20 @@ export async function handleClients(request,response,url,identity){
       const task=queue.then(async()=>{
         const record=records.find(r=>r.id===id&&accessible(r));
         if(!record)throw Error('Job not found.');
-        if(['schedule-note','schedule-priority','schedule-draft','front-jobs-pick','schedule','unlock-schedule','handover-install'].includes(body.action)&&!installationApproved(record))
+        if(['schedule-action','schedule-note','schedule-priority','schedule-draft','front-jobs-pick','schedule','unlock-schedule','handover-install'].includes(body.action)&&!installationApproved(record))
           throw Error('A current Systems Manager release is required before installation work.');
         const cutoff=scheduleCutoff();
         if(body.action==='unlock-schedule'&&currentSchedule(record)?.date<cutoff)throw Error('Schedules older than two months are read-only.');
-        if(['schedule-note','schedule-priority','schedule-draft','front-jobs-pick','schedule','unlock-schedule'].includes(body.action)&&!scheduleManager&&identity&&!['projects','company'].includes(dashboardScope(paymentContext)))
+        if(['schedule-action','schedule-note','schedule-priority','schedule-draft','front-jobs-pick','schedule','unlock-schedule'].includes(body.action)&&!scheduleManager&&identity&&!['projects','company'].includes(dashboardScope(paymentContext)))
           throw Error('Only Projects or Company can change schedules.');
         if(['front-jobs-pick','schedule','schedule-draft'].includes(body.action)&&record.schedulePriority==='On Hold')throw Error('Remove the hold in List View before scheduling.');
         const limited=changes(record)>=3;
+        if(body.action==='schedule-action'){
+          if(record.projectCompletion||record.partialCompletion||record.installHandover)throw Error('Installation has already started.');
+          if(body.command!=='Resume'&&(!record.projectAllocation?.visits?.length||record.projectAllocation.visits.some(v=>v.date<cutoff)))throw Error('Choose a current allocation.');
+          if(limited&&body.command!=='Resume'&&!scheduleManager&&record.managerRelease?.submissionId!==record.crossover.submission.id)throw Error('Manager unlock required before another change.');
+        }
+        if(record.schedulePause?.submissionId===record.crossover.submission.id&&['front-jobs-pick','schedule','schedule-draft'].includes(body.action))throw Error('Resume scheduling first.');
         if(body.action==='unlock-schedule'&&limited&&!scheduleManager)throw Error('A Projects Manager or Company manager must unlock this job.');
         if(['schedule','schedule-draft'].includes(body.action)){
           if(record.installBooking||record.projectCompletion)throw Error('Booked or completed jobs cannot be edited.');
@@ -514,6 +529,8 @@ export async function handleClients(request,response,url,identity){
             if(v.date>=cutoff)checkCrewAvailability(records,id,v.date,v.people.join(','));
             return {date:v.date,people:v.people,work:base.work};
           });
+          checkSiteElectrician(draft);
+          if(new Set(draft.map(v=>v.date)).size!==draft.length)throw Error('Keep visits on separate dates.');
           const next=structuredClone(record);
           next.scheduleDraft={submissionId:record.crossover.submission.id,visits:draft,by:context.actor,at:new Date().toISOString()};
           next.revision++;
@@ -521,7 +538,7 @@ export async function handleClients(request,response,url,identity){
           return detail(next);
         }
         const next=updateJobWorkspace(record,body,jobContext,event);
-        if(body.action==='unlock-schedule'&&limited)next.managerRelease={by:context.actor,submissionId:record.crossover.submission.id};
+        if((body.action==='unlock-schedule'||body.action==='schedule-action'&&scheduleManager&&body.command!=='Resume')&&limited)next.managerRelease={by:context.actor,submissionId:record.crossover.submission.id};
         if(['front-jobs-pick','schedule'].includes(body.action)){
           const jobs=records.filter(r=>installationApproved(r)&&!r.projectCompletion).map(releasedJob);
           const current=makePlan(jobs,sydneyToday(),rosterExceptions).filter(v=>v.job.id===id)
@@ -529,6 +546,7 @@ export async function handleClients(request,response,url,identity){
           if(!current.length)throw Error('No current proposal. Refresh the schedule.');
           const submissionId=record.crossover.submission.id;
           if(body.action==='front-jobs-pick'){
+            checkSiteElectrician(current);
             if(JSON.stringify(current)!==JSON.stringify(body.proposal))throw Error('The proposal changed. Refresh and review the new allocation.');
             next.projectPick.proposal=current;
             next.projectAllocation={submissionId,visits:current.map(v=>({...v,status:'Aligned'}))};
@@ -561,6 +579,7 @@ export async function handleClients(request,response,url,identity){
               checkCrewAvailability(records,id,date,choice.people.join(','));
               return {...visit,people:choice.people,date,status:'Aligned'};
             });
+            checkSiteElectrician(revised);
             const finish=revised.find(v=>v.work==='Installation')||revised.at(-1);
             if(body.date!==finish.date||body.crew!==finish.people.join(', '))throw Error('Review the current crew and completion date.');
             next.projectAllocation={submissionId,visits:revised};
@@ -585,6 +604,7 @@ export async function handleClients(request,response,url,identity){
       const job=queue.then(async()=>{
         const current=records.find(r=>r.id===id);
         if(!current)throw Error('Job not found.');
+        if(current.schedulePause?.submissionId&&current.schedulePause.submissionId===current.crossover?.submission?.id)throw Error('Resume and lock this job before booking.');
         if(!installationApproved(current))throw Error('Systems Manager approval is required before booking.');
         if((!current.installBooking||current.jobSchedule)&&!currentSchedule(current))throw Error('Save a current schedule before confirming the client booking.');
         const locked=currentSchedule(current);

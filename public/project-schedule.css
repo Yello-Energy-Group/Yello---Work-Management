@@ -305,3 +305,29 @@ main:has(.ps-front-head) #module-panel {padding:16px}
 .ps-front-head ~ .ps-month-grid col[data-field="OFP"]{width:92px}
 .ps-front-head ~ .ps-month-grid col[data-field="Details"]{width:90px}
 .ps-front-head ~ .ps-month-grid col[data-field="Client Name"]{width:126px}
+
+.ps-dashboard{margin-bottom:14px}
+.ps-dashboard .ps-front-head{margin-bottom:6px}
+.ps-dashboard .adm-kpis{grid-template-columns:repeat(8,minmax(110px,1fr));overflow-x:auto}
+.ps-results,.ps-commands,.ps-confirm:not([hidden]){display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:10px 14px}
+.ps-results{max-height:130px;overflow:auto;background:#f2f6fa}
+.ps-commands{background:#edf4f8}
+.ps-commands button[data-copy]{background:#21465f;color:white}
+.ps-commands button[data-command="Cancel"]{color:#a42b26}
+.ps-confirm{width:100%;background:white;border:1px solid #d1dfe7}
+.ps-confirm strong{flex-basis:100%}
+.ps-confirm input{flex:1}
+.ps-facts{display:grid;grid-template-columns:repeat(7,minmax(125px,1fr));overflow:auto;background:#dae4e9;gap:1px}
+.ps-facts div{background:#fff;padding:9px 12px;font-size:12px;color:#405e70}
+.ps-facts b{display:block;color:#18374b;font-size:14px;margin-top:5px;overflow-wrap:anywhere}
+.ps-inline .ps-problem{background:#ffeddf;color:#8b3000;padding:10px;font-weight:700}
+.ps-inline .ps-info,.ps-client-card .ps-info{padding:8px 12px;border:1px solid #d2e1ea;border-radius:5px;background:white}
+.ps-info summary{cursor:pointer;font-weight:650}
+.ps-info li{padding:6px}
+.ps-inline textarea{display:block;width:100%;margin:8px 0}
+.ps-check,.ps-absent{display:block;padding:6px;border-radius:4px;background:#106b52;color:white}
+.ps-absent{background:#e5ebef;color:#415567}
+.ps-month-grid .ps-gap{color:#53687a;background:#f7fafc}
+.ps-list .adm-scroll table{min-width:2090px}
+.ps-list .adm-scroll td:nth-child(14){min-width:190px}
+.ps-list .adm-scroll td:nth-child(13),.ps-list .adm-scroll td:nth-child(14){white-space:normal}

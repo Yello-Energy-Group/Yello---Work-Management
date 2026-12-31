@@ -88,7 +88,32 @@ export function updateJobWorkspace(record,body,context,event){
   if(record.revision!==body.revision)throw Error('This job changed. Refresh before saving.');
   const next=structuredClone(record),at=new Date().toISOString();
   const entry={id:randomUUID(),at,by:context.actor};
-  if(body.action==='schedule-note'){
+  if(body.action==='schedule-action'){
+    const submissionId=record.crossover.submission.id;
+    const reason=typeof body.reason==='string'?body.reason.trim():'';
+    const command=body.command;
+    if(context.role!=='management'||!submitted(record)||!reason||reason.length>500)throw Error('Give a reason for the schedule change.');
+    const paused=record.schedulePause?.submissionId===submissionId;
+    if(command==='Resume'&&paused){
+      delete next.schedulePause;
+    }else{
+      if(paused||!['Hold','Cancel','Rebook'].includes(command)||record.projectPick?.submissionId!==submissionId)throw Error('Select an approved schedule.');
+      if(command==='Rebook'&&!record.installBooking&&!currentSchedule(record))throw Error('Lock the job before rebooking.');
+      if(record.installBooking&&command!=='Rebook')throw Error('Use Rebook for a confirmed client booking.');
+      delete next.jobSchedule;
+      delete next.scheduleDraft;
+      if(command==='Rebook'){
+        delete next.installBooking;
+        delete next.installTeam;
+      }else{
+        next.schedulePause={...entry,submissionId,status:command==='Hold'?'Hold':'Cancelled',reason};
+        delete next.projectPick;
+        delete next.projectAllocation;
+      }
+    }
+    (next.scheduleHistory??=[]).push({...entry,submissionId,reason,action:command,previous:record.projectAllocation?.visits,booking:record.installBooking,proposal:record.projectPick?.proposal});
+    event(next,context,'Job Scheduling',command+' · '+reason,at);
+  }else if(body.action==='schedule-note'){
     const text=typeof body.text==='string'?body.text.trim():'';
     if(context.role!=='management'||!text||text.length>1000)throw Error('Enter a schedule note of up to 1,000 characters.');
     (next.scheduleNotes??=[]).push({...entry,text,submissionId:record.crossover.submission.id});

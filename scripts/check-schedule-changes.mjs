@@ -34,11 +34,16 @@ try{
   const proposal=(await plan()).filter(v=>v.job.id===id).map(({date,work,people})=>({date,work,people}));
   await post('front-jobs-pick',{proposal});
   const {date,people}=proposal[0];
+  const siteJobs=['one','two'].map(id=>({id,entry:date,site:'sameaddress',work:['Installation'],battery:true,saved:[]}));
+  const pair=makePlan(siteJobs,date);
+  assert.notEqual(pair[0].date,pair[1].date,'Two jobs at one site cannot get overlapping electricians');
   const crew=people.filter(p=>p!=='Matt'&&p!=='Shane');
   const save=(who,ok=true)=>{
     const people=[who,...crew];
     return post('schedule',{date,visitDates:[date],crew:people.join(', '),visitCrews:[people]},ok);
   };
+  await post('schedule-draft',{visits:[{date,people:['Matt','Shane',...crew]}]},false);
+  await post('schedule',{date,visitDates:[date],visitCrews:[['Matt','Shane',...crew]],crew:['Matt','Shane',...crew].join(', ')},false);
   await save('Matt');await save('Matt');
   assert.equal(changes(await read()),0);
   await save('Shane');await save('Matt');await save('Shane');
@@ -52,5 +57,14 @@ try{
   assert.equal(changes(await read()),4);
   await save('Shane',false);
   assert.equal((await read()).scheduleHistory.at(-1).previous[0].people[0],'Shane');
+  await post('schedule-action',{command:'Cancel'},false);
+  actor='manager';
+  await post('schedule-action',{command:'Rebook'});
+  assert(!(await read()).jobSchedule);
+  await post('schedule-action',{command:'Cancel'});
+  assert.equal((await read()).schedulePause.status,'Cancelled');
+  assert(!(await plan()).some(v=>v.job.id===id));
+  await post('schedule-action',{command:'Resume'});
+  assert((await plan()).some(v=>v.job.id===id));
   console.log('Priority, hold, revision history and single-use manager unlock passed');
 }finally{server.close();}

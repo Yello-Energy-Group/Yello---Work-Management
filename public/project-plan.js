@@ -68,6 +68,12 @@ export function rosterOpen(person,date,exceptions={}){
   if(nswHoliday(date))return false;
   return (electricDays[resource]||[1,2,3,4,5]).includes(weekday(date));
 }
+export const isElectrician=p=>Object.keys(electricDays).some(name=>name.toLowerCase()===String(p).trim().toLowerCase());
+export function siteKey(record){
+  const f=record?.fields||{};
+  const address=f['Installation Address']||f['Site Address']||f.Location||f.Address;
+  return String(address||'').toLowerCase().replace(/[^a-z0-9/]/g,'');
+}
 export function makePlan(jobs,today,exceptions={}){
   const visits=[],busy=new Map(),scottDays=new Map();
   function add(job,visit){
@@ -95,6 +101,8 @@ export function makePlan(jobs,today,exceptions={}){
       const crews=complex?[['Venus','Kush','Anil',...['Noor','Pritom','New Guy'].slice(0,helpers)]]:[teams.A,teams.B];
       const duration=pv&&job.kw>=30?3:1;
       if(earliest<today&&!job.sample)earliest=today;
+      const previousElectrician=visits.find(v=>v.job.id===job.id&&v.people.some(isElectrician))?.people.find(isElectrician);
+      if(previousElectrician?.toLowerCase()==='scott'&&(work==='Rectification Electrician'||pv))continue;
       for(let date=earliest;;date=dayPlus(date,1)){
         const dates=[date];
 
@@ -102,7 +110,8 @@ export function makePlan(jobs,today,exceptions={}){
           const next=dayPlus(dates.at(-1),1);
           dates.push(weekday(next)===6?dayPlus(next,2):weekday(next)===0?dayPlus(next,1):next);
         }
-        const free=(p,d)=>rosterOpen(p,d,exceptions)&&!busy.get(d)?.has(p);
+        const free=(p,d)=>(!previousElectrician||!isElectrician(p)||previousElectrician.toLowerCase()===p.toLowerCase())&&rosterOpen(p,d,exceptions)&&!busy.get(d)?.has(p)&&
+          !(job.site&&isElectrician(p)&&visits.some(v=>v.date===d&&v.job.site===job.site&&v.people.some(isElectrician)));
         if(['Rectification Team','Rectification Electrician','Warehouse'].includes(work)){
           let people=[];
           if(work==='Warehouse')people=['Noor','Pritom'].filter(p=>free(p,date));
@@ -120,7 +129,7 @@ export function makePlan(jobs,today,exceptions={}){
         }
         const finish=dates.at(-1);
         const electricalDates=job.extendedElectrical?dates:[finish];
-        const electrician=(battery?['Matt','Shane','Scott']:['Matt','Shane']).find(p=>
+        const electrician=(battery&&!job.work.includes('Rectification Electrician')?['Matt','Shane','Scott']:['Matt','Shane']).find(p=>
           electricalDates.every(d=>free(p,d))&&
           (p!=='Scott'||(scottDays.get(finish.slice(0,7))?.size||0)<12));
         const crew=battery?[]:crews.find(group=>dates.every(d=>group.every(p=>free(p,d))));
@@ -149,7 +158,7 @@ export function releasedJob(r){
     if(type==='Cable Run')work.unshift('Cable run');
     else work.push(type==='Install'?'Installation':type);
   }
-  return {priority:r.schedulePriority||'Normal',promised:f['Promised Installation Date']||f['Promised Install Date'],changes:changes(r),id:r.id,step:installStep(r),revision:r.revision,name:f['Client Name']||f['Preferred Name'],sale:f['Sale ID'],suburb:f.Suburb,email:f['Email 1'],phone:f['Contact 1'],
+  return {site:siteKey(r),priority:r.schedulePause?.submissionId===r.crossover.submission.id?'On Hold':r.schedulePriority||'Normal',promised:f['Promised Installation Date']||f['Promised Install Date'],changes:changes(r),id:r.id,step:installStep(r),revision:r.revision,name:f['Client Name']||f['Preferred Name'],sale:f['Sale ID'],suburb:f.Suburb,email:f['Email 1'],phone:f['Contact 1'],
     entry:r.crossover.submission.at.slice(0,10),work,stock:r.crossover.inventory?.status==='Prepared',
     roof:f['Roof Type'],removalCount:Number(f['Panels to Remove'])||0,
     workType:f['Work Type']||((parseFloat(f['System Size'])>=15||/terracotta/i.test(f['Roof Type']||''))?'Complex':f['System Type']?'Standard':'Review scope'),

@@ -26,9 +26,22 @@ export function clientCardFields(record){
 export function cardMarkup(fields){
   return '<dl class="ps-client-fields">'+fields.map(([label,value])=>'<div><dt>'+esc(label)+'</dt><dd>'+esc(value||'Not recorded')+'</dd></div>').join('')+'</dl>';
 }
+export function jobInformation(record){
+  const f=record.fields,order=record.contracts?.at(-1);
+  const files=(record.documents||[]).map(d=>{
+    const url='/api/clients/'+encodeURIComponent(record.id)+'/documents/'+encodeURIComponent(d.id);
+    return '<li><strong>'+esc(d.label)+'</strong> '+esc(d.name)+' <a target="_blank" rel="noopener" href="'+url+'">Preview ↗</a> <a href="'+url+'" download="'+esc(d.name)+'">Download</a></li>';
+  });
+  return '<details class="ps-info"><summary>View job · Client, site, equipment and notes</summary>'+cardMarkup([
+    ['Contact Number',f['Contact Number']||f['Contact 1']],['Email',f.Email||f['Email 1']],['Location',f.Location||f.Address||f.Suburb],
+    ...clientCardFields(record),['Battery',order?.products?.filter(p=>/battery/i.test(p.group)).map(p=>join(Object.values(p.fields||{}))).join(', ')||f['Battery Model']],
+    ['Panels to Remove',f['Panels to Remove']],['Site instructions',f['Site Instructions / Rep Advice']]
+  ])+'</details><details class="ps-info"><summary>Documents · '+files.length+'</summary>'+(files.length?'<ul>'+files.join('')+'</ul>':'<p>No documents attached to this job.</p>')+'</details>';
+}
 export function openClientCard(root,record){
   const dialog=document.createElement('dialog');
   dialog.className='grid-dialog ps-client-card';dialog.setAttribute('aria-label','Client job details');
-  dialog.innerHTML='<header><h2>Client job details</h2><form method="dialog"><button autofocus>Close</button></form></header>'+cardMarkup(clientCardFields(record));
+  dialog.innerHTML='<header><h2>Client job details</h2><form method="dialog"><button autofocus>Close</button></form></header>'+jobInformation(record);
+  dialog.querySelector("details").open=true;
   root.append(dialog);dialog.addEventListener('close',()=>dialog.remove(),{once:true});dialog.showModal();
 }

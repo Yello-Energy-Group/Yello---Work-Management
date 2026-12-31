@@ -1,31 +1,37 @@
 import {rosterWorkers,rosterOpen,scheduleCutoff} from './project-plan.js';
 import {crewError} from './schedule-rules.js';
-import {changes} from './schedule-priority.js';
+import {jobInformation} from './project-client-card.js';
+import {releasedJob,isElectrician} from './project-plan.js';
+import {changes,ofp,loadLabel,scheduleState} from './schedule-priority.js';
 const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const text=visits=>visits.map(v=>[v.date,v.work,v.people.join(', ')].join(' · ')).join(' / ');
 export function editAllocation(root,record,visits,exceptions,start){
   const host=root.querySelector('.ps-inline');
   const entries=visits.filter(v=>v.job.id===record.id);
-  const job=entries[0].job;
+  const job=entries[0]?.job||releasedJob(record);
   const count=changes(record),cutoff=scheduleCutoff();
   const locked=!!record.jobSchedule?.reason;
   const restricted=count>=3&&locked;
   const draft=record.scheduleDraft?.submissionId===record.crossover.submission.id?record.scheduleDraft.visits:null;
+  if(locked||record.installBooking)start=null;
   const rows=entries.map((v,i)=>({work:v.work,date:(!i&&start?.date)||draft?.[i]?.date||v.date,people:[...((!i&&start?.people)||draft?.[i]?.people||v.people)]}));
   const readOnly=record.installBooking||record.projectCompletion||record.schedulePriority==='On Hold'||entries.every(v=>v.date<cutoff);
-  const editable=!readOnly&&!restricted;
+  const editable=!readOnly&&!restricted&&!locked;
   const history=[...(record.scheduleHistory||[])].reverse();
   host.hidden=false;
   host.dataset.id=record.id;
   host.innerHTML='<header><strong>'+esc(job.name)+' · '+esc(job.priority)+'</strong><span>'+count+' changes'+(count>=2?' · '+(restricted?'Manager unlock required':count===2?'One change left':'Manager authorised'):'')+'</span><button type="button" data-close>Close</button></header>'+
+    '<div class="ps-facts">'+[['Status',scheduleState(record)],['Location',record.fields.Location||job.suburb],['Job Type',record.fields['System Type']],['Work Type',job.workType],['Load Type',loadLabel(record.projectPick?.proposal?.[0]||entries[0])],['Days Allowed',record.fields['Days Allowed']||entries.length],['OFP',ofp(record)]].map(([label,value])=>'<div>'+label+'<b>'+esc(value||'—')+'</b></div>').join('')+'</div>'+
+    jobInformation(record)+
     '<div class="ps-people"><table><thead><tr><th colspan="2">Visit</th><th colspan="3">Electricians</th><th colspan="6">Technicians</th></tr><tr><th>Work</th><th>Date</th>'+
     rosterWorkers.map(p=>'<th>'+p+'</th>').join('')+'</tr></thead><tbody>'+
     rows.map((v,i)=>'<tr><td>'+esc(v.work)+'</td><td><input type="date" min="'+cutoff+'" aria-label="Work date '+(i+1)+'" value="'+esc(v.date)+'"></td>'+
       rosterWorkers.map(p=>'<td><button type="button" data-person="'+p+'" aria-label="'+esc(v.work+' '+p)+'"></button></td>').join('')+'</tr>').join('')+
     '</tbody></table></div><p class="ps-original">System proposal · '+esc(text(record.projectPick?.proposal||entries))+'</p>'+
     '<p role="status"></p>'+
-    (!readOnly&&(editable||record.scheduleManager)?'<footer><input aria-label="Reason" placeholder="'+(restricted?'Manager unlock reason':'Reason for locking')+'" maxlength="500"><button type="button" data-lock>'+(restricted?'Manager unlock':locked?'Save & relock':'Lock schedule')+'</button></footer>':'')+
-    '<details><summary>Change log · '+history.length+' entries</summary>'+history.map(h=>'<article><b>'+esc(new Date(h.at).toLocaleString('en-AU',{timeZone:'Australia/Sydney'}))+' · '+esc(h.by)+' · '+(h.action==='unlock'?'Unlocked':'Locked')+'</b><div>'+esc(h.reason)+'</div>'+(h.previous?'<div>Before · '+esc(text(h.previous))+'</div>':'')+'<div>After · '+esc(h.visits?text(h.visits):h.date+' · '+h.crew)+'</div></article>').join('')+'</details>';
+    (entries.length&&!record.projectCompletion&&entries.some(v=>v.date>=cutoff)?'<details><summary>Scheduling notes</summary><textarea maxlength="1000" aria-label="Schedule notes">'+esc(record.scheduleNotes?.findLast(n=>n.submissionId===record.crossover.submission.id)?.text)+'</textarea><button data-save-note>Save notes</button></details>':'')+
+    (editable?'<footer><input aria-label="Reason" placeholder="'+(restricted?'Manager unlock reason':'Reason for locking')+'" maxlength="500"><button type="button" data-lock>'+(restricted?'Manager unlock':locked?'Save & relock':'Lock schedule')+'</button></footer>':'')+
+    '<details><summary>Change log · '+history.length+' entries</summary>'+history.map(h=>'<article><b>'+esc(new Date(h.at).toLocaleString('en-AU',{timeZone:'Australia/Sydney'}))+' · '+esc(h.by)+' · '+esc(h.action||'Locked')+'</b><div>'+esc(h.reason)+'</div>'+(h.previous?'<div>Before · '+esc(text(h.previous))+'</div>':'')+'<div>After · '+esc(h.visits?text(h.visits):h.date?h.date+' · '+h.crew:'—')+'</div></article>').join('')+'</details>';
   const message=host.querySelector('[role=status]'),lock=host.querySelector('[data-lock]');
   const lines=[...host.querySelectorAll('tbody tr')];
   let saving=false,queued=false,error='';
@@ -35,6 +41,73 @@ export function editAllocation(root,record,visits,exceptions,start){
     if(!response.ok)throw Error(data.error||'Could not save changes.');
     record.revision=data.job.revision;
   }
+  const paused=record.schedulePause?.submissionId===record.crossover.submission.id;
+  const blocked=record.projectCompletion||record.partialCompletion||(!paused&&entries.some(v=>v.date<cutoff));
+  const commands=blocked?[]:paused?['Resume']:restricted&&!record.scheduleManager?[]:record.installBooking?['Rebook']:locked?['Unlock','Rebook','Hold','Cancel']:['Hold','Cancel'];
+  const proposal=record.projectPick?.proposal||entries;
+  const controls=document.createElement('div');
+  controls.className='ps-commands';
+  controls.innerHTML=(editable?'<button data-copy>Copy system schedule</button>':'')+
+    commands.map(c=>'<button data-command="'+c+'">'+c+'</button>').join('')+
+    '<div class="ps-confirm" hidden><strong></strong><input aria-label="Action reason" placeholder="Reason for this action" maxlength="500"><button data-accept>Confirm</button><button data-back>Back</button></div>';
+  host.querySelector('header').after(controls);
+  const confirm=controls.querySelector('.ps-confirm');
+  controls.querySelector('[data-back]').onclick=()=>confirm.hidden=true;
+  const descriptions={
+    Resume:'Return this job to System Job Schedule for a new proposal.',
+    Unlock:'Return to editing. The current crew remains reserved.',
+    Rebook:'Remove the current confirmation and return to editing. The crew stays reserved until the replacement is locked. Confirm the new date in Job Booking.',
+    Hold:'Release the crew and pause scheduling. The client stays in List View.',
+    Cancel:'Cancel this allocation and release the crew. The sales order is unchanged.'
+  };
+  for(const b of controls.querySelectorAll('[data-command]'))b.onclick=()=>{
+    if(saving)return;
+    const command=b.dataset.command;
+    confirm.hidden=false;
+    confirm.querySelector('strong').textContent=descriptions[command];
+    const reason=confirm.querySelector('input');reason.value='';reason.focus();
+    const accept=confirm.querySelector('[data-accept]');
+    accept.textContent='Confirm '+command;
+    accept.onclick=async()=>{
+      if(saving)return;
+      if(!reason.value.trim()){reason.focus();message.textContent='Enter a reason for '+command+'.';return;}
+      accept.disabled=true;
+      try{
+        await post({action:command==='Unlock'?'unlock-schedule':'schedule-action',command,reason:reason.value.trim()});
+        const target='#install-management/job-scheduling'+(['Rebook','Unlock'].includes(command)?'/client/'+encodeURIComponent(record.id):'');
+        if(location.hash===target)location.reload();else location.hash=target;
+      }catch(e){message.textContent=e.message;accept.disabled=false;}
+    };
+  };
+  if(editable)controls.querySelector('[data-copy]').onclick=()=>{
+    if(saving)return;
+    if(proposal.length!==rows.length||proposal.some((v,i)=>v.work!==rows[i].work||v.date<cutoff)){
+      message.textContent='The original visits no longer match this job. Review the dates manually.';return;
+    }
+    rows.forEach((row,i)=>{
+      row.date=proposal[i].date;
+      row.people=[...proposal[i].people];
+      lines[i].querySelector('input').value=row.date;
+    });
+    save();
+  };
+  if(paused){
+    host.querySelector('.ps-people').hidden=true;
+    host.querySelector('.ps-original').textContent=record.schedulePause.status+' · '+record.schedulePause.reason;
+  }
+  const notes=host.querySelector('[data-save-note]');
+  if(notes)notes.onclick=async()=>{
+    if(saving)return;
+    const text=host.querySelector('textarea').value.trim();
+    if(!text){message.textContent='Enter a schedule note first.';return;}
+    notes.disabled=true;
+    try{
+      await post({action:'schedule-note',text});
+      (record.scheduleNotes??=[]).push({text,submissionId:record.crossover.submission.id});
+      message.textContent='Notes saved.';
+    }catch(e){message.textContent=e.message;}
+    notes.disabled=false;
+  };
   function update(){
     let problem='';
     lines.forEach((line,i)=>{
@@ -46,23 +119,22 @@ export function editAllocation(root,record,visits,exceptions,start){
         const p=b.dataset.person,on=row.people.includes(p);
         const other=visits.find(v=>v.job.id!==job.id&&v.date===row.date&&v.people.includes(p));
         const capped=p==='Scott'&&new Set(visits.filter(v=>v.job.id!==job.id&&v.date.slice(0,7)===row.date.slice(0,7)&&v.people.includes(p)).map(v=>v.date)).size>=12;
-        const why=!rosterOpen(p,row.date,exceptions)?'Off roster':other?'Assigned to '+other.job.name:capped?'Monthly limit':'';
+        const sameSite=isElectrician(p)&&visits.some(v=>v.job.id!==job.id&&job.site&&v.job.site===job.site&&v.date===row.date&&v.people.some(isElectrician));
+        const why=sameSite?'Electrician already allocated to this site':!rosterOpen(p,row.date,exceptions)?'Off roster':other?'Assigned to '+other.job.name:capped?'Monthly limit':'';
         b.disabled=fixed||!!why&&!on;
         b.title=why||p;
         b.setAttribute('aria-pressed',String(on));
-        const cell=[...root.querySelectorAll('[data-job-id]')].find(x=>x.dataset.jobId===record.id&&x.closest('tr').querySelector('[data-visit-index="'+i+'"]'))?.closest('tr').querySelector('[data-toggle="'+p+'"]');
-        if(cell&&row.date===base.date){
-          cell.setAttribute('aria-pressed',String(on&&!why));
-          cell.textContent=why?'—':on?'✓':'+';
-        }
         b.textContent=on?'✓':why?'—':'+';
         b.classList.toggle('conflict',on&&!!why);
         if(!fixed&&on&&why)problem=p+' · '+why;
       }
       if(!fixed&&!problem)problem=crewError(job,base,row.people);
     });
-    if(lock)lock.disabled=saving||!!problem;
-    message.textContent=error||(readOnly?'Read-only schedule':restricted?'Three changes reached. Only Management or the Projects Manager can unlock.':problem||(saving?'Saving draft…':record.scheduleDraft?'Draft saved · Lock to confirm':'Select individual people to assign this job.'));
+    if(new Set(rows.flatMap(v=>v.people.filter(isElectrician))).size>1)problem='Choose the same electrician across this job’s visits.';
+    if(lock){lock.disabled=saving||!!problem;lock.title=problem;}
+    message.classList.toggle('ps-problem',!!error||!!problem);
+    if(locked&&!restricted&&!readOnly)problem='Unlock to edit, or choose Rebook to change the date.';
+    message.textContent=error||(record.installBooking?'Booked · Choose Rebook to change this booking.':readOnly?'Read-only schedule':restricted?'Three changes reached. Only Management or the Projects Manager can unlock.':problem||(saving?'Saving draft…':record.scheduleDraft?'Draft saved · Lock to confirm':'Select individual people to assign this job.'));
   }
   async function save(){
     if(saving){queued=true;return;}
@@ -71,13 +143,9 @@ export function editAllocation(root,record,visits,exceptions,start){
     const snapshot=structuredClone(rows);
     try{
       await post({action:'schedule-draft',visits:snapshot});
-      for(const decision of root.querySelectorAll('[data-job-id]')){
-        if(decision.dataset.jobId===record.id){
-          decision.options[0].text='Draft';
-          decision.dataset.state='Draft';
-        }
-      }
       record.scheduleDraft={visits:snapshot,submissionId:record.crossover.submission.id};
+      host.querySelector('.ps-facts b').textContent='Draft';
+      host.dispatchEvent(new Event('draft-saved'));
     }catch(e){error=e.message;}
     saving=false;
     if(queued){queued=false;return save();}
@@ -92,18 +160,23 @@ export function editAllocation(root,record,visits,exceptions,start){
       save();};
     for(const b of line.querySelectorAll('button'))b.onclick=()=>{
       const p=b.dataset.person,row=rows[i];
-      row.people=row.people.includes(p)?row.people.filter(x=>x!==p):[...row.people,p];
+      if(isElectrician(p)&&!row.people.includes(p)){
+        for(const other of rows)if(other!==row&&other.people.some(isElectrician)){
+          other.people=other.people.map(person=>isElectrician(person)?p:person);
+        }
+      }
+      row.people=row.people.includes(p)?row.people.filter(x=>x!==p):[...row.people.filter(other=>!isElectrician(p)||!isElectrician(other)),p];
       save();
     };
   });
   host.querySelector('[data-close]').onclick=()=>{if(!saving){host.hidden=true;host.dispatchEvent(new Event('close-editor'));}};
   if(lock)lock.onclick=async()=>{
     const reason=host.querySelector('footer input').value.trim();
-    if(!reason){message.textContent='Enter a reason first.';return;}
+    if(!reason){message.textContent='Enter a reason first.';host.querySelector('footer input').focus();return;}
     const finish=rows.find(v=>v.work==='Installation')||rows.at(-1);
     lock.disabled=true;
     try{
-      await post(restricted?{action:'unlock-schedule',reason}:{action:'schedule',reason,date:finish.date,crew:finish.people.join(', '),visitDates:rows.map(v=>v.date),visitCrews:rows.map(v=>v.people)});
+      await post({action:'schedule',reason,date:finish.date,crew:finish.people.join(', '),visitDates:rows.map(v=>v.date),visitCrews:rows.map(v=>v.people)});
       const target='#install-management/job-scheduling/client/'+encodeURIComponent(record.id);
       if(location.hash===target)location.reload();else location.hash=target;
     }catch(e){message.textContent=e.message;lock.disabled=false;}

@@ -2,12 +2,14 @@
 
 ## Hard rule — Sales CRM submission and rep access
 
+- Current and Completed Sales use Phone, Email, Location and CID shortcuts only. Each opens its own value with Copy when available. This supersedes earlier SMS and WhatsApp shortcut instructions.
+
 - Carry Sales Date from Sales CRM into the register and Outcome alongside the order references. Preserve the selected submission's Sales Date. Never substitute the submission, signing or completion date.
 
 - Sales reps submit sales orders in Sales CRM only. Each rep sees only their own orders there.
 - A submitted order appears automatically in Work CRM Sales Management for authorised staff. Keep drafts in Sales CRM. Preserve the submission and approval stages. Delivery must not grant approval.
 - The sales rep role has no access to Current or Completed Sales Orders in Work CRM, including direct links, search results and API responses. Enforce this on the server as well as in navigation. Earlier local rep previews do not grant production access.
-- Match deliveries by Sale ID and submission version. Retries must not duplicate an order. Keep repeat purchases separate. Preserve the supplied Lead ID and Deal ID and show them with CID in Outcome only.
+- Match deliveries by Sale ID and submission version. Retries must not duplicate an order. Keep repeat purchases separate. Preserve the supplied Lead ID and Deal ID and show all three together in Outcome. The CID shortcut can also show the order CID on demand.
 
 **CRM register design rule** — Box each field value within its cell, including Client Name and Status. Use consistent heights, spacing, rounded corners and thin borders in the department palette. Outline each category from its grouped heading through the last row. Preserve status colours, readable text and existing click behaviour.
 

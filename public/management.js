@@ -13,12 +13,48 @@ const date=(value,missing)=>formatCrmDate(value,missing);
 const money=value=>new Intl.NumberFormat('en-AU',{style:'currency',currency:'AUD'}).format(value||0);
 let context;
 async function api(path,body){const response=await fetch(path,body?{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)}:{});const value=await response.json();if(!response.ok)throw Error(value.error||'Request failed.');return value;}
+const shortcuts=[
+  ['Phone','Contact 1','M7 3H4a2 2 0 0 0-2 2c0 9.4 7.6 17 17 17a2 2 0 0 0 2-2v-3l-5-2-2 2a15 15 0 0 1-7-7l2-2z'],
+  ['Email','Email 1','M2 5h20v14H2z M2 6l10 8L22 6'],
+  ['Location','Location','M20 10c0 5-8 12-8 12S4 15 4 10a8 8 0 1 1 16 0z M15 10a3 3 0 1 1-6 0 3 3 0 1 1 6 0'],
+  ['CID','Client ID','M2 4h20v16H2z M10 10a2 2 0 1 1-4 0 2 2 0 1 1 4 0 M5 16q3-4 6 0 M14 10h5 M14 14h4']
+];
 function contacts(record){
-  const shortcuts=[['Call','☎'],['SMS','▣'],['Email','✉'],['WhatsApp','W'],['Address','⌖']];
-  return `<span class="mg-contacts">${shortcuts.map(([name,icon])=>`<button type="button" data-contact="${esc(record.id)}" data-channel="${name}" aria-label="${name} ${esc(record.fields['Preferred Name'])}" title="${name}">${icon}</button>`).join('')}</span>`;
+  return `<span class="mg-contacts">${shortcuts.map(([name,,path])=>`<button type="button" data-contact="${esc(record.id)}" data-channel="${name}" aria-label="${name} for ${esc(record.fields['Preferred Name'])}" title="${name}">
+    <svg aria-hidden="true" viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"><path d="${path}"/></svg></button>`).join('')}</span>`;
 }
-function modal(panel,title,html){panel.querySelector('dialog')?.remove();const d=document.createElement('dialog');d.className='grid-dialog';d.innerHTML=`<form method="dialog"><header><h2>${esc(title)}</h2><button class="sales-button" aria-label="Close dialog">Close</button></header></form>${html}`;d.addEventListener('close',()=>d.remove());panel.append(d);d.showModal();}
-function bindContacts(panel,records){panel.querySelectorAll('[data-contact]').forEach(b=>b.addEventListener('click',()=>{const r=records.find(r=>r.id===b.dataset.contact);modal(panel,b.dataset.channel,`<p>${esc(r.fields['Preferred Name'])}</p><dl><dt>Contact 1</dt><dd>${esc(r.fields['Contact 1'])}</dd><dt>Email 1</dt><dd>${esc(r.fields['Email 1'])}</dd><dt>Location</dt><dd>${esc(r.fields.Location)}</dd></dl><p class="grid-muted">${r.archive?'Contact details from the historical record.':'Fictional contact details.'}</p>`);}));}
+function bindContacts(panel,records){
+  for(const button of panel.querySelectorAll('[data-contact]')){
+    button.addEventListener('click',()=>{
+      const record=records.find(r=>r.id===button.dataset.contact);
+      const [name,field]=shortcuts.find(([key])=>key===button.dataset.channel);
+      const raw=record.fields[field];
+      const value=supplied(raw)?String(raw).trim():'';
+      panel.querySelector('dialog')?.remove();
+      const dialog=document.createElement('dialog');
+      dialog.className='grid-dialog mg-contact-dialog';
+      dialog.setAttribute('aria-labelledby','mg-contact-heading');
+      dialog.innerHTML=`<form method="dialog"><header><h2 id="mg-contact-heading">${name} · ${esc(record.fields['Preferred Name'])}</h2><button class="sales-button">Close</button></header></form>
+        <div class="mg-contact-value"><span>${esc(value||'Not recorded')}</span>
+        ${value?'<button type="button" class="sales-button primary">Copy</button>':''}</div>
+        <div role="status"></div>`;
+      dialog.querySelector('.mg-contact-value button')?.addEventListener('click',async()=>{
+        const status=dialog.querySelector('[role="status"]');
+        try{
+          await navigator.clipboard.writeText(value);
+          status.textContent=name+' copied.';
+        }catch{
+          const selection=window.getSelection();
+          selection.selectAllChildren(dialog.querySelector('.mg-contact-value span'));
+          status.textContent='Copy the selected text using Ctrl+C or Command+C.';
+        }
+      });
+      dialog.addEventListener('close',()=>dialog.remove(),{once:true});
+      panel.append(dialog);
+      dialog.showModal();
+    });
+  }
+}
 export async function mountManagement(panel,route){
   document.querySelector('main').classList.add('management-page');
   document.querySelector('.journey').hidden=true;

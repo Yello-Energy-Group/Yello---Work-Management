@@ -28,7 +28,7 @@
 .mg-sales-register tbody td:first-child{padding-right:4px}
 .mg-sales-register .mg-client-cell{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px}
 .mg-sales-register .mg-client-cell>a{text-decoration:underline;text-underline-offset:2px}
-.mg-sales-register .mg-contacts{display:grid;grid-template-columns:repeat(5,22px);align-items:center}
+.mg-sales-register .mg-contacts{display:grid;grid-template-columns:repeat(4,22px);align-items:center}
 .mg-client-id,.mg-register-value{padding:1px 5px;line-height:18px;border:1px solid #c5dddd;border-radius:5px;color:var(--teal-dark);font-size:10px;font-weight:650}
 .mg-client-id,.mg-register-value,.mg-completed-sales-filters ~ #mg-sales-results .mg-order-status{background:#eaf5f5}
 .mg-client-id{display:block;position:relative;max-width:100px;overflow:hidden;text-overflow:ellipsis;height:22px}
@@ -140,7 +140,7 @@
   .mg-sales-filters.mg-register-tools{grid-template-columns:repeat(2,minmax(0,1fr))}
   .mg-sales-filters .mg-filter-actions{grid-column:1/-1;grid-row:auto}
 }
-@media(max-width:600px){.mg-sales-register .mg-client-cell{gap:6px}.mg-sales-register .mg-contacts{grid-template-columns:repeat(5,20px)}}
+@media(max-width:600px){.mg-sales-register .mg-client-cell{gap:6px}.mg-sales-register .mg-contacts{grid-template-columns:repeat(4,20px)}}
 .mg-register-tools>label:first-child{flex:0 1 148px;min-width:105px}
 .mg-register-tools>label:not(:first-child){flex:1;min-width:120px}
 @media(max-width:600px){.mg-register-tools>label:first-child{flex:auto}}
@@ -149,3 +149,9 @@
 .monday-grid-table th,.monday-grid-table td{width:145px}
 .monday-grid-table th:first-child,.monday-grid-table td:first-child{width:240px}
 @media(max-width:600px){.monday-grid-filters>label:first-child{flex:auto}}
+
+.management-page .mg-contacts button{display:grid;place-items:center}
+.grid-dialog.mg-contact-dialog{width:min(440px,92vw)}
+.mg-contact-value{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:12px 0}
+.mg-contact-value span{overflow-wrap:anywhere;user-select:all}
+.mg-contact-dialog [role="status"]{color:var(--teal-dark)}

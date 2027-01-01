@@ -121,10 +121,11 @@
 .mg-filter-options input[type="checkbox"]{width:16px;height:16px;flex:none;margin:0;padding:0;accent-color:var(--petrol)}
 .mg-filter-actions{display:flex;flex-wrap:wrap;gap:8px}
 .mg-filter-actions .sales-button{min-height:48px}
+@media(width > 760px){.mg-sales-filters.mg-register-tools>label:first-of-type{grid-column:span 2}}
 @media(760px < width <= 1350px){
   .mg-current-sales-filters{--sales-filter-columns:3}
   .mg-completed-sales-filters{--sales-filter-columns:4}
-  .mg-sales-filters.mg-register-tools>label:first-of-type{grid-column:2}
+  .mg-sales-filters.mg-register-tools>label:first-of-type{grid-column:2 / span 2}
 }
 @media(max-width:760px){
   .mg-sales-filters.mg-register-tools{grid-template-columns:repeat(2,minmax(0,1fr))}

@@ -3,7 +3,7 @@ import {newOrderStatus,orderStatus,orderStatusLabel,orderStatuses,salesDashboard
 import {commercialSubmissionFields,submissionFields,supplied} from './sale-submission-policy.js';
 const pages=['Client Details','Project Details','Grid Details','Documents','Products','Price','Outcome'];
 const slugs=['client','project','grid','documents','products','price','outcome'];
-const registerFilters={year:[],month:[],rep:[],system:[],name:'',phone:'',suburb:'',page:1};
+const registerFilters={year:[],month:[],rep:[],system:[],name:'',suburb:'',page:1};
 const salesRegister={title:'Sales Orders',...registerFilters};
 const completedRegister={title:'Completed Sales',...registerFilters};
 const registerHref='#sales-management';
@@ -132,14 +132,15 @@ function renderSalesDashboard(dashboard,records,filters,selection,year,activeMet
 }
 
 function salesSearchFilter(filters){
-  const name=searchText(filters.name),phone=phoneDigits(filters.phone),suburb=searchText(filters.suburb);
+  const name=searchText(filters.name),suburb=searchText(filters.suburb);
+  const phone=/^[+\d().\sx-]+$/.test(name)?phoneDigits(name):"";
   const reps=new Set(filters.rep.map(searchText));
   return record=>{
     const f=record.fields;
     return (!reps.size||reps.has(searchText(repName(record))))&&
       (!filters.system.length||filters.system.includes(systemType(record)))&&
-      ['Preferred Name','Legal Name','Lead ID','Client ID','Sale ID','Location'].some(key=>searchText(f[key]).includes(name))&&
-      ['Contact 1','Contact 2'].some(key=>phoneDigits(f[key]).includes(phone))&&
+      (!name||['Preferred Name','Legal Name','Lead ID','Client ID','Sale ID','Location'].some(key=>searchText(f[key]).includes(name))||
+        (phone&&['Contact 1','Contact 2'].some(key=>phoneDigits(f[key]).includes(phone))))&&
       searchText(f.Suburb).includes(suburb);
   };
 }
@@ -195,8 +196,7 @@ function register(panel,records,completed,state){
           <summary aria-labelledby="mg-filter-${name} mg-filter-${name}-value"><span id="mg-filter-${name}-value">${placeholder}</span></summary>
           <fieldset><legend class="mg-visually-hidden">${label}</legend><div class="mg-filter-options"></div></fieldset>
         </details></div>`).join('')}
-      <label>Client Name<input name="name" type="search" value="${esc(state.name)}"></label>
-      <label>Phone<input name="phone" type="search" inputmode="tel" value="${esc(state.phone)}"></label>
+      <label>Client Name or Phone<input name="name" type="search" value="${esc(state.name)}"></label>
       <label>Suburb<input name="suburb" type="search" value="${esc(state.suburb)}"></label>
     </form>
     <div class="mg-message" role="status" id="mg-register-message"></div><div class="mg-error" role="alert" id="mg-register-error"></div>

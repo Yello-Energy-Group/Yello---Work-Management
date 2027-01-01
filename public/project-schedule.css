@@ -92,6 +92,7 @@ main:has(.ps-front-head) .journey-step.current>span {background:var(--pack-orang
 }
 main:has(.ps-front-head) #module-panel {padding:16px}
 .ps-front-head {display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;margin-bottom:14px}
+.ps-front-head .ps-system-actions {display:flex;gap:10px;margin-left:auto;align-items:center}
 .ps-front-head :is(h2,p) {margin:0}
 .ps-front-head p {color:var(--muted);font-size:13px}
 .ps-front-head button {background:var(--pack-orange);color:var(--pack-ink);border:0;padding:11px 18px}

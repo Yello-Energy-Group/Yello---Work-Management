@@ -252,7 +252,8 @@ export function renderTeamPlanner(panel,root,records,visits,onQueue,working=fals
     const rows=body.join('')||'<tr><td class="ps-empty" colspan="'+(11+rosterWorkers.length)+'">No dates match your filters.</td></tr>';
     const options=(items,value)=>items.map(t=>'<option'+(t===value?' selected':'')+'>'+esc(t)+'</option>').join('');
     const title=new Intl.DateTimeFormat('en-AU',{month:'long',year:'numeric',timeZone:'UTC'}).format(new Date(first+'T12:00Z'));
-    root.innerHTML='<div class="ps-front-head"><div><h2>System Job Schedule</h2><p>Check the job details, then send all visits to Projects to adjust and lock.</p></div><button type="button" data-guide>How to use this page</button><button type="button" data-queue>Job queue →</button></div>'+
+    root.innerHTML='<div class="ps-front-head"><div><h2>System Job Schedule</h2><p>Check the job details, then send all visits to Projects to adjust and lock.</p></div>'+
+      '<div class="ps-system-actions"><button type="button" data-guide>How to use this page</button><button type="button" data-queue>Job queue →</button></div></div>'+
       '<section class="adm-kpis" aria-label="Monthly workload">'+totalsHtml+'</section>'+
       '<div class="ps-tools ps-period-bar"><div class="ps-day-filters ps-system-filters"><label>Month<input type="month" min="2015-01" value="'+esc(month)+'"></label>'+
       '<label>Date Status<select data-date-status>'+dateOptions.map(([value,label])=>'<option value="'+value+'"'+(dateFilter===value?' selected':'')+'>'+label+'</option>').join('')+'</select></label>'+

@@ -1,6 +1,6 @@
 /* Four fixed shades per palette: deep, main, accent and pale. */
 [data-palette=company]  {--dept:#554000;--main:#856300;--dept-bright:#ffd000;--dept-tint:#fff8ce}
-[data-palette=projects] {--dept:#803100;--main:#b64600;--dept-bright:#ff820f;--dept-tint:#fff1e5}
+[data-palette=projects] {--dept:#853600;--main:#ff7200;--dept-bright:#ff9d34;--dept-tint:#ffeee0}
 [data-palette=admin]    {--dept:#17388c;--main:#2456bd;--dept-bright:#77a6ff;--dept-tint:#edf3ff}
 [data-palette=systems]  {--dept:#004856;--main:#006d79;--dept-bright:#39f5ff;--dept-tint:#e4fbfc}
 [data-palette=accounts] {--dept:#075039;--main:#08734e;--dept-bright:#78ff9c;--dept-tint:#e8faef}
@@ -13,15 +13,23 @@ body[data-palette] {
   --edge:var(--dept-bright);
   --heading:var(--dept);
 }
+body[data-palette=projects] {
+  --dept-banner:linear-gradient(112deg,var(--main),var(--dept-bright));
+  --dept-banner-ink:#171717;
+}
 .theme-choice {display:flex;align-items:center;gap:8px;color:var(--dept)}
 .theme-choice select {font:inherit;background:white;color:var(--dept);border:1px solid var(--main);border-radius:6px;padding:6px}
 @media(max-width:960px){.topbar{flex-wrap:wrap}.topbar .preview-pill{display:none}}
 @media screen {
-  [data-palette] #main .page-heading {color:white;background:var(--main);box-shadow:inset 0 4px var(--dept-bright)}
+  [data-palette] #main .page-heading {color:white;background:var(--dept-banner);box-shadow:inset 0 4px var(--main)}
   [data-palette] #main .page-heading :is(h1,p,.eyebrow,.section-number) {color:white}
+  [data-palette=projects] #main :is(.page-heading,.adm-hero,.grid-detail-hero,.module-banner) {
+    text-shadow:0 1px 2px var(--dept),0 0 4px var(--dept);
+  }
+  [data-palette=projects] #main :is(.page-heading,.adm-hero,.grid-detail-hero,.module-banner) :is(button,a,input) {text-shadow:none}
   [data-palette] .sidebar {background:var(--dept)}
   [data-palette] .sidebar :is(.nav-item,.nav-heading,.nav-label,.brand,.sidebar-footer) {color:white}
-  [data-palette] .sidebar .nav-item:hover {background:var(--main)}
+  [data-palette] .sidebar .nav-item:hover {background:var(--main);color:var(--dept-banner-ink)}
   [data-palette] .topbar .sales-button {color:var(--dept);border-color:var(--main)}
   [data-palette] .nav-item.active {
     background:var(--dept-banner);
@@ -38,18 +46,18 @@ body[data-palette] {
   [data-board-theme] .section-number {opacity:1}
   [data-palette] #main .module-tab:not([aria-selected=true]) {background:white;color:var(--dept);border-color:var(--dept-bright)}
   [data-palette] #main .module-tab:not([aria-selected=true]):hover {background:var(--dept-tint)}
-  [data-palette] #main .module-tab[aria-selected=true] {background:var(--main);color:white;border-color:var(--main)}
-  [data-palette] #main :is(.adm-hero,.grid-detail-hero,.module-banner) {background:var(--main);color:white}
+  [data-palette] #main .module-tab[aria-selected=true] {background:var(--main);color:var(--dept-banner-ink);border-color:var(--main)}
+  [data-palette] #main :is(.adm-hero,.grid-detail-hero,.module-banner) {background:var(--dept-banner);color:white}
   [data-palette] #main :is(.adm-hero,.grid-detail-hero,.module-banner) :is(h1,h2,h3,p,.eyebrow,.banner-label) {color:white}
   [data-palette] #main .ps-period-bar .ps-weeks button {border-color:var(--main);color:var(--dept)}
-  [data-palette] #main .ps-period-bar .ps-weeks button b {background:var(--main);color:white}
+  [data-palette] #main .ps-period-bar .ps-weeks button b {background:var(--main);color:var(--dept-banner-ink)}
   [data-palette] #main .ps-period-bar .ps-weeks button strong {background:var(--dept-tint);color:var(--dept)}
   [data-palette] #main .ps-period-bar .ps-weeks button[aria-pressed=true] :is(strong,b) {background:var(--dept);color:white}
   [data-palette] #main .ps-sheet-title {background:var(--dept);color:white}
   [data-palette] #main .ps-month-sheet thead tr:nth-child(2) th {background:var(--dept-tint);color:var(--dept)}
-  [data-palette] #main .ps-front-head button {background:var(--main);color:white}
+  [data-palette] #main .ps-front-head button {background:var(--main);color:var(--dept-banner-ink)}
   [data-palette] #main .ps-front-head button:hover {background:var(--dept)}
-  [data-palette] #main .ps-allocation button:not([type=reset]) {background:var(--main);color:white;border-color:var(--main)}
+  [data-palette] #main .ps-allocation button:not([type=reset]) {background:var(--main);color:var(--dept-banner-ink);border-color:var(--main)}
   [data-palette] #main .ps-allocation button[type=reset] {background:white;color:var(--dept);border-color:var(--main)}
   [data-palette] #main .ps-allocation button:disabled {background:var(--dept-tint);color:var(--dept);opacity:1;border-color:var(--dept-bright)}
   [data-palette] #main .ps-visit-client {background:var(--dept-tint);color:var(--dept);border-color:var(--dept-bright)}

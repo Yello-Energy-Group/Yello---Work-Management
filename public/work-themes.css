@@ -27,15 +27,7 @@ body[data-palette=projects] {
     text-shadow:0 1px 2px var(--dept),0 0 4px var(--dept);
   }
   [data-palette=projects] #main :is(.page-heading,.adm-hero,.grid-detail-hero,.module-banner) :is(button,a,input) {text-shadow:none}
-  [data-palette] .sidebar {background:var(--dept)}
-  [data-palette] .sidebar :is(.nav-item,.nav-heading,.nav-label,.brand,.sidebar-footer) {color:white}
-  [data-palette] .sidebar .nav-item:hover {background:var(--main);color:var(--dept-banner-ink)}
   [data-palette] .topbar .sales-button {color:var(--dept);border-color:var(--main)}
-  [data-palette] .nav-item.active {
-    background:var(--dept-banner);
-    color:var(--dept-banner-ink);
-    box-shadow:inset 4px 0 var(--dept-bright);
-  }
   [data-palette] main {
     --teal:var(--dept);
     --teal-dark:var(--dept);

@@ -470,10 +470,9 @@ function submissionContent(record,page,snapshot,endpoint) {
     return `${submissionGrid(rows)}${extras.length?`<section class="mg-product"><h3>Extras</h3>${extras.join('')}</section>`:''}
       ${finance?`<section class="mg-product"><h3>Finance</h3>${submissionGrid(finance)}</section>`:''}`;
   }
-  const rows=submissionRows(snapshot.outcome,submissionFields.outcome);
   const outstanding=snapshot.outstanding.map(item=>`<li>${esc(item)}</li>`).join('');
   const management=snapshot.path==='Management Approval Submission';
-  return `${submissionGrid(rows)}${management||outstanding?`<section class="mg-submission-review"><h3>${management?'Management Review':'Outstanding items'}</h3>
+  return `${management||outstanding?`<section class="mg-submission-review"><h3>${management?'Management Review':'Outstanding items'}</h3>
     ${outstanding?`<p>Outstanding items</p><ul>${outstanding}</ul>`:'<p>No outstanding items were supplied.</p>'}</section>`:''}`;
 }
 
@@ -497,13 +496,24 @@ function recordPage(panel,r,page,completed,requestedVersion) {
   const recordBody=snapshot?submissionContent(r,page,snapshot,endpoint):'';
   const references={};
   if(page==='outcome'){
-    references['Client ID (CID)']=snapshot?.client['Client ID']||r.fields['Client ID']||'Not recorded';
-    for(const label of ['Lead ID','Deal ID']){
+    const sourceId=label=>{
       const source=history.findLast(entry=>entry.snapshot.version<=snapshot.version&&entry.snapshot.client[label]);
       const fallback=history.some(entry=>entry.snapshot.client[label])?null:r.fields[label];
-      references[label]=source?.snapshot.client[label]||fallback||'Not recorded';
-    }
-    references['Sales Date']=date(snapshot?.salesDate||r.fields['Sales Date'],'Not recorded');
+      return source?.snapshot.client[label]||fallback||'Not recorded';
+    };
+    references['Deal ID']=sourceId('Deal ID');
+    references['Client ID (CID)']=snapshot?.client['Client ID']||r.fields['Client ID']||'Not recorded';
+    references['Lead ID']=sourceId('Lead ID');
+    const outcome=snapshot?.outcome??{};
+    const salesDate=date(snapshot?.salesDate||r.fields['Sales Date'],'Not recorded');
+    if(snapshot){
+      // Keep both dates in the right column even when a submitted value is missing.
+      const layout=['Rep Name','Outcome','Sales Date','Status','Signed Contract Status','Status Update Date','Sale Submission Path'];
+      for(const label of new Set([...layout,...submissionFields.outcome])){
+        const value=label==='Sales Date'?salesDate:outcome[label];
+        references[label]=supplied(value)?value:'Not recorded';
+      }
+    }else references['Sales Date']=salesDate;
   }
   document.querySelector('#page-description').textContent='Read-only record of what came across from Sale Submission.';
   panel.innerHTML=`<div class="grid-detail-back"><a href="${returnHref}" class="sales-button">← Back to Order Register</a></div>
@@ -518,7 +528,7 @@ function recordPage(panel,r,page,completed,requestedVersion) {
       </header>
       <div class="mg-submission-body" data-page="${page}">
       ${submissionGrid(submissionRows(references))}
-      <div id="mg-page-body">${recordBody||(snapshot?'<p>No information supplied for this section.</p>':'')}</div>
+      <div id="mg-page-body">${recordBody||(snapshot&&page!=='outcome'?'<p>No information supplied for this section.</p>':'')}</div>
       ${showHistory?`<details class="mg-original mg-submission-history" ${page==='outcome'?'open':''}><summary>Submission History</summary>
         ${summary?`<ul>${summary}</ul>`:'<p>No sale submission recorded.</p>'}
         ${historyLink}</details>`:''}

@@ -14,18 +14,14 @@ import {loadLabel,loadOptions,ofp,scheduleState} from './schedule-priority.js';
 const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 export function renderTeamPlanner(panel,root,records,visits,onQueue,working=false,exceptions={},replan,dayReasons={}){
   let loadFilter='',dateFilter='';
-  const dateOptions=[['','All dates'],['Open','Open dates'],['Blocked','Blocked dates'],['Unallocated','Unallocated dates'],['Proposed','Proposed'],['Approved','Approved'],['Draft','Draft'],['Locked','Locked'],['Booked','Booked']];
-  const hasRoster=date=>rosterWorkers.some(person=>rosterOpen(person,date,exceptions));
+  const dateOptions=[['','All dates'],['Open','Open'],['Locked','Locked'],['Blocked','Blocked']];
+  // Classify the entire date before applying work or load filters.
   const assignedDates=new Set(visits.map(v=>v.date));
-  function matchesDate(date,visit){
-    switch(dateFilter){
-      case '':return true;
-      case 'Open':return hasRoster(date);
-      case 'Blocked':return !hasRoster(date);
-      case 'Unallocated':return hasRoster(date)&&!assignedDates.has(date);
-      default:return !!visit&&scheduleState(clients.get(visit.job.id))===dateFilter;
-    }
-  }
+  const dateStatus=date=>assignedDates.has(date)?'Locked':
+    rosterWorkers.some(person=>rosterOpen(person,date,exceptions))?'Open':'Blocked';
+  const matchesDate=date=>!dateFilter||dateStatus(date)===dateFilter;
+  const emptyDatesOnly=()=>dateFilter==='Open'||dateFilter==='Blocked';
+  const dateBadge=date=>'<b class="ps-status" data-state="'+dateStatus(date)+'">'+dateStatus(date)+'</b>';
   const cutoff=scheduleCutoff();
   const focus=focusedInstallId();
   let month=(visits.find(v=>v.job.id===focus)?.date||sydneyToday()).slice(0,7);
@@ -39,10 +35,10 @@ export function renderTeamPlanner(panel,root,records,visits,onQueue,working=fals
     const days=r.fields['Days Allowed']||plannedDays;
     const details='<button type="button" data-client="'+esc(r.id)+'" title="'+esc(info)+'">Details</button>';
     const pending=v.job.step==='front-jobs-pick';
-    const status=scheduleState(r);
-    const decision=pending&&status==='Proposed'?'<button type="button" class="ps-send" data-job-id="'+esc(r.id)+'" aria-haspopup="dialog">Send to Schedule</button>':'—';
+    const jobStatus=scheduleState(r);
+    const decision=pending&&jobStatus==='Proposed'?'<button type="button" class="ps-send" data-job-id="'+esc(r.id)+'" aria-haspopup="dialog">Send to Schedule</button>':'—';
     const client='<div class="ps-visit-client"><strong>'+esc(name)+'</strong></div>';
-    const badge='<b class="ps-status" data-state="'+status+'">'+status+'</b>';
+    const badge=dateBadge(v.date);
     return '<tr data-visit="'+esc(r.id)+'">'+visitCells(v.date,badge,client,ofp(r),details,decision,type,days,v.job.workType||'—',loadLabel(v))+resourceCells(v.date,v.people)+'</tr>';
   }
   function resourceCells(date,assignments=[]){
@@ -133,7 +129,7 @@ export function renderTeamPlanner(panel,root,records,visits,onQueue,working=fals
     const entry=dayReasons[date];
     const explanation=entry?.reason||(off?'All crews are off roster.':'Reason required · Crew available with no allocated work.');
     const note='<button type="button" class="ps-day-note" data-explain="'+date+'" title="'+esc(explanation)+'">'+esc(entry?.reason||'Day note')+'</button>';
-    return '<tr class="ps-open-day">'+visitCells(date,off?'Blocked':'Unallocated',note,'','','','','','','')+resourceCells(date)+'</tr>';
+    return '<tr class="ps-open-day">'+visitCells(date,dateBadge(date),note,'','','','','','','')+resourceCells(date)+'</tr>';
   }
   function editReason(date){
     const off=rosterWorkers.every(worker=>!rosterOpen(worker,date,exceptions));
@@ -233,7 +229,7 @@ export function renderTeamPlanner(panel,root,records,visits,onQueue,working=fals
     if(working)return projectView();
     const today=sydneyToday(),first=month+'-01',weeks=[];
     for(let d=monday(first);!weeks.length||d.startsWith(month);d=dayPlus(d,7))weeks.push(d);
-    const matches=v=>matchesDate(v.date,v)&&(!filter||workloadType(v.work)===filter)&&(!loadFilter||loadLabel(v)===loadFilter);
+    const matches=v=>matchesDate(v.date)&&(!filter||workloadType(v.work)===filter)&&(!loadFilter||loadLabel(v)===loadFilter);
     const filtered=visits.filter(matches);
     const totals=periodTotals(filtered,clients,month,weeks,'');
     const todayJobs=filtered.filter(v=>v.date===today);
@@ -272,9 +268,9 @@ export function renderTeamPlanner(panel,root,records,visits,onQueue,working=fals
       draw();
     };
     root.querySelector('[type=month]').onchange=e=>{if(e.target.value>='2015-01'){month=e.target.value;prefs.week=0;draw();}};
-    root.querySelector('[data-load]').onchange=e=>{loadFilter=e.target.value;draw();};
-    root.querySelectorAll('[data-type]').forEach(b=>b.onclick=()=>{filter=filter===b.dataset.type?'':b.dataset.type;draw();});
-    root.querySelector('[data-date-status]').onchange=e=>{dateFilter=e.target.value;draw();};
+    root.querySelector('[data-load]').onchange=e=>{loadFilter=e.target.value;if(loadFilter&&emptyDatesOnly())dateFilter='';draw();};
+    root.querySelectorAll('[data-type]').forEach(b=>b.onclick=()=>{filter=filter===b.dataset.type?'':b.dataset.type;if(filter&&emptyDatesOnly())dateFilter='';draw();});
+    root.querySelector('[data-date-status]').onchange=e=>{dateFilter=e.target.value;if(emptyDatesOnly()){filter='';loadFilter='';}draw();};
     root.querySelector('[data-guide]').onclick=()=>scheduleGuide(root);
     root.querySelector('[data-queue]').onclick=onQueue;
     root.querySelectorAll('[data-explain]').forEach(button=>button.onclick=()=>editReason(button.dataset.explain));

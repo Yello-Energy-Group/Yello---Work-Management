@@ -29,7 +29,7 @@ export async function mountInstallStep(panel,step){
       const proposals=plans.flatMap(v=>{
         const job=data.records.find(r=>r.id===v.job.id);
         const original=job.projectPick?.submissionId===job.crossover.submission.id&&job.projectPick.proposal;
-        if(!original)return [v];
+        if(!original||job.jobSchedule?.reason||job.installBooking)return [v];
         return plans.find(x=>x.job.id===job.id)===v?original.map(entry=>({...entry,job:v.job})):[];
       });
       const planner=()=>renderTeamPlanner(panel,root,data.records,proposals,()=>{

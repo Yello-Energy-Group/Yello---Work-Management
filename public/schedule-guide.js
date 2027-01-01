@@ -9,11 +9,11 @@ export function scheduleGuide(root,showNotes){
     <header><h2 id="ps-guide-title">How to use the job schedules</h2><button type="button" autofocus>Close</button></header>
     <div class="ps-guide-body">
       <h3>Schedule a job</h3>
-      <p>On System Job Schedule, select a work card to filter by type. Select it again to clear it. Under Date Status, Open means at least one person is rostered, Blocked means nobody is rostered, and Unallocated means an open date with no visits. Use Locked or Booked to check individual jobs.</p>
+      <p>On System Job Schedule, select a work card to filter by type. Select it again to clear it. <b>Open</b> means a working date with no job on it. <b>Locked</b> means at least one job is on that date, including a system proposal. <b>Blocked</b> means no job and nobody rostered. Sam still needs to lock the job in Projects and confirm the booking with the client.</p>
       <p><b>From system proposal to booking</b></p>
       <p>In System Job Schedule, check Details, select <b>Send to Schedule</b> and confirm once. This sends all its visits to Project Job Schedule with the job details, proposed dates and crew. Check the plan there and adjust it if needed. Lock the schedule when ready, then confirm the date with the client in Job Booking.</p>
       <ol>
-        <li><b>Check capacity.</b> Plan four weeks ahead, Monday to Sunday. Filter by year, month and person. Choose <b>Unallocated days</b> to find workers who are free. Open days include assigned workers.</li>
+        <li><b>Check capacity.</b> Plan four weeks ahead, Monday to Sunday. In Project Job Schedule, filter by year, month and person. Choose <b>Unallocated days</b> to find workers who are free. That worker filter shows roster availability, separate from System date status.</li>
         <li><b>Choose the client.</b> Search by name or filter the proposed visits by date, work type, load and days allowed. Select Edit. If prompted, review and approve the system proposal first.</li>
         <li><b>Check the job.</b> Read the site and equipment details, installation notes, extras and documents. Copy system schedule restores the proposed dates and crew in your draft.</li>
         <li><b>Set the crew.</b> Choose a team or select people individually. A tick means assigned. Use + to add a person. A dash means unavailable. Confirm each day of a multi-day installation. If you change a date or crew, confirm that day again.</li>

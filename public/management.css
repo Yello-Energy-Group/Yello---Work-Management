@@ -22,6 +22,7 @@
 .mg-order-status{border:1px solid var(--line);border-radius:6px;padding:3px 6px;background:#fff;color:var(--petrol);font:600 12px var(--font)}
 .mg-order-status:disabled{opacity:.65}
 .mg-sales-register{min-width:1890px}
+.mg-table.mg-sales-register thead th{text-align:center}
 .mg-sales-register :is(th,td):not(:last-child){border-right:1px solid var(--line)}
 .mg-sales-register th:nth-child(n+2){width:170px}
 .mg-sales-register tbody td:first-child{padding-right:4px}
@@ -102,6 +103,7 @@
 .mg-sales-filters.mg-register-tools{display:grid;grid-template-columns:max-content repeat(var(--sales-filter-columns,6),minmax(0,1fr));gap:10px 12px;padding:12px 14px;border:1px solid #d7d0de;border-radius:10px;background:var(--canvas)}
 .mg-completed-sales-filters{--sales-filter-columns:7}
 .mg-sales-filters.mg-register-tools>label:not(:first-child){min-width:0}
+.mg-sales-filters>label,.mg-sales-filters>.mg-filter-field>span{text-align:center}
 .mg-sales-filters .mg-filter-actions{grid-column:1;justify-self:start;flex-wrap:nowrap}
 .mg-sales-filters .mg-filter-actions .sales-button{min-height:42px;padding-inline:12px}
 .mg-sales-filters .mg-filter-field summary,.mg-sales-filters input[type="search"]{height:42px;padding-inline:9px}

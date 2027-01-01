@@ -417,7 +417,8 @@ Team Availability uses Monday–Sunday weeks, including the full week containing
 NSW statewide public holidays block roster days by default. Explicit worker overrides take priority. Preserve approved visits and flag conflicts for reassignment. Filter manual crews by date, each person’s availability and saved assignments on other jobs.
 
 Project Job Schedule supports allocating approved clients across months. Filter by first work date, show the original system proposal, select eligible crews and ordered dates for each visit and require a reason to lock or revise. Preserve confirmed bookings.
-Pending system proposals can be reviewed in the Project Job Schedule client selector. Require explicit approval before opening crew and date editing. Keep pending jobs out of the allocated register.
+System Job Schedule helps Sam pick jobs using the information available to the system. Keep the proposal read-only. For each pending job, show one Decision button labelled “Send to Schedule”. Ask for confirmation once. Cancelling changes nothing. Confirming approves all visits together and opens that job in Project Job Schedule with its details, proposed dates, work and people already filled in. Preserve the original proposal. Sam can adjust the draft or proceed straight to the existing lock checks without a second approval. Sending never locks the job or confirms a client booking.
+Pending system proposals can also be reviewed in the Project Job Schedule client selector. Require explicit approval before opening crew and date editing. Keep pending jobs out of the allocated register.
 Project Job Schedule allows corrections from the same Sydney calendar day two months ago, clamped to month end. Older visits and unallocated-day reasons are read-only. Future planning remains available.
 
 ### Project scheduling

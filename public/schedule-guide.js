@@ -9,6 +9,8 @@ export function scheduleGuide(root,showNotes){
     <header><h2 id="ps-guide-title">How to use Project Job Schedule</h2><button type="button" autofocus>Close</button></header>
     <div class="ps-guide-body">
       <h3>Schedule a job</h3>
+      <p><b>From system proposal to booking</b></p>
+      <p>Use System Job Schedule to pick a job. Approval sends all its visits to Project Job Schedule with the job details, proposed dates and crew. Check the plan there and adjust it if needed. Lock the schedule when ready, then confirm the date with the client in Job Booking.</p>
       <ol>
         <li><b>Check capacity.</b> Plan four weeks ahead, Monday to Sunday. Filter by year, month and person. Choose <b>Unallocated days</b> to find workers who are free. Open days include assigned workers.</li>
         <li><b>Choose the client.</b> Search by name or filter the proposed visits by date, work type, load and days allowed. Select Edit. If prompted, review and approve the system proposal first.</li>

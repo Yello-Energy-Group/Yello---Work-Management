@@ -10,10 +10,22 @@ import {rosterWorkers,scheduleCutoff,makePlan,releasedJob,sydneyToday,dayPlus,mo
 
 import {formatCrmDate} from './crm-standards.js';
 
-import {loadLabel,loadOptions,ofp} from './schedule-priority.js';
+import {loadLabel,loadOptions,ofp,scheduleState} from './schedule-priority.js';
 const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 export function renderTeamPlanner(panel,root,records,visits,onQueue,working=false,exceptions={},replan,dayReasons={}){
-  let loadFilter='';
+  let loadFilter='',dateFilter='';
+  const dateOptions=[['','All dates'],['Open','Open dates'],['Blocked','Blocked dates'],['Unallocated','Unallocated dates'],['Proposed','Proposed'],['Approved','Approved'],['Draft','Draft'],['Locked','Locked'],['Booked','Booked']];
+  const hasRoster=date=>rosterWorkers.some(person=>rosterOpen(person,date,exceptions));
+  const assignedDates=new Set(visits.map(v=>v.date));
+  function matchesDate(date,visit){
+    switch(dateFilter){
+      case '':return true;
+      case 'Open':return hasRoster(date);
+      case 'Blocked':return !hasRoster(date);
+      case 'Unallocated':return hasRoster(date)&&!assignedDates.has(date);
+      default:return !!visit&&scheduleState(clients.get(visit.job.id))===dateFilter;
+    }
+  }
   const cutoff=scheduleCutoff();
   const focus=focusedInstallId();
   let month=(visits.find(v=>v.job.id===focus)?.date||sydneyToday()).slice(0,7);
@@ -27,7 +39,7 @@ export function renderTeamPlanner(panel,root,records,visits,onQueue,working=fals
     const days=r.fields['Days Allowed']||plannedDays;
     const details='<button type="button" data-client="'+esc(r.id)+'" title="'+esc(info)+'">Details</button>';
     const pending=v.job.step==='front-jobs-pick';
-    const status=v.job.priority==='On Hold'?'On Hold':pending?'Proposed':r.installBooking?'Booked':r.jobSchedule?.reason?'Locked':'Approved';
+    const status=scheduleState(r);
     const decision=pending&&status==='Proposed'?'<button type="button" class="ps-send" data-job-id="'+esc(r.id)+'" aria-haspopup="dialog">Send to Schedule</button>':'—';
     const client='<div class="ps-visit-client"><strong>'+esc(name)+'</strong></div>';
     const badge='<b class="ps-status" data-state="'+status+'">'+status+'</b>';
@@ -221,7 +233,7 @@ export function renderTeamPlanner(panel,root,records,visits,onQueue,working=fals
     if(working)return projectView();
     const today=sydneyToday(),first=month+'-01',weeks=[];
     for(let d=monday(first);!weeks.length||d.startsWith(month);d=dayPlus(d,7))weeks.push(d);
-    const matches=v=>(!filter||workloadType(v.work)===filter)&&(!loadFilter||loadLabel(v)===loadFilter);
+    const matches=v=>matchesDate(v.date,v)&&(!filter||workloadType(v.work)===filter)&&(!loadFilter||loadLabel(v)===loadFilter);
     const filtered=visits.filter(matches);
     const totals=periodTotals(filtered,clients,month,weeks,'');
     const todayJobs=filtered.filter(v=>v.date===today);
@@ -235,19 +247,19 @@ export function renderTeamPlanner(panel,root,records,visits,onQueue,working=fals
       if(date<first)continue;
       const entries=filtered.filter(v=>v.date===date);
       if(entries.length)body.push(...entries.map(visitRow));
-      else if(!filter&&!loadFilter)body.push(emptyRow(date));
+      else if(!filter&&!loadFilter&&!assignedDates.has(date)&&matchesDate(date))body.push(emptyRow(date));
     }
     const totalsHtml=workloadTypes.map(type=>{
       const count=visits.filter(v=>v.date.startsWith(month)&&workloadType(v.work)===type).length;
       return '<button data-type="'+type+'" aria-pressed="'+(filter===type)+'"><span>'+type+'</span><strong>'+count+'</strong></button>';
     }).join('');
-    const rows=body.join('')||'<tr><td class="ps-empty" colspan="'+(11+rosterWorkers.length)+'">No matching work for this period.</td></tr>';
+    const rows=body.join('')||'<tr><td class="ps-empty" colspan="'+(11+rosterWorkers.length)+'">No dates match your filters.</td></tr>';
     const options=(items,value)=>items.map(t=>'<option'+(t===value?' selected':'')+'>'+esc(t)+'</option>').join('');
     const title=new Intl.DateTimeFormat('en-AU',{month:'long',year:'numeric',timeZone:'UTC'}).format(new Date(first+'T12:00Z'));
     root.innerHTML='<div class="ps-front-head"><div><h2>System Job Schedule</h2><p>Check the job details, then send all visits to Projects to adjust and lock.</p></div><button type="button" data-guide>How to use this page</button><button type="button" data-queue>Job queue →</button></div>'+
       '<section class="adm-kpis" aria-label="Monthly workload">'+totalsHtml+'</section>'+
-      '<div class="ps-tools ps-period-bar"><div class="ps-day-filters"><label>Month<input type="month" min="2015-01" value="'+esc(month)+'"></label>'+
-      '<label>Type of Work<select data-filter><option value="">All work</option>'+options(workloadTypes,filter)+'</select></label>'+
+      '<div class="ps-tools ps-period-bar"><div class="ps-day-filters ps-system-filters"><label>Month<input type="month" min="2015-01" value="'+esc(month)+'"></label>'+
+      '<label>Date Status<select data-date-status>'+dateOptions.map(([value,label])=>'<option value="'+value+'"'+(dateFilter===value?' selected':'')+'>'+label+'</option>').join('')+'</select></label>'+
       '<label>Load Type<select data-load><option value="">All loads</option>'+options([...new Set([...loadOptions,...visits.map(loadLabel)])],loadFilter)+'</select></label>'+
       '<div class="ps-key"><span>Assigned</span><span>Blocked</span><span>Approved day</span></div></div><div class="ps-weeks">'+periods+'</div></div>'+
       '<h3 class="ps-sheet-title" id="jobpack-heading">'+title+' · '+(prefs.week===-1?'Today':prefs.week?'Week '+prefs.week:'Full month')+'</h3>'+
@@ -262,7 +274,7 @@ export function renderTeamPlanner(panel,root,records,visits,onQueue,working=fals
     root.querySelector('[type=month]').onchange=e=>{if(e.target.value>='2015-01'){month=e.target.value;prefs.week=0;draw();}};
     root.querySelector('[data-load]').onchange=e=>{loadFilter=e.target.value;draw();};
     root.querySelectorAll('[data-type]').forEach(b=>b.onclick=()=>{filter=filter===b.dataset.type?'':b.dataset.type;draw();});
-    root.querySelector('[data-filter]').onchange=e=>{filter=e.target.value;draw();};
+    root.querySelector('[data-date-status]').onchange=e=>{dateFilter=e.target.value;draw();};
     root.querySelector('[data-guide]').onclick=()=>scheduleGuide(root);
     root.querySelector('[data-queue]').onclick=onQueue;
     root.querySelectorAll('[data-explain]').forEach(button=>button.onclick=()=>editReason(button.dataset.explain));

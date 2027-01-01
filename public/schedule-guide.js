@@ -9,6 +9,7 @@ export function scheduleGuide(root,showNotes){
     <header><h2 id="ps-guide-title">How to use the job schedules</h2><button type="button" autofocus>Close</button></header>
     <div class="ps-guide-body">
       <h3>Schedule a job</h3>
+      <p>On System Job Schedule, select a work card to filter by type. Select it again to clear it. Under Date Status, Open means at least one person is rostered, Blocked means nobody is rostered, and Unallocated means an open date with no visits. Use Locked or Booked to check individual jobs.</p>
       <p><b>From system proposal to booking</b></p>
       <p>In System Job Schedule, check Details, select <b>Send to Schedule</b> and confirm once. This sends all its visits to Project Job Schedule with the job details, proposed dates and crew. Check the plan there and adjust it if needed. Lock the schedule when ready, then confirm the date with the client in Job Booking.</p>
       <ol>

@@ -44,7 +44,8 @@ body[data-palette=projects] {
   [data-palette] #main .ps-period-bar .ps-weeks button {border-color:var(--main);color:var(--dept)}
   [data-palette] #main .ps-period-bar .ps-weeks button b {background:var(--main);color:var(--dept-banner-ink)}
   [data-palette] #main .ps-period-bar .ps-weeks button strong {background:var(--dept-tint);color:var(--dept)}
-  [data-palette] #main .ps-period-bar .ps-weeks button[aria-pressed=true] :is(strong,b) {background:var(--dept);color:white}
+  [data-palette] #main .ps-period-bar .ps-weeks button[aria-pressed=true] {background:var(--dept);color:white;border-color:var(--dept)}
+  [data-palette] #main .ps-period-bar .ps-weeks button[aria-pressed=true] :is(strong,b) {background:inherit;color:inherit}
   [data-palette] #main .ps-sheet-title {background:var(--dept);color:white}
   [data-palette] #main .ps-month-sheet thead tr:nth-child(2) th {background:var(--dept-tint);color:var(--dept)}
   [data-palette] #main .ps-front-head button {background:var(--main);color:var(--dept-banner-ink)}

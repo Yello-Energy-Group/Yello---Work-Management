@@ -80,7 +80,7 @@ export function scheduleGuide(root,showNotes){
       </details>
       <details><summary>Today’s jobs and OFP totals</summary>
         <p>Today’s Jobs shows locked and booked jobs for today in Sydney across all workers. Select the card again to return to your previous view.</p>
-        <p>Select a week to see its visits. Select Month total for the full month or All months for the year. Each job’s OFP is counted once, in the installation week or the week of its final visit.</p>
+        <p>On System Job Schedule, selecting a week clears filters and shows Monday through Sunday, including empty dates. Weekly totals cover all seven days. Month total counts only dates in that month. Select Month total for the full month or All months for the year. Each job’s OFP is counted once, in the installation week or the week of its final visit.</p>
       </details>
     </div>`;
   root.append(dialog);

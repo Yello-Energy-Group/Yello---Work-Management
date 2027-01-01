@@ -6,7 +6,7 @@ const label=d=>new Date(d+'T12:00Z').toLocaleDateString('en-AU',{weekday:'short'
 
 const currency=new Intl.NumberFormat('en-AU',{style:'currency',currency:'AUD'});
 // One OFP per order, attributed to its installation or final scheduled visit.
-export function periodTotals(visits,clients,month,weeks,person){
+export function periodTotals(visits,clients,month,weeks,person,fullWeeks=false){
   const finish=new Map();
   for(const v of visits){
     const prior=finish.get(v.job.id);
@@ -14,10 +14,14 @@ export function periodTotals(visits,clients,month,weeks,person){
   }
   const totals=Array.from({length:weeks.length+1},()=>({jobs:0,cents:0,missing:0}));
   for(const [id,v] of finish){
-    if(!v.date.startsWith(month)||person&&!v.people.includes(person))continue;
+    const inMonth=v.date.startsWith(month);
+    if((!inMonth&&!fullWeeks)||(person&&!v.people.includes(person)))continue;
     const value=clients.get(id).contracts?.at(-1)?.price?.['OFP Balance'];
     const period=month.length===4?Number(v.date.slice(5,7)):weeks.findIndex(start=>v.date>=start&&v.date<dayPlus(start,7))+1;
-    for(const i of new Set([0,period])){
+    // A week can span two months. The month card only counts its own dates.
+    const buckets=inMonth?[0]:[];
+    if(period)buckets.push(period);
+    for(const i of buckets){
       totals[i].jobs++;
       if(Number.isFinite(value))totals[i].cents+=Math.round(value*100);
       else totals[i].missing++;
@@ -61,10 +65,10 @@ export function visitHead(people,action){
     '<thead><tr>'+groups.map(([name,fields])=>'<th scope="colgroup" colspan="'+fields.length+'">'+name+'</th>').join('')+
     '</tr><tr>'+groups.flatMap(([,fields])=>fields.map((f,i)=>'<th scope="col" class="'+(i?'':'ps-start')+'">'+f+'</th>')).join('')+'</tr></thead>';
 }
-export function visitCells(date,status,client,amount,details,action,work,days,type,load){
+export function visitCells(date,status,client,amount,details,action,work,days,type,load,selectedWeek=0){
   const d=new Date(date+'T12:00Z');
   const first=new Date(date.slice(0,7)+'-01T12:00Z');
-  const week=1+Math.floor((d.getUTCDate()-1+(first.getUTCDay()+6)%7)/7);
+  const week=selectedWeek>0?selectedWeek:1+Math.floor((d.getUTCDate()-1+(first.getUTCDay()+6)%7)/7);
   const shortDate=d.toLocaleDateString('en-AU',{weekday:'short',day:'numeric',month:'short',timeZone:'UTC'});
   return '<td class="ps-start">'+client+'</td><td>'+status+'</td><td>'+action+'</td><td>'+amount+'</td><td>'+shortDate+'</td><td>Week '+week+'</td>'+
     '<td>'+details+'</td><td class="ps-start">'+esc(work)+'</td><td>'+esc(type)+'</td><td>'+esc(load)+'</td><td>'+esc(days)+'</td>';

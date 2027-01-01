@@ -39,7 +39,7 @@ export function renderTeamPlanner(panel,root,records,visits,onQueue,working=fals
     const decision=pending&&jobStatus==='Proposed'?'<button type="button" class="ps-send" data-job-id="'+esc(r.id)+'" aria-haspopup="dialog">Send to Schedule</button>':'—';
     const client='<div class="ps-visit-client"><strong>'+esc(name)+'</strong></div>';
     const badge=dateBadge(v.date);
-    return '<tr data-visit="'+esc(r.id)+'">'+visitCells(v.date,badge,client,ofp(r),details,decision,type,days,v.job.workType||'—',loadLabel(v))+resourceCells(v.date,v.people)+'</tr>';
+    return '<tr data-visit="'+esc(r.id)+'">'+visitCells(v.date,badge,client,ofp(r),details,decision,type,days,v.job.workType||'—',loadLabel(v),prefs.week)+resourceCells(v.date,v.people)+'</tr>';
   }
   function resourceCells(date,assignments=[]){
     return rosterWorkers.map((person,index)=>{
@@ -129,7 +129,7 @@ export function renderTeamPlanner(panel,root,records,visits,onQueue,working=fals
     const entry=dayReasons[date];
     const explanation=entry?.reason||(off?'All crews are off roster.':'Reason required · Crew available with no allocated work.');
     const note='<button type="button" class="ps-day-note" data-explain="'+date+'" title="'+esc(explanation)+'">'+esc(entry?.reason||'Day note')+'</button>';
-    return '<tr class="ps-open-day">'+visitCells(date,dateBadge(date),note,'','','','','','','')+resourceCells(date)+'</tr>';
+    return '<tr class="ps-open-day">'+visitCells(date,dateBadge(date),note,'','','','','','','',prefs.week)+resourceCells(date)+'</tr>';
   }
   function editReason(date){
     const off=rosterWorkers.every(worker=>!rosterOpen(worker,date,exceptions));
@@ -231,19 +231,22 @@ export function renderTeamPlanner(panel,root,records,visits,onQueue,working=fals
     for(let d=monday(first);!weeks.length||d.startsWith(month);d=dayPlus(d,7))weeks.push(d);
     const matches=v=>matchesDate(v.date)&&(!filter||workloadType(v.work)===filter)&&(!loadFilter||loadLabel(v)===loadFilter);
     const filtered=visits.filter(matches);
-    const totals=periodTotals(filtered,clients,month,weeks,'');
+    const totals=periodTotals(filtered,clients,month,weeks,'',true);
     const todayJobs=filtered.filter(v=>v.date===today);
     const now=periodTotals(todayJobs,clients,today,[today],'')[0];
     const card=(title,i,total)=>periodCard(title,total,'data-week="'+i+'"',prefs.week===i);
     const periods=card('Today',-1,now)+weeks.map((_,i)=>card('Week '+(i+1),i+1,totals[i+1])).join('')+card('Month total',0,totals[0]);
     const start=prefs.week===-1?today:weeks[prefs.week-1]||first;
     const body=[];
-    for(let date=start;date.startsWith(month)||date<first;date=dayPlus(date,1)){
-      if(prefs.week===-1&&date!==today||prefs.week>0&&date>=dayPlus(start,7))break;
-      if(date<first)continue;
+    const end=prefs.week?dayPlus(start,prefs.week===-1?1:7):null;
+    for(let date=start;end?date<end:date.startsWith(month);date=dayPlus(date,1)){
       const entries=filtered.filter(v=>v.date===date);
       if(entries.length)body.push(...entries.map(visitRow));
-      else if(!filter&&!loadFilter&&!assignedDates.has(date)&&matchesDate(date))body.push(emptyRow(date));
+      else if(!assignedDates.has(date)&&(prefs.week>0||(!filter&&!loadFilter&&matchesDate(date))))body.push(emptyRow(date));
+      else if(prefs.week>0){
+        const people=visits.filter(v=>v.date===date).flatMap(v=>v.people);
+        body.push('<tr>'+visitCells(date,dateBadge(date),'Jobs hidden by filters','','','','','','','',prefs.week)+resourceCells(date,people)+'</tr>');
+      }
     }
     const totalsHtml=workloadTypes.map(type=>{
       const count=visits.filter(v=>v.date.startsWith(month)&&workloadType(v.work)===type).length;
@@ -265,6 +268,7 @@ export function renderTeamPlanner(panel,root,records,visits,onQueue,working=fals
     for(const button of root.querySelectorAll('[data-job-id]'))button.onclick=()=>decisionDialog(clients.get(button.dataset.jobId),'approve');
     for(const button of root.querySelectorAll('[data-week]'))button.onclick=()=>{
       prefs.week=Number(button.dataset.week);
+      if(prefs.week>0)filter=loadFilter=dateFilter='';
       if(prefs.week===-1)month=today.slice(0,7);
       draw();
     };

@@ -43,4 +43,9 @@ assert.deepEqual(plan([job('battery',{battery:true})])[0].people,['Matt']);
 assert.deepEqual(plan([job('fix',{work:['Rectification Electrician']})])[0].people,['Matt']);
 assert.equal(confirmable('2027-02-14',date),true);
 assert.equal(confirmable('2027-02-15',date),false);
+const crossMonth=periodTotals(
+  [{job:job('dec'),date:'2026-12-31'},{job:job('jan'),date:'2027-01-01'}],
+  new Map(['dec','jan'].map(id=>[id,{contracts:[{price:{'OFP Balance':100}}]}])),
+  '2027-01',['2026-12-28'],'',true);
+assert.deepEqual(crossMonth.map(t=>[t.jobs,t.cents]),[[1,10000],[2,20000]]);
 console.log('Projects Explain planning and crew checks passed');

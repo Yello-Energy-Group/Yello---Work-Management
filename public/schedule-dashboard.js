@@ -52,8 +52,8 @@ export function periodControls(root,month,dates,onChange){
 
 export function visitHead(people,action){
   const groups=[
-    ['Visit details',['Date','Day','Status','Client Name','OFP','Details',action]],
-    ['Work requirements',['Type of Work','Days Allowed','Work Type','Load Type']],
+    ['Visit details',['Status',action,'OFP','Date','Week','Client Name','Details']],
+    ['Work requirements',['Type of Work','Work Type','Load Type','Days Allowed']],
     ['Electricians',people.filter(p=>rosterWorkers.indexOf(p)<3)],
     ['Technicians',people.filter(p=>rosterWorkers.indexOf(p)>=3)]
   ].filter(([,fields])=>fields.length);
@@ -63,9 +63,11 @@ export function visitHead(people,action){
 }
 export function visitCells(date,status,client,amount,details,action,work,days,type,load){
   const d=new Date(date+'T12:00Z');
-  return '<td class="ps-start">'+d.toLocaleDateString('en-AU',{day:'numeric',month:'short',timeZone:'UTC'})+'</td>'+
-    '<td>'+d.toLocaleDateString('en-AU',{weekday:'short',timeZone:'UTC'})+'</td><td>'+status+'</td><td>'+client+'</td><td>'+amount+'</td><td>'+details+'</td><td>'+action+'</td>'+
-    '<td class="ps-start">'+esc(work)+'</td><td>'+esc(days)+'</td><td>'+esc(type)+'</td><td>'+esc(load)+'</td>';
+  const first=new Date(date.slice(0,7)+'-01T12:00Z');
+  const week=1+Math.floor((d.getUTCDate()-1+(first.getUTCDay()+6)%7)/7);
+  const shortDate=d.toLocaleDateString('en-AU',{weekday:'short',day:'numeric',month:'short',timeZone:'UTC'});
+  return '<td class="ps-start">'+status+'</td><td>'+action+'</td><td>'+amount+'</td><td>'+shortDate+'</td><td>Week '+week+'</td>'+
+    '<td>'+client+'</td><td>'+details+'</td><td class="ps-start">'+esc(work)+'</td><td>'+esc(type)+'</td><td>'+esc(load)+'</td><td>'+esc(days)+'</td>';
 }
 export function periodCard(title,data,attrs,selected){
   const {jobs,cents,missing}=data;

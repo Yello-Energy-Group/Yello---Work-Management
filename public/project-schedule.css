@@ -430,12 +430,10 @@ main:has(.ps-front-head) #module-panel {padding:16px}
   border-collapse: separate;
   border-spacing: 0;
 }
-.ps-calendar .ps-visits col[data-field="Date"] {width:78px}
-.ps-calendar .ps-visits col[data-field="Day"] {width:56px}
-.ps-calendar .ps-visits col[data-field="Status"] {width:104px}
+.ps-front-head ~ .ps-calendar .ps-visits col[data-field] {width:96px}
+.ps-front-head ~ .ps-calendar .ps-visits col[data-field="Status"] {width:110px}
 .ps-front-head ~ .ps-calendar .ps-visits col[data-field="Client Name"] {width:198px}
-.ps-calendar .ps-visits col[data-field="Decision"] {width:154px}
-.ps-calendar .ps-visits col[data-field="Type of Work"] {width:126px}
+.ps-front-head ~ .ps-calendar .ps-visits col[data-field="Decision"] {width:154px}
 .ps-front-head ~ .ps-calendar .ps-visits thead tr:first-child th {
   background:#20465c;color:white;border-top:var(--frame);border-left:var(--frame);
   border-radius:0;text-align:center;z-index:5;

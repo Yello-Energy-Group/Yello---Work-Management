@@ -15,11 +15,17 @@ Object.assign(process.env,{
 });
 const today=new Intl.DateTimeFormat('sv-SE',{timeZone:CRM_TIME_ZONE}).format(new Date());
 // The current register includes every sale this year, even completed ones.
-const end=String(Number(today.slice(0,4))-1)+'-12-31';
+const end='2026-12-31';
 const orders=createSampleOrders().slice(0,20);
 for(const [i,order] of orders.entries()){
   const day=String(Math.min(i+1,Number(today.slice(-2)))).padStart(2,'0');
   order.fields['Sales Date']=i<10?today.slice(0,8)+day:end.slice(0,8)+String(i);
+}
+// CID belongs to the order. Repeat purchases receive a fresh CID.
+let nextCurrent=5001, nextHistorical=5000;
+for(const order of [...orders].sort((a,b)=>a.fields['Sales Date'].localeCompare(b.fields['Sales Date']))){
+  const number=order.fields['Sales Date']<'2027-01-01'?nextHistorical--:nextCurrent++;
+  order.fields['Client ID']='CID-'+number;
 }
 let records=createClients({soldPreview:true,orders});
 for(const record of records)records=saveSaleSubmission(records,sampleSaleSubmission(record));

@@ -516,7 +516,7 @@ function recordPage(panel,r,page,completed,requestedVersion) {
       <header class="mg-submission-heading"><h2 id="mg-submission-title">${pages[slugs.indexOf(page)]}</h2>
         <p class="mg-submission-version">${current?esc(current.label):'No sale submission recorded.'}</p>
       </header>
-      <div class="mg-submission-body">
+      <div class="mg-submission-body" data-page="${page}">
       ${submissionGrid(submissionRows(references))}
       <div id="mg-page-body">${recordBody||(snapshot?'<p>No information supplied for this section.</p>':'')}</div>
       ${showHistory?`<details class="mg-original mg-submission-history" ${page==='outcome'?'open':''}><summary>Submission History</summary>

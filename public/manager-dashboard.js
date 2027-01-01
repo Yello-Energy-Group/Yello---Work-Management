@@ -64,7 +64,7 @@ export function showDashboardReturn(panel,previousHash){
 export function mountManagers(panel,navigate){
   document.querySelector('main').classList.add('admin-register-page');
   let parentTitle,key,overview,performance,today=sydneyToday(),rows=[],week=[],loading=false,state;
-  panel.innerHTML='<div class="adm manager"><header><h2>Dashboard</h2><small role="status">Loading…</small><button data-refresh>Refresh</button></header><div class="mgr-layout"><div class="mgr-body"></div><aside class="personal" hidden></aside></div></div>';
+  panel.innerHTML='<div class="adm manager"><header><h2>Dashboard</h2><label class="theme-choice">Theme <select id="work-theme"><option value="">Department default</option><option value="company">Yellow</option><option value="systems">Teal</option><option value="admin">Blue</option><option value="projects">Orange</option><option value="accounts">Green</option></select></label><small role="status">Loading…</small><button data-refresh>Refresh</button></header><div class="mgr-layout"><div class="mgr-body"></div><aside class="personal" hidden></aside></div></div>';
   const root=panel.firstElementChild,body=root.querySelector('.mgr-body'),status=root.querySelector('[role=status]');
   const layout=root.querySelector('.mgr-layout');
   const tabs=document.createElement('nav');

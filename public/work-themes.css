@@ -114,3 +114,45 @@ body[data-palette=projects] {
   }
   [data-board-theme] main :is(.next-section,.mg-contacts button,.adm td:first-child div>span a) {color:var(--dept);border-color:var(--dept-line)}
 }
+
+/* Keep board controls and schedule indicators within the current palette. */
+@media screen {
+  [data-palette] main {color:#262626}
+  [data-palette] .workspace {
+    --ink:#262626;
+    --muted:#585858;
+    --line:#dedede;
+    --canvas:#f6f6f6;
+    --soft:var(--dept-tint);
+    --petrol:var(--dept);
+    --teal:var(--dept);
+    --teal-dark:var(--dept);
+  }
+  [data-palette] .topbar .preview-pill {background:var(--dept-tint);color:var(--dept);border-color:var(--dept-bright)}
+  [data-palette] .topbar .preview-pill span {background:var(--dept)}
+  [data-palette] .journey-step:not(.current)>span {border-color:var(--line)}
+  [data-palette] .manager .workspace-tabs button:not([aria-pressed=true]),
+  [data-palette] #main .manager :is(.mo-grid,.personal) small:not(.urgent,.good) {color:var(--dept)}
+  [data-palette] .manager .personal,
+  [data-palette] .adm .adm-scroll {border-color:var(--line)}
+  [data-palette] .manager .theme-choice select {border-color:var(--main);color:var(--dept)}
+  [data-palette] .adm :is(select,input:not([type=checkbox]),textarea,button) {border-color:var(--line)}
+  [data-palette] .adm>header button,
+  [data-palette] #main :is(.ps-tools,.ps-day-filters,.ps-front-head,.ps-periods,.adm-search) button:not([aria-pressed=true]):not([type=submit]) {
+    color:var(--dept);background:white;border-color:var(--dept-bright);
+  }
+  [data-palette] #main .ps-tools {background:var(--dept-tint);border-color:var(--dept-bright)}
+  [data-palette] #main .project-schedule {--project-line:var(--line);--project-ink:var(--dept)}
+  [data-palette] #main .project-schedule :is(.ps-register,.ps-register td,.ps-register th) {border-color:var(--line)}
+  [data-palette] #main .ps-month-sheet tbody tr:not([data-visit]) td:not(.ps-blocked-day,.ps-approved-day) {background:#fafafa}
+  [data-palette] #main .project-schedule :is(td>span[data-state],.ps-status,.ps-decision,.ps-approved-day) {
+    background:var(--dept-tint);color:var(--dept);border-color:var(--dept-bright);
+  }
+  [data-palette] #main .project-schedule :is(td>span[data-state],.ps-status,.ps-decision):is([data-state=Locked],[data-state=Approved],[data-state=Booked]),
+  [data-palette] #main .project-schedule :is(.ps-send,.ps-check,.ps-assigned) {
+    background:var(--dept);color:white;border-color:var(--dept);
+  }
+  [data-palette] #main .project-schedule :is(.ps-absent,.ps-blocked-day,.ps-status[data-state=Blocked]) {
+    background:#eee;color:#444;border-color:#ccc;
+  }
+}

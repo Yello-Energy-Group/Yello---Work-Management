@@ -15,7 +15,7 @@
 .adm-confirm form { display:flex; gap:8px; justify-content:end; }
 .adm :is(button,select,input,textarea) { font-family:var(--font); }
 .adm button,.adm select,.adm input:not([type=checkbox]),.adm textarea { border:1px solid #c5d6e3; border-radius:7px; background:white; padding:7px 10px; color:var(--ink); font-size:13px; }
-.adm button { cursor:pointer; color:#12365a; font-weight:650; }
+.adm button { cursor:pointer; color:var(--dept,#12365a); font-weight:650; }
 .adm button:disabled { opacity:.55; }
 .adm-kpis { display:grid; grid-auto-flow:column; grid-auto-columns:minmax(108px,1fr); overflow-x:auto; gap:8px; padding:2px; margin-bottom:14px; }
 .adm-kpis button,.adm-kpis .adm-total { display:grid; grid-template-rows:36px 42px; align-content:center; text-align:center; border:1px solid #bdd9cd; border-radius:8px; padding:0; overflow:hidden; background:#e0f5f0; }

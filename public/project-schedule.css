@@ -107,9 +107,9 @@ main:has(.ps-front-head) #module-panel {padding:16px}
 .ps-front-head ~ .ps-tools :is(input,select) {width:clamp(156px,15vw,225px)}
 .ps-key {display:flex;gap:18px;margin-left:auto;align-self:end;padding:10px;white-space:nowrap;font-size:12px}
 .ps-key span {display:flex;align-items:center;gap:6px}
-.ps-key span:before {content:"";display:block;width:12px;height:12px;border-radius:3px;background:#197143}
-.ps-key span:nth-child(2):before {background:#e6e9ec;border:1px solid #b8cdd8}
-.ps-key span:nth-child(3):before {background:#cbe8ff;border:1px solid #8aa6b5}
+.ps-key span:before {content:"";display:block;width:12px;height:12px;border-radius:3px;background:var(--dept)}
+.ps-key span:nth-child(2):before {background:#eee;border:1px solid #ccc}
+.ps-key span:nth-child(3):before {background:var(--dept-tint);border:1px solid var(--dept-bright)}
 .ps-front-head ~ .ps-sheet-title {background:#102f36}
 .ps-front-head ~ .ps-month-sheet table {min-width:100%;width:100%}
 .ps-front-head ~ .ps-month-sheet thead tr:first-child th {background:var(--dept);text-align:center;position:static}
@@ -250,11 +250,11 @@ main:has(.ps-front-head) #module-panel {padding:16px}
 .ps-crew-visit :is(select,input) {width:100%;min-width:0}
 
 .ps-list [data-priority]{width:100%;min-width:112px;height:36px;font-size:12px;font-weight:650}
-.ps-list [data-rank="0"]{background:#ffe6e1;color:#882223}
-.ps-list [data-rank="1"]{background:#ffead0;color:#863600}
-.ps-list [data-rank="2"]{background:#e9f3fd;color:#174675}
-.ps-list [data-rank="3"]{background:#e1f6ed;color:#10623b}
-.ps-list [data-rank="4"]{background:#eeeef2;color:#4a4951}
+.ps-list [data-rank="0"]{background:var(--dept);color:white}
+.ps-list [data-rank="1"]{background:var(--main);color:var(--dept-banner-ink)}
+.ps-list [data-rank="2"]{background:var(--dept-tint);color:var(--dept)}
+.ps-list [data-rank="3"]{background:white;color:var(--dept)}
+.ps-list [data-rank="4"]{background:#eee;color:#444}
 .ps-inline{border:1px solid #ebbd91;border-radius:8px;overflow:hidden;margin-bottom:14px;background:#fffaf5}
 .ps-inline header,.ps-inline footer{display:flex;align-items:center;gap:12px;padding:10px 14px;flex-wrap:wrap}
 .ps-inline header{background:var(--dept);color:white}

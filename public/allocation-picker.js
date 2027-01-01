@@ -1,5 +1,5 @@
 import {scheduleCutoff} from './project-plan.js';
-import {compareJobs,loadLabel} from './schedule-priority.js';
+import {compareJobs,loadLabel,loadOptions} from './schedule-priority.js';
 import {formatCrmDate} from './crm-standards.js';
 
 export function mountAllocationPicker(bar,{first,clients,visits,focus,edit}){
@@ -22,7 +22,7 @@ export function mountAllocationPicker(bar,{first,clients,visits,focus,edit}){
   });
   for(const field of [work,load,days]){
     field.add(new Option('All',''));
-    for(const val of [...new Set(jobs.map(j=>j[field.name]))].sort((a,b)=>a.localeCompare(b,'en',{numeric:true})))field.add(new Option(val,val));
+    for(const val of [...new Set([...(field===load?loadOptions:[]),...jobs.map(j=>j[field.name])])].sort((a,b)=>a.localeCompare(b,'en',{numeric:true})))field.add(new Option(val,val));
   }
   function sync(){
     const v=first.get(client.value);

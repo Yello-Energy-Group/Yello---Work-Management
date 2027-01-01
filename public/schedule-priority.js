@@ -30,9 +30,10 @@ export function scheduleState(r){
   if(r.scheduleDraft?.submissionId===id)return 'Draft';
   return r.projectPick?.submissionId===id?'Approved':'Proposed';
 }
+export const loadOptions=Array.from({length:5},(_,i)=>'3+'+i);
 export function loadLabel(visit){
   const n=visit?.people?.filter(p=>!['Matt','Scott','Shane'].includes(p)).length||0;
-  return n>3?'3+'+(n-3):String(n||'—');
+  return n>=3?'3+'+(n-3):String(n||'—');
 }
 export function ofp(r){
   const value=r.contracts?.at(-1)?.price?.['OFP Balance'];

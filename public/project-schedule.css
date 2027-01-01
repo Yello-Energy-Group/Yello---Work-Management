@@ -422,3 +422,29 @@ main:has(.ps-front-head) #module-panel {padding:16px}
 .ps-team-pair{display:grid;grid-template-columns:1fr 1fr;gap:10px}
 .ps-team-pair p{padding:8px;margin-bottom:0;text-align:center;background:#fff4e6;border:1px solid #edc198;border-radius:6px}
 .ps-team-pair b{display:block}
+
+/* Shared proposal and confirmed visit registers */
+.ps-front-head ~ .ps-calendar table.ps-visits {
+  --frame: 2px solid #417385;
+  border-collapse: separate;
+  border-spacing: 0;
+}
+.ps-calendar .ps-visits col[data-field="Date"] {width:78px}
+.ps-calendar .ps-visits col[data-field="Day"] {width:56px}
+.ps-calendar .ps-visits col[data-field="Status"] {width:104px}
+.ps-front-head ~ .ps-calendar .ps-visits col[data-field="Client Name"] {width:198px}
+.ps-calendar .ps-visits col[data-field="Decision"] {width:154px}
+.ps-calendar .ps-visits col[data-field="Type of Work"] {width:126px}
+.ps-front-head ~ .ps-calendar .ps-visits thead tr:first-child th {
+  background:#20465c;color:white;border-top:var(--frame);border-left:var(--frame);
+  border-radius:0;text-align:center;z-index:5;
+}
+.ps-front-head ~ .ps-calendar .ps-visits thead tr:first-child th+th {border-left-color:#8fc4cf}
+.ps-front-head ~ .ps-calendar .ps-visits tr > .ps-start {border-left:var(--frame)}
+.ps-front-head ~ .ps-calendar .ps-visits tr > :last-child {border-right:var(--frame)}
+.ps-front-head ~ .ps-calendar .ps-visits tbody tr:last-child td {border-bottom:var(--frame)}
+.ps-front-head ~ .ps-calendar .ps-visits .ps-send {background:#126353;color:white;border:0;padding:7px 9px;border-radius:5px;white-space:normal}
+.ps-front-head ~ .ps-calendar .ps-visits .ps-send:hover {background:#09463c}
+.ps-calendar .ps-visits .ps-status[data-state=Proposed] {color:#81500a;background:#fff1df;border-color:#ecbd8a}
+.ps-front-head ~ .ps-calendar .ps-visits .ps-open-day td:nth-child(2) {background:#f6f9fb}
+.ps-front-head ~ .ps-period-bar .ps-day-filters:has([data-load]) {grid-template-columns:1fr 1fr 1fr auto}

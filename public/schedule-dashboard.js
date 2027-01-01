@@ -50,6 +50,28 @@ export function periodControls(root,month,dates,onChange){
   };
 }
 
+export function visitHead(people,action){
+  const groups=[
+    ['Visit details',['Date','Day','Status','Client Name','OFP','Details',action]],
+    ['Work requirements',['Type of Work','Days Allowed','Work Type','Load Type']],
+    ['Electricians',people.filter(p=>rosterWorkers.indexOf(p)<3)],
+    ['Technicians',people.filter(p=>rosterWorkers.indexOf(p)>=3)]
+  ].filter(([,fields])=>fields.length);
+  return groups.map(([,fields])=>'<colgroup>'+fields.map(f=>'<col data-field="'+f+'">').join('')+'</colgroup>').join('')+
+    '<thead><tr>'+groups.map(([name,fields])=>'<th scope="colgroup" colspan="'+fields.length+'">'+name+'</th>').join('')+
+    '</tr><tr>'+groups.flatMap(([,fields])=>fields.map((f,i)=>'<th scope="col" class="'+(i?'':'ps-start')+'">'+f+'</th>')).join('')+'</tr></thead>';
+}
+export function visitCells(date,status,client,amount,details,action,work,days,type,load){
+  const d=new Date(date+'T12:00Z');
+  return '<td class="ps-start">'+d.toLocaleDateString('en-AU',{day:'numeric',month:'short',timeZone:'UTC'})+'</td>'+
+    '<td>'+d.toLocaleDateString('en-AU',{weekday:'short',timeZone:'UTC'})+'</td><td>'+status+'</td><td>'+client+'</td><td>'+amount+'</td><td>'+details+'</td><td>'+action+'</td>'+
+    '<td class="ps-start">'+esc(work)+'</td><td>'+esc(days)+'</td><td>'+esc(type)+'</td><td>'+esc(load)+'</td>';
+}
+export function periodCard(title,data,attrs,selected){
+  const {jobs,cents,missing}=data;
+  return '<button type="button" '+attrs+' aria-pressed="'+selected+'"><b>'+title+'</b><span>'+jobs+(jobs===1?' job':' jobs')+'</span><strong>OFP '+currency.format(cents/100)+'</strong>'+(missing?'<small>'+missing+' missing OFP</small>':'')+'</button>';
+}
+
 export function scheduleDashboard(root,clients,visits,exceptions,month,prefs,edit,dayReasons,resize){
   const dash=root.querySelector('.ps-dashboard'),sheet=root.querySelector('.ps-month-sheet');
   const annual=month.length===4,first=month+(annual?'-01-01':'-01');
@@ -89,9 +111,8 @@ export function scheduleDashboard(root,clients,visits,exceptions,month,prefs,edi
     const tools=root.querySelector('.ps-tools');
     const totals=periodTotals(confirmed,clients,month,weeks,prefs.person);
     const box=i=>{
-      const {jobs,cents,missing}=totals[i];
       const title=i?(annual?monthNames[i-1]:'Week '+i):(annual?'Year total':'Month total');
-      return '<button type="button" data-week="'+i+'" aria-pressed="'+(i===prefs.week)+'"><b>'+title+'</b><span>'+jobs+(jobs===1?' job':' jobs')+'</span><strong>OFP '+currency.format(cents/100)+'</strong>'+(missing?'<small>'+missing+' missing OFP</small>':'')+'</button>';
+      return periodCard(title,totals[i],'data-week="'+i+'"',i===prefs.week);
     };
     tools.querySelector('[data-periods]').classList.toggle('ps-annual',annual);
     tools.querySelector('[data-periods]').innerHTML=weeks.map((_,i)=>box(i+1)).join('')+box(0);
@@ -117,13 +138,16 @@ export function scheduleDashboard(root,clients,visits,exceptions,month,prefs,edi
         return '<tr><td>'+label(d)+'</td><td>'+matching.length+' / '+workers.length+'</td><td class="ps-day-detail">'+details+'</td>'+
           workers.map(w=>'<td>'+(w[filter]?'<b class="ps-match" data-match="'+filter+'" title="'+esc(w.description)+'">'+(w.blocked?'Blocked':w.unallocated?'Free':'Assigned')+'</b>':'')+'</td>').join('')+'</tr>';
       }
-      const cells=v=>workers.map(w=>'<td>'+(v?.people.includes(w.person)?'<b class="ps-check" title="'+w.person+' assigned">✓</b>':w.blocked?'<b class="ps-absent" title="'+esc(w.description)+'">—</b>':!w.unallocated?'<small title="'+esc(w.description)+'">Busy</small>':'')+'</td>').join('');
+      const cells=v=>workers.map(w=>(w.person===people[0]||w.person===rosterWorkers[3]?'<td class="ps-start">':'<td>')+(v?.people.includes(w.person)?'<b class="ps-check" title="'+w.person+' assigned">✓</b>':w.blocked?'<b class="ps-absent" title="'+esc(w.description)+'">—</b>':!w.unallocated?'<small title="'+esc(w.description)+'">Busy</small>':'')+'</td>').join('');
       return entries.map(v=>{
         const r=clients.get(v.job.id);
-        return '<tr><td>'+label(d)+'</td><td>'+clientInfo(v)+'</td><td><b class="ps-status" data-state="'+scheduleState(r)+'">'+scheduleState(r)+'</b></td><td>'+esc(v.work)+'</td><td>'+esc(v.job.workType)+'</td><td>'+loadLabel(v)+'</td><td>'+esc(r.fields['Days Allowed']||v.job.saved.length)+'</td><td>'+ofp(r)+'</td><td><button data-client="'+esc(r.id)+'">Details</button></td><td>'+(r.projectCompletion?'Done':'<button data-open="'+esc(r.id)+'">Edit</button>')+'</td>'+cells(v)+'</tr>';
+        const status='<b class="ps-status" data-state="'+scheduleState(r)+'">'+scheduleState(r)+'</b>';
+        const details='<button data-client="'+esc(r.id)+'">Details</button>';
+        const action=r.projectCompletion?'Done':'<button data-open="'+esc(r.id)+'">Edit</button>';
+        return '<tr>'+visitCells(d,status,clientInfo(v),ofp(r),details,action,v.work,r.fields['Days Allowed']||v.job.saved.length,v.job.workType,loadLabel(v))+cells(v)+'</tr>';
       });
     });
-    const fields=filter?['Date','Matching','Day notes']:['Date','Client details','Status','Work','Work Type','Load Type','Days Allowed','OFP','Details','Edit'];
+    const fields=['Date','Matching','Day notes'];
     const groups=['Electricians','Technicians'].map((g,i)=>{
       const n=people.filter(p=>(rosterWorkers.indexOf(p)<3)===(i===0)).length;
       return n?'<th colspan="'+n+'">'+g+'</th>':'';
@@ -133,7 +157,8 @@ export function scheduleDashboard(root,clients,visits,exceptions,month,prefs,edi
     sheet.classList.toggle('ps-availability-grid',!!filter);
     sheet.classList.toggle('ps-single-person',!!prefs.person);
     const empty=filter?'No days match these filters.':'No locked or booked visits for this selection. Choose an approved job or draft above to schedule it.';
-    sheet.innerHTML='<table aria-labelledby="jobpack-heading"><colgroup>'+columns+'<col span="'+people.length+'"></colgroup><thead><tr><th colspan="'+fields.length+'">'+(filter?'Team availability':'Confirmed visits')+'</th>'+groups+'</tr><tr>'+[...fields,...people].map(f=>'<th>'+f+'</th>').join('')+'</tr></thead><tbody>'+(rows.join('')||'<tr><td colspan="'+(fields.length+people.length)+'" class="ps-empty"><div>'+empty+'</div></td></tr>')+'</tbody></table>';
+    const head=filter?'<colgroup>'+columns+'<col span="'+people.length+'"></colgroup><thead><tr><th colspan="3">Team availability</th>'+groups+'</tr><tr>'+[...fields,...people].map(f=>'<th>'+f+'</th>').join('')+'</tr></thead>':visitHead(people,'Edit');
+    sheet.innerHTML='<table class="'+(filter?'':'ps-visits')+'" aria-labelledby="jobpack-heading">'+head+'<tbody>'+(rows.join('')||'<tr><td colspan="'+((filter?3:11)+people.length)+'" class="ps-empty"><div>'+empty+'</div></td></tr>')+'</tbody></table>';
     let help=root.querySelector('.ps-note-help');
     if(!help){
       help=document.createElement('p');help.className='ps-note-help';

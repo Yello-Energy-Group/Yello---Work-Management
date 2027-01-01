@@ -1,6 +1,5 @@
 import {scheduleCutoff} from './project-plan.js';
 import {compareJobs,loadLabel,loadOptions} from './schedule-priority.js';
-import {formatCrmDate} from './crm-standards.js';
 
 export function mountAllocationPicker(bar,{first,clients,visits,focus,edit}){
   bar.innerHTML='<button type="button" data-search aria-expanded="false">Search</button>'+
@@ -42,7 +41,7 @@ export function mountAllocationPicker(bar,{first,clients,visits,focus,edit}){
       if(date.value&&!j.dates.includes(date.value))continue;
       if([work,load,days].some(f=>f.value&&j[f.name]!==f.value))continue;
       const group=v.job.step==='front-jobs-pick'?pending:approved;
-      group.append(new Option([v.job.name,v.job.priority,formatCrmDate(date.value||j.dates[0])].join(' · '),v.job.id));
+      group.append(new Option([v.job.name,v.job.priority].join(' · '),v.job.id));
     }
     for(const group of [approved,pending])if(group.children.length)client.append(group);
     if(client.options.length===1)client.options[0].text='No matching clients';

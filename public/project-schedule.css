@@ -438,8 +438,14 @@ main:has(.ps-front-head) #module-panel {padding:16px}
 .ps-front-head ~ .ps-calendar .ps-visits col[data-field] {width:96px}
 .ps-front-head ~ .ps-calendar .ps-visits col:is([data-field="Status"],[data-field="Decision"]) {width:154px}
 .ps-front-head ~ .ps-calendar .ps-visits col[data-field="Client Name"] {width:198px}
-.ps-front-head ~ .ps-calendar .ps-visits:has([data-field="Decision"]) tbody td:is(:first-child,:nth-child(2)) {
+.ps-front-head ~ .ps-calendar .ps-visits:has([data-field="Decision"]) tbody td:is(:nth-child(2),:nth-child(3)) {
   padding-inline:7px;
+}
+.ps-front-head ~ .ps-calendar .ps-visits:has([data-field="Decision"]) {
+  & thead tr:last-child th:nth-child(-n+3) {z-index:4}
+  & tbody td:nth-child(-n+3):not([colspan]) {position:sticky;z-index:2;background:#f6f9fc}
+  & :is(thead tr:last-child,tbody tr)>:nth-child(2) {left:198px}
+  & :is(thead tr:last-child,tbody tr)>:nth-child(3) {left:352px;border-right:var(--frame)}
 }
 .ps-front-head ~ .ps-calendar .ps-visits:has([data-field="Decision"]) :is(.ps-status,.ps-send) {
   display:grid;place-items:center;box-sizing:border-box;width:136px;min-height:34px;margin:0 auto;padding:4px;

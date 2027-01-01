@@ -52,7 +52,7 @@ export function periodControls(root,month,dates,onChange){
 
 export function visitHead(people,action){
   const groups=[
-    ['Visit details',['Status',action,'OFP','Date','Week','Client Name','Details']],
+    ['Visit details',['Client Name','Status',action,'OFP','Date','Week','Details']],
     ['Work requirements',['Type of Work','Work Type','Load Type','Days Allowed']],
     ['Electricians',people.filter(p=>rosterWorkers.indexOf(p)<3)],
     ['Technicians',people.filter(p=>rosterWorkers.indexOf(p)>=3)]
@@ -66,8 +66,8 @@ export function visitCells(date,status,client,amount,details,action,work,days,ty
   const first=new Date(date.slice(0,7)+'-01T12:00Z');
   const week=1+Math.floor((d.getUTCDate()-1+(first.getUTCDay()+6)%7)/7);
   const shortDate=d.toLocaleDateString('en-AU',{weekday:'short',day:'numeric',month:'short',timeZone:'UTC'});
-  return '<td class="ps-start">'+status+'</td><td>'+action+'</td><td>'+amount+'</td><td>'+shortDate+'</td><td>Week '+week+'</td>'+
-    '<td>'+client+'</td><td>'+details+'</td><td class="ps-start">'+esc(work)+'</td><td>'+esc(type)+'</td><td>'+esc(load)+'</td><td>'+esc(days)+'</td>';
+  return '<td class="ps-start">'+client+'</td><td>'+status+'</td><td>'+action+'</td><td>'+amount+'</td><td>'+shortDate+'</td><td>Week '+week+'</td>'+
+    '<td>'+details+'</td><td class="ps-start">'+esc(work)+'</td><td>'+esc(type)+'</td><td>'+esc(load)+'</td><td>'+esc(days)+'</td>';
 }
 export function periodCard(title,data,attrs,selected){
   const {jobs,cents,missing}=data;

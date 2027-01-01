@@ -19,6 +19,7 @@ const end='2026-12-31';
 const orders=createSampleOrders().slice(0,20);
 for(const [i,order] of orders.entries()){
   const day=String(Math.min(i+1,Number(today.slice(-2)))).padStart(2,'0');
+  order.fields['Lead ID']='AL-'+String(1245+i).padStart(6,'0');
   order.fields['Sales Date']=i<10?today.slice(0,8)+day:end.slice(0,8)+String(i);
 }
 // CID belongs to the order. Repeat purchases receive a fresh CID.

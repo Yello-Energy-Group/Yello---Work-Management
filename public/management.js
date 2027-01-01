@@ -22,7 +22,7 @@ function contacts(record,{showClientId=false,showMissingId=false}={}){
   return `<span class="mg-contacts">${shortcuts.map(([name,icon])=>`<button type="button" data-contact="${esc(record.id)}" data-channel="${name}" aria-label="${name} ${esc(record.fields['Preferred Name'])}" title="${name}">${icon}</button>`).join('')}${idBadge}</span>`;
 }
 function modal(panel,title,html){panel.querySelector('dialog')?.remove();const d=document.createElement('dialog');d.className='grid-dialog';d.innerHTML=`<form method="dialog"><header><h2>${esc(title)}</h2><button class="sales-button" aria-label="Close dialog">Close</button></header></form>${html}`;d.addEventListener('close',()=>d.remove());panel.append(d);d.showModal();}
-function bindContacts(panel,records){panel.querySelectorAll('[data-contact]').forEach(b=>b.addEventListener('click',()=>{const r=records.find(r=>r.id===b.dataset.contact);modal(panel,b.dataset.channel,`<p>${esc(r.fields['Preferred Name'])} · ${esc(r.fields['Lead ID'])}</p><dl><dt>Contact 1</dt><dd>${esc(r.fields['Contact 1'])}</dd><dt>Email 1</dt><dd>${esc(r.fields['Email 1'])}</dd><dt>Location</dt><dd>${esc(r.fields.Location)}</dd></dl><p class="grid-muted">${r.archive?'Contact details from the historical record.':'Fictional contact details.'}</p>`);}));}
+function bindContacts(panel,records){panel.querySelectorAll('[data-contact]').forEach(b=>b.addEventListener('click',()=>{const r=records.find(r=>r.id===b.dataset.contact);modal(panel,b.dataset.channel,`<p>${esc(r.fields['Preferred Name'])}</p><dl><dt>Contact 1</dt><dd>${esc(r.fields['Contact 1'])}</dd><dt>Email 1</dt><dd>${esc(r.fields['Email 1'])}</dd><dt>Location</dt><dd>${esc(r.fields.Location)}</dd></dl><p class="grid-muted">${r.archive?'Contact details from the historical record.':'Fictional contact details.'}</p>`);}));}
 export async function mountManagement(panel,route){
   document.querySelector('main').classList.add('management-page');
   document.querySelector('.journey').hidden=true;
@@ -139,7 +139,7 @@ function salesSearchFilter(filters){
     const f=record.fields;
     return (!reps.size||reps.has(searchText(repName(record))))&&
       (!filters.system.length||filters.system.includes(systemType(record)))&&
-      (!name||['Preferred Name','Legal Name','Lead ID','Client ID','Sale ID','Location'].some(key=>searchText(f[key]).includes(name))||
+      (!name||['Preferred Name','Legal Name','Client ID','Sale ID','Location'].some(key=>searchText(f[key]).includes(name))||
         (phone&&['Contact 1','Contact 2'].some(key=>phoneDigits(f[key]).includes(phone))))&&
       searchText(f.Suburb).includes(suburb);
   };
@@ -314,7 +314,7 @@ function register(panel,records,completed,state){
         sold.missing.includes('battery')?'—':capacityText(sold.battery,'kWh'),
         sold.missing.includes('ofp')?'—':money(sold.ofp/100)
       ];
-      return `<tr><td><div class="mg-client-cell"><a href="${clientHref}" title="${esc(f['Preferred Name'])}">${esc(f['Preferred Name'])}</a>${contacts(r,{showClientId:true,showMissingId:completed})}</div>${f['Lead ID']?`<small>${esc(f['Lead ID'])}</small>`:''}</td><td>${statusCell}</td>
+      return `<tr><td><div class="mg-client-cell"><a href="${clientHref}" title="${esc(f['Preferred Name'])}">${esc(f['Preferred Name'])}</a>${contacts(r,{showClientId:true,showMissingId:completed})}</div></td><td>${statusCell}</td>
         ${values.map(value=>`<td><span class="mg-register-value">${esc(value||'—')}</span></td>`).join('')}</tr>`;
     }).join('')||`<tr><td colspan="${headings.length}">No orders match these filters.</td></tr>`;
     if(completedTotal)completedTotal.textContent=registerRecords.length;
@@ -489,16 +489,24 @@ function recordPage(panel,r,page,completed,requestedVersion) {
   ]);
   const current=history.find(entry=>entry.key===requestedVersion)??history.at(-1);
   const snapshot=current?.snapshot;
-  const f=snapshot?{...snapshot.client,'Sale ID':snapshot.saleId,'Client ID':r.fields['Client ID'],'Lead ID':r.fields['Lead ID']}:r.fields;
+  const f=snapshot?{...snapshot.client,'Sale ID':snapshot.saleId,'Client ID':r.fields['Client ID']}:r.fields;
   const returnHref=completed?archiveHref:registerHref;
   const endpoint=`${r.archive?'/api/completed-projects':'/api/clients'}/${encodeURIComponent(r.id)}`;
-  const ids=[f['Lead ID'],f['Client ID'],f['Sale ID']].filter(Boolean).join(' · ');
+  const ids=[f['Client ID'],f['Sale ID']].filter(Boolean).join(' · ');
   const versionHref=(target,key)=>`${recordHref(r,completed,target)}${key?`?version=${encodeURIComponent(key)}`:''}`;
   const summary=history.map(entry=>`<li><a href="${versionHref(page,entry.key)}" ${entry===current?'aria-current="true"':''}>${esc(entry.label)}</a>
     <small>${esc([entry.snapshot.path,date(entry.snapshot.at),entry.snapshot.person].filter(Boolean).join(' · '))}</small></li>`).join('');
   const showHistory=page==='outcome'||history.length>1;
   const historyLink=`<a href="#activity-logs/${encodeURIComponent(r.id)}">View client history →</a>`;
   const recordBody=snapshot?submissionContent(r,page,snapshot,endpoint):'';
+  const references={};
+  if(page==='outcome'){
+    for(const label of ['Lead ID','Deal ID']){
+      const source=history.findLast(entry=>entry.snapshot.version<=snapshot.version&&entry.snapshot.client[label]);
+      const fallback=history.some(entry=>entry.snapshot.client[label])?null:r.fields[label];
+      references[label]=source?.snapshot.client[label]||fallback||'Not recorded';
+    }
+  }
   document.querySelector('#page-description').textContent='Read-only record of what came across from Sale Submission.';
   panel.innerHTML=`<div class="grid-detail-back"><a href="${returnHref}" class="sales-button">← Back to Order Register</a></div>
     <div class="grid-detail-hero"><div><span>${esc(ids)}</span><h2>${esc(f['Preferred Name']||'Sales Order')}</h2>
@@ -511,6 +519,7 @@ function recordPage(panel,r,page,completed,requestedVersion) {
         <p class="mg-submission-version">${current?esc(current.label):'No sale submission recorded.'}</p>
       </header>
       <div class="mg-submission-body">
+      ${submissionGrid(submissionRows(references))}
       <div id="mg-page-body">${recordBody||(snapshot?'<p>No information supplied for this section.</p>':'')}</div>
       ${showHistory?`<details class="mg-original mg-submission-history" ${page==='outcome'?'open':''}><summary>Submission History</summary>
         ${summary?`<ul>${summary}</ul>`:'<p>No sale submission recorded.</p>'}

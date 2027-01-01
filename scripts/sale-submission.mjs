@@ -15,6 +15,13 @@ function fields(value={}){
 function snapshotOf(raw){
   if(!plain(raw))throw Error('A saved sale submission is required.');
   const saleId=text(raw.saleId,'Sale ID');
+  const client={...fields(raw.client)};
+  for(const [label,key] of [['Lead ID','leadId'],['Deal ID','dealId']]){
+    const id=raw[key]??client[label];
+    if(id==null||id==='')continue;
+    if(client[label]&&client[label]!==id)throw Error('Conflicting '+label+' for sale submission.');
+    client[label]=text(id,label);
+  }
   const {version,path,at}=raw;
   if(!Number.isSafeInteger(version)||version<1)throw Error('A positive submission version is required.');
   if(!submissionPaths.includes(path))throw Error('Invalid Sale Submission Path.');
@@ -39,7 +46,7 @@ function snapshotOf(raw){
   const outcome=fields(raw.outcome);
   if(outcome['Sale Submission Path']&&outcome['Sale Submission Path']!==path)throw Error('Submission paths do not match.');
   return structuredClone({saleId,version,path,at,salesDate,person:raw.person?text(raw.person,'submitter'):null,
-    client:fields(raw.client),project:fields(raw.project),grid:fields(raw.grid),outcome:{...outcome,'Sale Submission Path':path},
+    client,project:fields(raw.project),grid:fields(raw.grid),outcome:{...outcome,'Sale Submission Path':path},
     documents,siteInstructions:raw.siteInstructions??'',
     products:array('products',product=>{
       if(!plain(product))throw Error('Invalid submitted product.');
@@ -62,7 +69,14 @@ export function saveSaleSubmission(records,raw){
     return records;
   }
   const saleSubmissions=[...history,snapshot].sort((a,b)=>a.version-b.version);
-  if(current)return records.map(record=>record===current?{...current,saleSubmissions}:record);
+  if(current){
+    const linkedFields={...current.fields};
+    for(const label of ['Lead ID','Deal ID']){
+      const id=saleSubmissions.findLast(entry=>entry.client[label])?.client[label];
+      if(id)linkedFields[label]=id;
+    }
+    return records.map(record=>record===current?{...current,fields:linkedFields,saleSubmissions}:record);
+  }
   const {client,project,grid,outcome}=snapshot;
   return [...records,{id:randomUUID(),revision:1,fields:{...client,...project,...grid,...outcome,'Sale ID':snapshot.saleId,'Sales Date':snapshot.salesDate},
     contracts:[],documents:[],changes:[],events:[],submissionHistory:[],saleSubmissions}];

@@ -6,6 +6,13 @@ import {captureSaleCorrection,sampleSaleSubmission,saveSaleSubmission} from './s
 const manager={role:'management',actor:'Test Manager',rep:'Jack'},rep={role:'rep',actor:'Test Rep',rep:'Jack'};
 const all=createClients(),unsigned=all[0],signed=all.find(r=>r.contracts.length&&r.fields['Rep Name']==='Jack');
 const submission=sampleSaleSubmission(signed);
+const linked=saveSaleSubmission([],{...submission,leadId:'AL-7001',dealId:'DEAL-8001'});
+assert.equal(linked[0].fields['Lead ID'],'AL-7001');
+assert.equal(linked[0].fields['Deal ID'],'DEAL-8001');
+const updated=saveSaleSubmission(linked,{...submission,version:2,client:{...submission.client,'Deal ID':'DEAL-8002'}});
+assert.equal(updated[0].fields['Lead ID'],'AL-7001');
+assert.equal(updated[0].fields['Deal ID'],'DEAL-8002');
+assert.equal(updated[0].saleSubmissions[0].client['Deal ID'],'DEAL-8001');
 submission.price.Deposit=0;
 submission.project['Strata Managed']='No';
 const imported=saveSaleSubmission(all,submission);

@@ -1,0 +1,88 @@
+/* Palette values are shared with the manager dashboards in admin.css.
+   Keep assignments, availability, alerts and personal notes independent. */
+body[data-board-theme] {
+  --wash: color-mix(in srgb,var(--dept-bright) 6%,white);
+  --edge: color-mix(in srgb,var(--dept) 18%,white);
+  --heading: color-mix(in srgb,var(--dept) 84%,var(--dept-bright));
+}
+@media screen {
+  [data-board-theme] .nav-item.active {
+    background:var(--dept-banner);
+    color:var(--dept-banner-ink);
+    box-shadow:inset 4px 0 var(--dept-bright);
+  }
+  [data-board-theme] main {
+    --teal:var(--dept);
+    --teal-dark:var(--dept);
+    --petrol:var(--dept);
+    --soft:var(--dept-tint);
+  }
+  [data-board-theme] main .page-heading {
+    background:var(--dept-banner);
+    color:var(--dept-banner-ink);
+    padding:16px 20px;
+    border-radius:10px;
+    box-shadow:inset 0 3px var(--dept-bright);
+  }
+  [data-board-theme] main .page-heading :is(h1,p,.eyebrow,.section-number) {color:var(--dept-banner-ink)}
+  [data-board-theme] .section-number {opacity:.22}
+  [data-board-theme] main :is(.journey-step.current,.module-tabs,.adm-register-tabs,.mg-sales-register-nav,.mg-sales-dashboard header) {
+    background:var(--wash);
+    border-color:var(--edge);
+    color:var(--dept);
+  }
+  [data-board-theme] main :is(.module-tab,.adm-register-tabs a,.mg-sales-register-nav a) {color:var(--dept)}
+  [data-board-theme] main :is(.journey-step.current>span,.module-tab[aria-selected=true],.adm-register-tabs a[aria-current=page],.mg-sales-register-nav a[aria-current=page],.module-banner) {
+    background:var(--dept-banner);
+    border-color:var(--dept);
+    color:var(--dept-banner-ink);
+  }
+  [data-board-theme] .module-banner :is(h2,p,.banner-label) {color:inherit}
+  [data-board-theme] #module-panel :is(.adm-search,.mg-register-tools,.pm-filter-panel,.cx-verification) {
+    background:var(--wash);
+    border-color:var(--dept-line);
+  }
+  [data-board-theme] main :is(.adm-search,.mg-register-tools) :is(label,.adm-filter>span) {color:var(--dept)}
+  [data-board-theme] main :is(.adm-search,.mg-register-tools) :is(input,select,summary,.adm-filter>button) {border-color:var(--dept-line)}
+  [data-board-theme] main :is(.adm-search-actions button:first-child,.mg-register-tools button[type=submit],.sales-button.primary,.mg-sales-register-nav .mg-sales-count,.adm-statusbar) {
+    background:var(--dept);
+    color:white;
+    border-color:var(--dept);
+  }
+  /* Project Job Schedule has its own colour key for the four working areas. */
+  [data-board-theme] #module-panel:not(:has(.ps-project-view)) :is(.adm-kpis button,.adm-kpis .adm-total,.stc-kpi-card,.pm-ledger-kpis>button,.pm-ledger-kpis>div,.pm-metrics>div) {
+    background:var(--dept-tint);
+    color:var(--dept);
+    border-color:var(--dept-line);
+  }
+  [data-board-theme] #module-panel:not(:has(.ps-project-view)) :is(.adm-kpis button>span,.adm-kpis .adm-total>span,.stc-kpi-card button span,.pm-ledger-kpis .pm-kpi-title,.pm-ledger-kpis h3,.mg-sales-card-primary) {
+    background:var(--dept-banner);
+    color:var(--dept-banner-ink);
+  }
+  [data-board-theme] #module-panel:not(:has(.ps-project-view)) :is(.adm-kpis strong,.stc-kpi-card button strong,.pm-ledger-kpis strong) {background:transparent;color:var(--dept)}
+  [data-board-theme] main :is(.adm-kpis,.pm-ledger-kpis,.stc-kpi-card) button[aria-pressed=true] {outline:2px solid var(--dept);outline-offset:-2px}
+  [data-board-theme] #module-panel .mg-sales-card:not(.mg-sales-card-primary) {background:var(--dept-tint);color:var(--dept);border-color:var(--dept-line)}
+  [data-board-theme] .mg-sales-card :is(strong,span,small) {color:inherit}
+  [data-board-theme] #module-panel:not(:has(.ps-project-view)) :is(.adm h3,.adm-hero,.grid-detail-hero,.monday-grid-card h3,.grid-kanban h3,.bridge-findings h3,.pm-card h3,.grid-kpi-layout aside) {
+    background:var(--dept);
+    color:white;
+    border-radius:6px;
+    padding:8px 12px;
+  }
+  [data-board-theme] main :is(.grid-detail-hero,.adm-hero) :is(h2,h3,p) {color:inherit}
+  [data-board-theme] #module-panel:not(:has(.ps-project-view)) :is(.mg-table,.adm-scroll table,.pm-table,.cx-table,.grid-register) thead th {
+    background:var(--dept-tint);
+    color:var(--dept);
+    border-color:var(--dept-line);
+  }
+  [data-board-theme] #module-panel:not(:has(.ps-project-view)) :is(.adm-scroll,.pm-table,.cx-table,.mg-table,.grid-register) thead tr:first-child th:is([colspan],[scope=colgroup],.pm-groups th) {
+    background:var(--heading);
+    color:white;
+  }
+  [data-board-theme] main :is(.mg-register-value,.mg-client-id,.pm-value-box,.adm:not(.project-schedule) td>span:not([class],[data-state])) {
+    background:var(--wash);
+    border-color:var(--dept-line);
+    color:var(--dept);
+  }
+  [data-board-theme] main :is(.next-section,.mg-contacts button,.adm td:first-child div>span a) {color:var(--dept);border-color:var(--dept-line)}
+}

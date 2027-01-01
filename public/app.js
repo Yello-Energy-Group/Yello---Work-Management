@@ -29,6 +29,22 @@ export const workflowGroups=[
   {id:'finance-management',title:'Finance Management',icon:'payment',description:'Open the inventory and payment workspaces.',children:['inventory-management','payment-management']}
 ];
 
+// Boards and their client records keep the owning department's palette.
+function applyBoardTheme(section, tab) {
+  if (section.id === 'dashboards') {
+    delete document.body.dataset.boardTheme;
+    return;
+  }
+  const owner = workflowGroups.find(group => group.id === section.id || group.children.includes(section.id));
+  const themes = {
+    'admin-management': 'admin', 'systems-management': 'systems',
+    'project-management': 'projects', 'finance-management': 'accounts',
+    'job-management': 'systems', training: 'systems'
+  };
+  const report = section.id === 'reports' && {projects:'projects', admin:'admin', finance:'accounts'}[tab?.id];
+  document.body.dataset.boardTheme = report || themes[owner?.id || section.id] || 'company';
+}
+
 export const sections = [
   { id: 'sales-management', title: 'Sales Management', short: 'Sales', icon: 'sales', description: 'Your starting point for sales approved by the Sales Manager and AI.', label: 'APPROVED SALES', headline: 'Ready for the Next Step.', detail: 'Sales arrive here after approval. Your team can then move them through the work management journey.', area: 'Approved Sales', empty: 'No Approved Sales Yet', emptyDetail: 'Approved sales will appear here when the Sales CRM handover is connected.', noteTitle: 'Sales Already Approved', note: 'Sales checking and approval stay with the Sales Manager and AI. There is no second sales approval in this workspace.' },
   { id: 'grid-management', title: 'Grid Management', short: 'Grid', icon: 'grid', description: 'Keep grid applications and net meter applications in one place.', tabs: [
@@ -140,6 +156,7 @@ function render(event) {
   document.querySelector('#module-panel')._salesCleanup?.();
   document.querySelector('#module-panel')._salesCleanup=null;
   const { section, tab } = routeFromHash();
+  applyBoardTheme(section, tab);
   const index = sections.indexOf(section);
   const isCentral = index < 0;
   const number = isCentral ? '↗' : String(index + 1).padStart(2, '0');

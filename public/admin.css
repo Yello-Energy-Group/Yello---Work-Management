@@ -153,7 +153,7 @@
 .bridge-progress progress {width:75px;accent-color:#12635d}
 .adm-confirm:has(textarea) form {display:grid;gap:8px}
 
-main:has(.manager) {
+body[data-board-theme], main:has(.manager) {
   --dept:#004856;
   --dept-bright:#39f5ff;
   --dept-tint:color-mix(in srgb,var(--dept-bright) 12%,white);
@@ -162,20 +162,20 @@ main:has(.manager) {
   --dept-banner:linear-gradient(112deg,var(--dept),color-mix(in srgb,var(--dept) 74%,var(--dept-bright)));
   --dept-banner-ink:#fff;
 }
-main:has(.manager[data-dept=projects]) {
+body[data-board-theme=projects], main:has(.manager[data-dept=projects]) {
   --dept:#853600;
   --dept-bright:#ff7200;
   --dept-banner:linear-gradient(112deg,#ff7200,#ff9d34);
   --dept-banner-ink:#301400;
 }
-main:has(.manager[data-dept=admin]) {--dept:#17388c;--dept-bright:#77a6ff}
-main:has(.manager[data-dept=company]) {
+body[data-board-theme=admin], main:has(.manager[data-dept=admin]) {--dept:#17388c;--dept-bright:#77a6ff}
+body[data-board-theme=company], main:has(.manager[data-dept=company]) {
   --dept:#554000;
   --dept-bright:#ffd000;
   --dept-banner:linear-gradient(112deg,#ffd000 0%,#fff02e 58%,#fff895 100%);
   --dept-banner-ink:#2d2200;
 }
-main:has(.manager[data-dept=accounts]) {--dept:#075039;--dept-bright:#78ff9c}
+body[data-board-theme=accounts], main:has(.manager[data-dept=accounts]) {--dept:#075039;--dept-bright:#78ff9c}
 main:has(.manager) .page-heading {
   background:var(--dept-banner);
   box-shadow:inset 0 3px var(--dept-bright);

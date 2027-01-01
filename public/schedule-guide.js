@@ -27,6 +27,7 @@ export function scheduleGuide(root,showNotes){
           <li>Plan around 40 DC-coupled or PV + battery jobs per month across both teams together. Aim for $80,000 weekly revenue and check the $320,000 monthly target if a week falls short. OFP cards show balances. Check sales totals separately for revenue.</li>
         </ul>
         <h3>Build the day</h3>
+        <p>Schedule up to eight jobs per date across all teams. A worker can visit multiple rectification sites of the same type. Check travel and time on site before locking. Installations, cable runs and warehouse work reserve that person for the day.</p>
         <ul>
           <li>Prefer Matt with Team A and Shane with Team B. Technicians normally work Monday to Friday. Saturday needs a request and manager approval. Keep a team missing Anil or Venus on standard work only.</li>
           <li>Check roof, access, panel removal, double cable runs and re-stringing before treating PV work as standard. Allow about 30 panels per day. Consider 34 only with an early start and good weather. Confirm Days Allowed against the actual job scope.</li>

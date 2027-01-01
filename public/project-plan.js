@@ -110,12 +110,17 @@ export function editableVisits(job,visits){
   }
   return [...result,{...last,date},...visits.slice(finish+1)];
 }
+export const dailyJobLimit=8;
+export const fullDayMessage='This date already has 8 jobs. Choose another date.';
+export function canShareWorker(work,otherWork){
+  return work===otherWork&&(work==='Rectification Team'||work==='Rectification Electrician');
+}
 export function makePlan(jobs,today,exceptions={}){
   const visits=[],busy=new Map(),scottDays=new Map();
   function add(job,visit){
     const people=visit.people||[];
-    const used=busy.get(visit.date)||new Set();
-    for(const person of people)used.add(person);
+    const used=busy.get(visit.date)||[];
+    used.push({id:job.id,people,work:visit.work});
     busy.set(visit.date,used);
     if(people.includes('Scott')){
       const month=visit.date.slice(0,7),days=scottDays.get(month)||new Set();
@@ -153,13 +158,17 @@ export function makePlan(jobs,today,exceptions={}){
           while([0,6].includes(weekday(next))||(needsDailyElectrician&&!electricDays[daily].includes(weekday(next))))next=dayPlus(next,1);
           dates.push(next);
         }
-        const free=(p,d)=>(!previousElectrician||!isElectrician(p)||previousElectrician.toLowerCase()===p.toLowerCase())&&rosterOpen(p,d,exceptions)&&!busy.get(d)?.has(p)&&
+        if(dates.some(d=>(busy.get(d)?.length||0)>=dailyJobLimit))continue;
+        const day=busy.get(date)||[];
+        const lightest=names=>names.filter(p=>free(p,date)).sort((a,b)=>
+          day.filter(v=>v.people.includes(a)).length-day.filter(v=>v.people.includes(b)).length)[0];
+        const free=(p,d)=>(!previousElectrician||!isElectrician(p)||previousElectrician.toLowerCase()===p.toLowerCase())&&rosterOpen(p,d,exceptions)&&!busy.get(d)?.some(v=>v.people.includes(p)&&!canShareWorker(work,v.work))&&
           !(job.site&&isElectrician(p)&&visits.some(v=>v.date===d&&v.job.site===job.site&&v.people.some(isElectrician)));
         if(['Rectification Team','Rectification Electrician','Warehouse'].includes(work)){
           let people=[];
           if(work==='Warehouse')people=['Noor','Pritom'].filter(p=>free(p,date));
-          else if(work==='Rectification Team')people=['Anil','Venus','Kush'].filter(p=>free(p,date)).slice(0,1);
-          else people=['Matt','Shane'].filter(p=>free(p,date)).slice(0,1);
+          else if(work==='Rectification Team')people=[lightest(['Anil','Venus','Kush'])].filter(Boolean);
+          else people=[lightest(['Matt','Shane'])].filter(Boolean);
           if(!people.length)continue;
           add(job,{date,people,work,status:'Aligned'});
           earliest=dayPlus(date,1);break;

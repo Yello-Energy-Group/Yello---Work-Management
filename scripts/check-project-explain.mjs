@@ -48,4 +48,19 @@ const crossMonth=periodTotals(
   new Map(['dec','jan'].map(id=>[id,{contracts:[{price:{'OFP Balance':100}}]}])),
   '2027-01',['2026-12-28'],'',true);
 assert.deepEqual(crossMonth.map(t=>[t.jobs,t.cents]),[[1,10000],[2,20000]]);
+for(const work of ['Rectification Team','Rectification Electrician']){
+  const fixes=Array.from({length:9},(_,i)=>job('fix'+i,{work:[work],site:'site'+i}));
+  const proposed=makePlan(fixes,date);
+  const first=proposed.filter(v=>v.date===date);
+  assert.equal(first.length,8);
+  assert(proposed[8].date>date);
+  for(const v of proposed)assert.equal(crewError(v.job,v,v.people),'');
+  const mixed=makePlan([job('pv'),...fixes],date).filter(v=>v.date===date);
+  assert.equal(mixed.length,8);
+  const pv=mixed.find(v=>v.work==='Installation');
+  assert(mixed.filter(v=>v.work===work).every(v=>v.people.every(p=>!pv.people.includes(p))));
+  const reserved=first.map(v=>({...v.job,saved:[{date,people:v.people,work}]}));
+  const full=makePlan([...reserved,job('later',{battery:true})],date);
+  assert(full.find(v=>v.job.id==='later').date>date);
+}
 console.log('Projects Explain planning and crew checks passed');

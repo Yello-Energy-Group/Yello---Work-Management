@@ -1,4 +1,4 @@
-import {rosterWorkers,rosterOpen,scheduleCutoff} from './project-plan.js';
+import {canShareWorker,dailyJobLimit,fullDayMessage,rosterWorkers,rosterOpen,scheduleCutoff} from './project-plan.js';
 import {crewError,teamException,teamName} from './schedule-rules.js';
 import {jobInformation} from './project-client-card.js';
 import {editableVisits,installVisit,releasedJob,isElectrician,teams,workloadType} from './project-plan.js';
@@ -161,6 +161,8 @@ export function editAllocation(root,record,visits,exceptions,start,clients=new M
     }catch(e){message.textContent=e.message;}
     notes.disabled=false;
   };
+  const othersOn=date=>visits.filter(v=>v.job.id!==job.id&&v.date===date);
+  const full=date=>new Set(othersOn(date).map(v=>v.job.id)).size>=dailyJobLimit;
   function update(){
     let problem='',warning='';
     lines.forEach((line,i)=>{
@@ -170,7 +172,7 @@ export function editAllocation(root,record,visits,exceptions,start,clients=new M
       if(!fixed&&(!input.value||row.date<cutoff||i&&row.date<=rows[i-1].date))problem='Choose valid dates in visit order.';
       for(const b of line.querySelectorAll('[data-person]')){
         const p=b.dataset.person,on=row.people.includes(p);
-        const other=visits.find(v=>v.job.id!==job.id&&v.date===row.date&&v.people.includes(p));
+        const other=othersOn(row.date).find(v=>v.people.includes(p)&&!canShareWorker(base.work,v.work));
         const capped=p==='Scott'&&new Set(visits.filter(v=>v.job.id!==job.id&&v.date.slice(0,7)===row.date.slice(0,7)&&v.people.includes(p)).map(v=>v.date)).size>=12;
         const sameSite=isElectrician(p)&&visits.some(v=>v.job.id!==job.id&&job.site&&v.job.site===job.site&&v.date===row.date&&v.people.some(isElectrician));
         const why=sameSite?'Electrician already allocated to this site':!rosterOpen(p,row.date,exceptions)?'Off roster':other?'Assigned to '+other.job.name:capped?'Monthly limit':'';
@@ -209,6 +211,7 @@ export function editAllocation(root,record,visits,exceptions,start,clients=new M
         if(!done&&!problem)problem='Confirm day '+button.dataset.day+' of '+installation.length+' before locking this job.';
       }
     }
+    if(editable&&rows.some(row=>full(row.date)))problem=fullDayMessage;
     if(lock){lock.disabled=saving||!!problem;lock.title=problem;}
     message.classList.toggle('ps-problem',!!error||!!problem||!!warning);
     if(locked&&!restricted&&!readOnly)problem='Unlock to edit, or choose Rebook to change the date.';
@@ -241,9 +244,10 @@ export function editAllocation(root,record,visits,exceptions,start,clients=new M
     };
     line.querySelector('input').onchange=e=>{const date=e.target.value;
       if(!date||date<cutoff){e.target.value=rows[i].date;return;}
+      if(full(date)){e.target.value=rows[i].date;error=fullDayMessage;update();return;}
       rows[i].confirmed=false;rows[i].date=date;
       rows[i].people=rows[i].people.filter(p=>rosterOpen(p,date,exceptions)&&
-        !visits.some(v=>v.job.id!==job.id&&v.date===date&&v.people.includes(p)));
+        !othersOn(date).some(v=>v.people.includes(p)&&!canShareWorker(entries[i].work,v.work)));
       save();};
     for(const b of line.querySelectorAll('[data-person]'))b.onclick=()=>{
       const p=b.dataset.person,row=rows[i];

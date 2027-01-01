@@ -446,3 +446,5 @@ Plan four weeks from Systems release and confirm only the first two. Protect par
 Keep the planner and crew checks aligned through pvProfile. Check project notes, extras, access, roof, removals and re-stringing. Allow one provisional day for an uncomplicated 6.6 kW terracotta site with Team B. Check the ten scenarios under How to use this page when changing allocations. Revenue targets are distinct from OFP.
 
 System Job Schedule uses the same three date labels in Status and Date Status. Locked means any job placed on the date, including proposals. Show the actual date after rebooking. Open means a rostered date without jobs. Blocked means an empty date with no one rostered. Apply this before filtering by work or load. Keep Project approval, locking, booking and worker availability separate.
+
+Install Management allows up to eight distinct jobs per date across all teams. Reuse an available person only between visits of the same rectification type. Keep other assignments exclusive, retain roster and site checks, and review travel time before locking.

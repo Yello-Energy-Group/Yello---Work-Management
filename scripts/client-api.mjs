@@ -6,7 +6,7 @@ import {dashboardData,dashboardScope,dashboardActivity} from './manager-dashboar
 import {bridgeApproval,bridgeSummary} from '../public/crossover-policy.js';
 import {installStep} from '../public/install-steps.js';
 
-import {editableVisits,installVisit,isElectrician,siteKey,scheduleCutoff,makePlan,releasedJob,sydneyToday,payTypes,rosterLeave,leaveTypes,absenceTypes,rosterColumns,rosterWorkers,rosterOpen} from '../public/project-plan.js';
+import {canShareWorker,dailyJobLimit,fullDayMessage,editableVisits,installVisit,isElectrician,siteKey,scheduleCutoff,makePlan,releasedJob,sydneyToday,payTypes,rosterLeave,leaveTypes,absenceTypes,rosterColumns,rosterWorkers,rosterOpen} from '../public/project-plan.js';
 import {collectionPlan,collectionEmail,emailConfigured,submitCollectionEmail} from './payment-collections.mjs';
 import {advanceGrid,gridDocumentLabels,sourceDocumentLabel} from '../public/grid-completion.js';
 import {gridStage} from '../public/grid-stages.js';
@@ -92,7 +92,8 @@ function checkSiteElectrician(visits){
   if(new Set(visits.flatMap(v=>v.people.filter(isElectrician))).size>1)
     throw Error('Only one electrician can be assigned across this job’s visits.');
 }
-function checkCrewAvailability(records,id,date,crew){
+function checkCrewAvailability(records,id,date,crew,work){
+  const jobsToday=new Set();
   const assigned=new Set(String(crew||'').toLowerCase().split(/[,;+]/).map(s=>s.trim()).filter(Boolean));
   const electricians=[...assigned].filter(isElectrician);
   if(electricians.length>1)throw Error('Only one electrician can be allocated to a site.');
@@ -102,9 +103,13 @@ function checkCrewAvailability(records,id,date,crew){
   for(const other of records){
     if(other.id===id||!submitted(other)||other.projectCompletion)continue;
     for(const visit of releasedJob(other).saved){
+      if(visit.date===date){
+        jobsToday.add(other.id);
+        if(jobsToday.size>=dailyJobLimit)throw Error(fullDayMessage);
+      }
       if(site&&visit.date===date&&visit.people.some(isElectrician)&&siteKey(other)===site)
         throw Error('An electrician is already allocated to this site on that date.');
-      if(visit.date===date&&visit.people.some(p=>assigned.has(p.toLowerCase()))){
+      if(visit.date===date&&!canShareWorker(work,visit.work)&&visit.people.some(p=>assigned.has(p.toLowerCase()))){
         throw Error('A crew member already has a visit on that date. Review the calendar before saving.');
       }
     }
@@ -526,7 +531,7 @@ export async function handleClients(request,response,url,identity){
             const base=visits[i];
             if(!/^\d{4}-\d{2}-\d{2}$/.test(v.date)||new Date(v.date).toJSON()?.slice(0,10)!==v.date||!Array.isArray(v.people)||v.people.some(p=>!rosterWorkers.includes(p))||new Set(v.people).size!==v.people.length)throw Error('Check draft date and workers.');
             if((base.date<cutoff||v.date<cutoff)&&signature([base])!==signature([{...base,date:v.date,people:v.people}]))throw Error('Older visits are read-only.');
-            if(v.date>=cutoff)checkCrewAvailability(records,id,v.date,v.people.join(','));
+            if(v.date>=cutoff)checkCrewAvailability(records,id,v.date,v.people.join(','),base.work);
             return {date:v.date,people:v.people,work:base.work,confirmed:v.confirmed===true};
           });
           checkSiteElectrician(draft);
@@ -582,7 +587,7 @@ export async function handleClients(request,response,url,identity){
                 const days=new Set(jobs.filter(j=>j.id!==id).flatMap(j=>j.saved).filter(v=>v.people.includes('Scott')&&v.date.startsWith(date.slice(0,7))).map(v=>v.date));
                 if(days.size>=12)throw Error('Scott has reached his monthly allocation.');
               }
-              checkCrewAvailability(records,id,date,people.join(','));
+              checkCrewAvailability(records,id,date,people.join(','),visit.work);
               return {...visit,people,date,status:'Aligned'};
             });
             if(overrides.length)next.jobSchedule.teamExceptions=overrides;
@@ -617,7 +622,9 @@ export async function handleClients(request,response,url,identity){
         const locked=currentSchedule(current);
         if(locked?.reason&&locked.date!==body.date)throw Error('Change the date and lock it with a reason in Project Job Schedule first.');
         const next=bookInstall(current,body,context,event);
-        checkCrewAvailability(records,id,body.date,currentSchedule(current)?.crew);
+        const bookedJob=releasedJob(current);
+        const work=bookedJob.work.includes('Installation')?'Installation':bookedJob.work.at(-1);
+        checkCrewAvailability(records,id,body.date,currentSchedule(current)?.crew,work);
         queueBookingDrafts(next);
         await persist(records.map(r=>r.id===id?next:r));
         return project(next,context);

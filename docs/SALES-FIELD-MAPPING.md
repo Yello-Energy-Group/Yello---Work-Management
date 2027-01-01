@@ -1,5 +1,12 @@
 # Sales Management field mapping
 
+## Hard rule — Sales CRM submission and rep access
+
+- Sales reps submit sales orders in Sales CRM only. Each rep sees only their own orders there.
+- A submitted order appears automatically in Work CRM Sales Management for authorised staff. Keep drafts in Sales CRM. Preserve the submission and approval stages. Delivery must not grant approval.
+- The sales rep role has no access to Current or Completed Sales Orders in Work CRM, including direct links, search results and API responses. Enforce this on the server as well as in navigation. Earlier local rep previews do not grant production access.
+- Match deliveries by Sale ID and submission version. Retries must not duplicate an order. Keep repeat purchases separate. Preserve the supplied Lead ID and Deal ID and show them with CID in Outcome only.
+
 ## Completed Projects to Completed Sales — 20 November 2026
 
 [Duplicate of Completed Projects](https://yelloenergy.monday.com/boards/18440106617) supplies the 2,029 historical rows in Completed Sales. The register and eight detail pages share code and field labels with Sales Management. Each legacy record keeps its Monday board and item IDs. Outcome → Original Completed Projects record shows the exact names of all 30 Monday columns and their available original values. Management profile corrections, notes and uploads are stored separately from that snapshot.
@@ -77,7 +84,7 @@ The register and order layout use observed Sales CRM source labels. Source inspe
 | Requested information | Visible label | Mapping decision |
 |---|---|---|
 | Name | Client Name | Existing register/checklist label; preserve each source order identity separately. |
-| Order number | Sale ID | Existing Sales CRM `YEG-` prefix with the shared six-digit sequence. Reuse the same numeric suffix as Client ID and Deal ID; never allocate an independent order sequence. |
+| Order number | Sale ID | Preserve the Sales CRM Sale ID. Each order has its own CID, including repeat purchases. Keep Lead ID and Deal ID from the source. |
 | System Type | System Type | Signed-contract product information. |
 | Site Type | Site Type | Associated client/site information from the approved order version. |
 | Sales Rep | Sales Rep | New order-level field pending source-payload verification; no equivalent order field found in inspected Client Profile. Do not infer from the signed-in user. |

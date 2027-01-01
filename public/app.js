@@ -29,10 +29,18 @@ export const workflowGroups=[
   {id:'finance-management',title:'Finance Management',icon:'payment',description:'Open the inventory and payment workspaces.',children:['inventory-management','payment-management']}
 ];
 
+let department = 'company';
+function displayTheme(owner) {
+  department = owner;
+  document.body.dataset.palette = document.getElementById('work-theme').value || owner;
+}
+
 // Boards and their client records keep the owning department's palette.
 function applyBoardTheme(section, tab) {
   if (section.id === 'dashboards') {
     delete document.body.dataset.boardTheme;
+    const parent = location.hash.split('/')[1];
+    displayTheme(['company','systems','admin','projects','accounts'].includes(parent) ? parent : 'company');
     return;
   }
   const owner = workflowGroups.find(group => group.id === section.id || group.children.includes(section.id));
@@ -43,6 +51,7 @@ function applyBoardTheme(section, tab) {
   };
   const report = section.id === 'reports' && {projects:'projects', admin:'admin', finance:'accounts'}[tab?.id];
   document.body.dataset.boardTheme = report || themes[owner?.id || section.id] || 'company';
+  displayTheme(document.body.dataset.boardTheme);
 }
 
 export const sections = [
@@ -238,6 +247,7 @@ function render(event) {
   }
   if(section===inventoryWorkspace)mountInventory(panel);
   if(section.id==='dashboards')mountManagers(panel,active=>{
+    displayTheme(active.id);
     const parent=document.querySelector('#workspace-navigation a[href="#dashboards"]');
     const route=id=>'dashboards/'+active.id+(id===active.id?'':'/'+id);
     const path='#'+route(active.selected);
@@ -284,6 +294,14 @@ function render(event) {
 }
 
 if (typeof document !== 'undefined') {
+  const picker = document.getElementById('work-theme');
+  const key = 'work-crm-palette';
+  try { picker.value = localStorage.getItem(key) || ''; } catch {}
+  if (picker.selectedIndex < 0) picker.value = '';
+  picker.addEventListener('change', () => {
+    displayTheme(department);
+    try { localStorage.setItem(key, picker.value); } catch {}
+  });
   render();
   window.addEventListener('hashchange', render);
   document.querySelector('#workspace-navigation').addEventListener('click',event=>{

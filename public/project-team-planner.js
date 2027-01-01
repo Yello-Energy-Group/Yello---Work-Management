@@ -244,7 +244,7 @@ export function renderTeamPlanner(panel,root,records,visits,onQueue,working=fals
     const rows=body.join('')||'<tr><td class="ps-empty" colspan="'+(11+rosterWorkers.length)+'">No matching work for this period.</td></tr>';
     const options=(items,value)=>items.map(t=>'<option'+(t===value?' selected':'')+'>'+esc(t)+'</option>').join('');
     const title=new Intl.DateTimeFormat('en-AU',{month:'long',year:'numeric',timeZone:'UTC'}).format(new Date(first+'T12:00Z'));
-    root.innerHTML='<div class="ps-front-head"><div><h2>System Job Schedule</h2><p>Check the job details, then send all visits to Projects to adjust and lock.</p></div><button type="button" data-queue>Job queue →</button></div>'+
+    root.innerHTML='<div class="ps-front-head"><div><h2>System Job Schedule</h2><p>Check the job details, then send all visits to Projects to adjust and lock.</p></div><button type="button" data-guide>How to use this page</button><button type="button" data-queue>Job queue →</button></div>'+
       '<section class="adm-kpis" aria-label="Monthly workload">'+totalsHtml+'</section>'+
       '<div class="ps-tools ps-period-bar"><div class="ps-day-filters"><label>Month<input type="month" min="2015-01" value="'+esc(month)+'"></label>'+
       '<label>Type of Work<select data-filter><option value="">All work</option>'+options(workloadTypes,filter)+'</select></label>'+
@@ -263,6 +263,7 @@ export function renderTeamPlanner(panel,root,records,visits,onQueue,working=fals
     root.querySelector('[data-load]').onchange=e=>{loadFilter=e.target.value;draw();};
     root.querySelectorAll('[data-type]').forEach(b=>b.onclick=()=>{filter=filter===b.dataset.type?'':b.dataset.type;draw();});
     root.querySelector('[data-filter]').onchange=e=>{filter=e.target.value;draw();};
+    root.querySelector('[data-guide]').onclick=()=>scheduleGuide(root);
     root.querySelector('[data-queue]').onclick=onQueue;
     root.querySelectorAll('[data-explain]').forEach(button=>button.onclick=()=>editReason(button.dataset.explain));
     root.querySelectorAll('[data-client]').forEach(b=>b.onclick=()=>openClientCard(root,clients.get(b.dataset.client)));

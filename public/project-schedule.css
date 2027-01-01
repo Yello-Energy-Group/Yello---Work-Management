@@ -436,9 +436,14 @@ main:has(.ps-front-head) #module-panel {padding:16px}
   border-spacing: 0;
 }
 .ps-front-head ~ .ps-calendar .ps-visits col[data-field] {width:96px}
-.ps-front-head ~ .ps-calendar .ps-visits col[data-field="Status"] {width:110px}
+.ps-front-head ~ .ps-calendar .ps-visits col:is([data-field="Status"],[data-field="Decision"]) {width:154px}
 .ps-front-head ~ .ps-calendar .ps-visits col[data-field="Client Name"] {width:198px}
-.ps-front-head ~ .ps-calendar .ps-visits col[data-field="Decision"] {width:154px}
+.ps-front-head ~ .ps-calendar .ps-visits:has([data-field="Decision"]) tbody td:is(:first-child,:nth-child(2)) {
+  padding-inline:7px;
+}
+.ps-front-head ~ .ps-calendar .ps-visits:has([data-field="Decision"]) :is(.ps-status,.ps-send) {
+  display:grid;place-items:center;box-sizing:border-box;width:136px;min-height:34px;margin:0 auto;padding:4px;
+}
 .ps-front-head ~ .ps-calendar .ps-visits thead tr:first-child th {
   background:#20465c;color:white;border-top:var(--frame);border-left:var(--frame);
   border-radius:0;text-align:center;z-index:5;

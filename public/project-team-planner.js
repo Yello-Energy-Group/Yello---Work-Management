@@ -166,9 +166,10 @@ export function renderTeamPlanner(panel,root,records,visits,onQueue,working=fals
   const prefs={week:0,person:'',action:'',day:''};
   let initial=true;
   function projectView(){
+    root.classList.add('ps-project-view');
     root.innerHTML='<div class="ps-front-head"><h2>Project Job Schedule</h2><a href="#install-management/front-jobs-pick">System Job Schedule →</a></div>'+
-      '<div class="ps-dashboard"></div><form class="ps-allocation"></form><section class="ps-inline" hidden></section>'+
-      '<div class="ps-tools ps-period-bar"><div class="ps-day-filters">'+
+      '<div class="ps-dashboard"></div><div class="ps-picker-panel"><h3>Choose a client to schedule</h3><form class="ps-allocation"></form></div><section class="ps-inline" hidden></section>'+
+      '<div class="ps-tools ps-period-bar"><h3>Schedule filters and weekly totals</h3><div class="ps-day-filters">'+
       '<label>Year<select data-year></select></label><label>Month<select data-month></select></label>'+
       '<label>Person<select data-who></select></label><label>Day status<select data-days>'+
       [['','Confirmed visits'],['open','Open days'],['blocked','Blocked days'],['unallocated','Unallocated days']].map(([key,title])=>'<option value="'+key+'" data-label="'+title+'">'+title+'</option>').join('')+

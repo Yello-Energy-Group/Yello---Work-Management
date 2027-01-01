@@ -510,3 +510,49 @@ main:has(.ps-front-head) #module-panel {padding:16px}
 
 .ps-visits [data-visit] .ps-status[data-state=Locked]{background:#e7f1fb;border-color:#83adcc;color:#184f78}
 .ps-visits .ps-open-day .ps-status[data-state=Blocked]{background:#eceff2;border-color:#bccbd3;color:#394550}
+
+/* Project scheduling: actions, client selection, time filters and visits. */
+.ps-project-view .ps-dashboard {
+  --accent:#285485; --tint:#eef5fd; --edge:#bed2e9;
+}
+.ps-project-view .ps-picker-panel {
+  --accent:#914006; --tint:#fff4e8; --edge:#edc398;
+  margin-bottom:14px;
+}
+.ps-project-view .ps-front-head ~ .ps-period-bar {
+  --accent:#5d4887; --tint:#f5f2fc; --edge:#d3c6ea;
+}
+.ps-project-view .ps-front-head ~ :is(.ps-dashboard,.ps-picker-panel,.ps-period-bar) {
+  background:var(--tint); border:1px solid var(--edge);
+  border-top:3px solid var(--accent); border-radius:9px; padding:12px;
+}
+.ps-project-view :is(.ps-picker-panel,.ps-period-bar)>h3,
+.ps-project-view .ps-dashboard .ps-front-head strong {
+  background:transparent; color:var(--accent); font-size:14px; margin:0; padding:0; text-align:center;
+}
+.ps-project-view .ps-picker-panel .ps-allocation {
+  margin:0; padding:10px 0 0; background:transparent; border:0;
+}
+.ps-project-view .ps-dashboard .adm-kpis button[data-stage] {
+  background:white; border-color:var(--edge); color:var(--accent);
+}
+.ps-project-view .ps-dashboard .adm-kpis button[data-stage] span,
+.ps-project-view .ps-period-bar .ps-weeks button b {
+  background:var(--accent); color:white;
+}
+.ps-project-view .ps-dashboard .adm-kpis button[data-stage]:first-child span {background:#183953}
+.ps-project-view .ps-dashboard .adm-kpis button[data-stage][aria-pressed=true] span,
+.ps-project-view .ps-period-bar .ps-weeks button[aria-pressed=true] b {
+  background:#ff861c; color:#301a08;
+}
+.ps-project-view .ps-period-bar .ps-weeks button:not([aria-pressed=true]) {
+  border-color:var(--edge);
+}
+.ps-project-view .ps-period-bar .ps-weeks button[aria-pressed=false] strong {
+  background:#ebe5f8; color:#47356a;
+}
+.ps-project-view .ps-front-head ~ .ps-sheet-title {background:#10675e}
+.ps-project-view .ps-front-head ~ .ps-calendar thead tr:first-child th:nth-child(1) {background:#155d57;color:white}
+.ps-project-view .ps-front-head ~ .ps-calendar thead tr:first-child th:nth-child(2) {background:#904406;color:white}
+.ps-project-view .ps-front-head ~ .ps-calendar thead tr:first-child th:nth-child(3) {background:#30598b;color:white}
+.ps-project-view .ps-front-head ~ .ps-calendar thead tr:first-child th:nth-child(4) {background:#624886;color:white}

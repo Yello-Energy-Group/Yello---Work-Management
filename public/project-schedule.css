@@ -456,6 +456,40 @@ main:has(.ps-front-head) #module-panel {padding:16px}
 }
 .ps-front-head ~ .ps-calendar .ps-visits thead tr:first-child th+th {border-left-color:#8fc4cf}
 .ps-front-head ~ .ps-calendar .ps-visits tr > .ps-start {border-left:var(--frame)}
+.ps-front-head ~ .ps-calendar .ps-visits {
+  & thead tr:last-child th:first-child,
+  & tbody td:first-child:not([colspan]) {
+    border-inline:var(--frame);
+  }
+  & thead tr:last-child th:first-child {
+    border-block:var(--frame);
+    background:#e2edf2;
+    color:#20465c;
+    text-align:center;
+  }
+  & tbody td:first-child:not([colspan]) {
+    padding:5px 8px;
+    white-space:normal;
+  }
+  & tbody td:first-child > :is(.ps-visit-client,.ps-day-note) {
+    box-sizing:border-box;
+    min-width:0;
+    grid-template-columns:minmax(0,1fr);
+    gap:3px;
+    width:100%;
+    min-height:34px;
+    margin:0;
+    padding:5px 9px;
+    display:grid;
+    align-content:center;
+    text-align:left;
+    border-radius:5px;
+  }
+  & tbody td:first-child > .ps-visit-client {
+    border-color:#d69b66;
+    background:#fff4e9;
+  }
+}
 .ps-front-head ~ .ps-calendar .ps-visits tr > :last-child {border-right:var(--frame)}
 .ps-front-head ~ .ps-calendar .ps-visits tbody tr:last-child td {border-bottom:var(--frame)}
 .ps-front-head ~ .ps-calendar .ps-visits .ps-send {background:#126353;color:white;border:0;padding:7px 9px;border-radius:5px;white-space:normal}

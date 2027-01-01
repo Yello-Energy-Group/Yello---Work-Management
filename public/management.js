@@ -503,6 +503,7 @@ function recordPage(panel,r,page,completed,requestedVersion) {
       const fallback=history.some(entry=>entry.snapshot.client[label])?null:r.fields[label];
       references[label]=source?.snapshot.client[label]||fallback||'Not recorded';
     }
+    references['Sales Date']=date(snapshot?.salesDate||r.fields['Sales Date'],'Not recorded');
   }
   document.querySelector('#page-description').textContent='Read-only record of what came across from Sale Submission.';
   panel.innerHTML=`<div class="grid-detail-back"><a href="${returnHref}" class="sales-button">← Back to Order Register</a></div>

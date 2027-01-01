@@ -2,6 +2,8 @@
 
 ## Hard rule — Sales CRM submission and rep access
 
+- Carry Sales Date from Sales CRM into the register and Outcome alongside the order references. Preserve the selected submission's Sales Date. Never substitute the submission, signing or completion date.
+
 - Sales reps submit sales orders in Sales CRM only. Each rep sees only their own orders there.
 - A submitted order appears automatically in Work CRM Sales Management for authorised staff. Keep drafts in Sales CRM. Preserve the submission and approval stages. Delivery must not grant approval.
 - The sales rep role has no access to Current or Completed Sales Orders in Work CRM, including direct links, search results and API responses. Enforce this on the server as well as in navigation. Earlier local rep previews do not grant production access.

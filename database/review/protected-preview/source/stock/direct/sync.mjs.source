@@ -1,0 +1,40 @@
+// Runs only in the private service. No release, check or stock write is available.
+import {syncSavedFinalCall} from '../scripts/review/systems-capture.mjs';
+const syncBoundary="select current_user=session_user and current_user='wm_direct_sync_runner'\n and rolcanlogin and rolvaliduntil>clock_timestamp()\n and not (rolsuper or rolbypassrls or rolcreatedb or rolcreaterole or rolreplication or rolinherit)\n and not exists(select from pg_auth_members where member=r.oid)\n and not exists(select from pg_namespace n where n.nspname in ('wm_access','wm_endpoint','sales_intake','auth','wm_stock','wm_reserve','wm_sync')\n   and has_schema_privilege(current_user,n.oid,'usage'))\n and has_schema_privilege(current_user,'wm_direct_sync','usage')\n and not has_schema_privilege(current_user,'wm_direct_sync','create') as allowed from pg_roles r where rolname=current_user";
+const need=v=>{if(!v)throw Error('Evidence unavailable')};
+export async function sync(client,cmd,workUntil){
+ const {native,actor,provider,version,root,sv,until,action}=cmd;
+ need(Object.keys(cmd).sort().join()==='action,actor,native,provider,root,sv,until,version'&&
+   Object.keys(action).join()==='operation'&&action.operation==='sync'&&
+   typeof native==='string'&&/^[a-f0-9]{64}$/.test(native)&&
+   [actor,provider,root].every(id=>typeof id==='string'&&/^[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(id))&&
+   typeof version==='string'&&/^[1-9][0-9]{0,18}$/.test(version)&&Number.isInteger(sv)&&sv>=1&&sv<=2147483647);
+ const live=()=>need([workUntil,until].every(v=>Number.isSafeInteger(v)&&v>Date.now()));
+ live();
+ return client.begin(async sql=>{
+  await sql.unsafe('set transaction isolation level read committed, read write');
+  await sql.unsafe('set local search_path=pg_catalog,pg_temp');
+  await sql.unsafe("select pg_catalog.set_config('jit','off',true),pg_catalog.set_config('join_collapse_limit','1',true),pg_catalog.set_config('from_collapse_limit','1',true)");
+  await sql.unsafe("set local statement_timeout='8s'");
+  await sql.unsafe("set local lock_timeout='2s'");
+  await sql.unsafe("set local idle_in_transaction_session_timeout='10s'");
+  need((await sql.unsafe(syncBoundary))[0]?.allowed===true);
+  await sql.unsafe("select set_config('wm.direct_sync',$1,true) is not null",[JSON.stringify({native,actor,provider,version,root,sv,until,op:'sync'})]);
+  const authorized=async()=>{
+   live();
+   const rows=await sql.unsafe('select actor,provider,grant_version::text,root_id,event_id,source_version from wm_direct_sync.context()');
+   need(rows.length===1&&rows[0].actor===actor&&rows[0].provider===provider&&rows[0].grant_version===version&&
+      rows[0].root_id===root&&rows[0].source_version===sv);
+   return rows[0].event_id;
+  };
+  const event=await authorized();
+  const tx={query:async(text,args=[])=>({rows:Array.from(await sql.unsafe(text
+    .replace(/\b(?:wm_endpoint|wm_access|auth|sales_intake)\./g,'wm_direct_sync.')
+    .replaceAll("encode(sha256(f.body),'hex')","f.calculated_digest")
+    .replaceAll("encode(sha256(body),'hex')","calculated_digest"),args))})};
+  need(await syncSavedFinalCall({transaction:fn=>fn(tx)},root,event)===true);
+  need(event===await authorized());
+  live();
+  return {output:{synced:true},until,finance:false};
+ });
+}

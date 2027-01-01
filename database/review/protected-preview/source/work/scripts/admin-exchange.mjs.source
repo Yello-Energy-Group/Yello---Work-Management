@@ -1,0 +1,276 @@
+// Fixed server-only calls. No generic transaction, table or arbitrary query interface.
+import {staffResult} from './review/staff-grid.mjs';
+import {stcResult} from './review/staff-stc.mjs';
+const orderText='select wm_access.wm_admin_order($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14) as result';
+const spec={
+ adminAccess:['wm_admin_assignment','text,uuid,uuid,int8,text,text,text,int4,int4,uuid,timestamptz,text','plpgsql','off',2048,'0f8c942a4b6a43a0bd689719d767c9557b8db13593323088099f49295c5d4e2d'],
+ closure:['wm_reviewed_closure','text,uuid,uuid,uuid,int4,int4,text,text,text,bool,text','plpgsql','off',2048,'a142fd8e342432d7c31605b9fc3e395ecafb1c0f367f7900bc978d18b4f583a4'],
+ gridAccess:['wm_grid_assignment','text,uuid,uuid,int8,text,text,text,uuid,timestamptz,text','plpgsql','off',2048,'5f6cf211cc0a730db1eecf64900a39d5a60010d96b840cde7714e11ada04cf58'],
+ inventoryPermit:['wm_inventory_permit','text,uuid,uuid,uuid,uuid,int4','plpgsql','off',8,'d20f2dc44f55b017ef1534673c751d63961a88e0e1ad159b6871bde7a2acf38c'],
+ meter:['wm_meter_evidence','text,uuid,uuid,uuid,text,text,jsonb','plpgsql','off',4300000,'6b2a1eb4e0c611ab7a4df5ffb7185e79ff8b53e6d1c8c02198b1ac9592cec444'],
+ gridConfirm:['wm_grid_confirm','text,uuid,uuid,uuid,text,text','plpgsql','off',65536,'7b91774d9a46d84f36836a8c897a89c0e0700f2714d2f64207d8e34a8b1ec6ba'],
+ fieldWork:['wm_field','text,uuid,uuid,uuid,text,jsonb,text','plpgsql','off',65536,'3e423c5084b63a8d74c030a61eb65194f780b702ac03a48e7a8dfccaef4fc4fa'],
+ bookingLog:['wm_booking_log','text,uuid,uuid,uuid,int4,text,jsonb','plpgsql','off',65536,'afe92517c1ff56bb161daca6d62d781d146235cb42c831633e4223003f4d8812'],
+ systemsDocument:['wm_systems_document','text,uuid,uuid,uuid,int4,uuid,int8,int4','plpgsql','off',16781312,'e2ed46caf3e1b8ab8cf8b3dd0459d3aa2bf961ef979c42e9602d253a4235dd8c'],
+ projectRoster:['wm_roster','text,uuid,uuid,uuid,int4,uuid,int4,text,text,jsonb,text,text','plpgsql','off',65536,'fcc4f4c4a06bed9e1e1323ecad99870f708ceb906d637d32d31268474a450d1f'],
+ projectVisits:['wm_project_visits','text,uuid,uuid,uuid,int4,text,uuid,int4,text,text,text,text,text',
+  'plpgsql','off',393216,'fb9a7c443dc0f95c0ef5d7a076c5533c1c4eb4d6db9039d8a65dc43cc52459b8'],
+ rechecks:['wm_staff_rechecks','text,uuid,uuid,uuid,int4','plpgsql','off',262144,'f20fe91a3fef72f5e441e4521ad3e71cec0df6ee4e9ea78851168f0ca5501e0d'],
+ projects:['wm_staff_projects','text,uuid,uuid,uuid,int4,int4,int8,text,uuid,bool',
+  'plpgsql','off',256,'84f738d91a2dffdb38049ddd738605776f656c2226b4d9eab7ba75b7766d5777'],
+ systems:['wm_staff_systems','text,uuid,uuid,uuid,int4,int8,uuid,text,text',
+  'plpgsql','off',131072,'46774404011c259204848468fa2bb2054b6400aa31e5af6e25da7147d2481e13'],
+ jobInstruction:['wm_save_job_electrician','text,uuid,uuid,uuid,int4,uuid,uuid,text,text',
+  'plpgsql','off',1024,'9c2fa3854fb070b9c4ab93dd634f9c4c88c89732762d3f9fe16c1bb37d44dd50'],
+ amendmentStep:['wm_amendment_step','text,uuid,uuid,uuid,uuid,int4,uuid,int4,text,jsonb',
+  'plpgsql','off',1048576,'fc7f53f61beb1573c6afa189e84ae9b8a2c93ab275c414cbe7277712865422fe'],
+ amendmentProgress:['wm_amendment_progress','text,uuid,uuid,uuid,uuid,int4',
+  'plpgsql','off',1024,'b72bd3f2f901eac68db9814260b553b407f101e88fa483e54c750204dabd13d2'],
+ staffAccounts:['wm_staff_accounts','text,uuid,uuid,uuid,uuid,int4,text,text,uuid,uuid,text',
+  'plpgsql','off',1024,'c2f8e72074b72963903b59188f1d26394dc5dd305f10f66f69b3b351ea8afed3'],
+ staffStc:['wm_staff_stc','text,uuid,uuid,uuid,uuid,int4,text,text,uuid,jsonb',
+  'plpgsql','off',4300000,'f8c5d15a0aa1a77813b8d3523388d523d3201d8b223ba6807c203bfa19466472'],
+ staffFinal:['wm_staff_final','text,uuid,uuid,uuid,uuid,int4,int4,bool',
+  'plpgsql','off',2048,'4f9e0ff8314b9f520e8bc123fe3b6a2702f70ce6b2fab5b63d42a21072035d29'],
+ staffGrid:['wm_staff_grid','text,uuid,uuid,uuid,uuid,int4,text,text,uuid,jsonb',
+  'plpgsql','off',4300000,'2d2b1e4d56b9a895be9ea5caa87704cc7c4c2a74da0b1ede916484b2f20380c1'],
+ qaGrid:['wm_qa_grid','text,uuid,uuid,uuid,uuid,int4,text,text,uuid',
+  'plpgsql','off',1572864,'e1e43bdbcc617ce43e1c23c645ae899c0033d3bf5ed99cebc7577745e20ea777'],
+ qaAccounts:['wm_qa_accounts','text,uuid,uuid,uuid,uuid,int4,text,text,uuid,uuid',
+  'plpgsql','off',1024,'b0252c8429a001b998218815aac725e3caef073c73f59bf15033d2e54311b164'],
+ final:['wm_admin_final','text,uuid,uuid,uuid,uuid,int4,int4,bool',
+  'plpgsql','off',2048,'4d44d5a3d6601237aae738e296788cacaaa4b402f06a43fb0ad93127942ee6d6'],
+ corrections:['wm_admin_corrections','text,uuid,uuid,uuid,uuid,int4,int4,text,text,text,bool',
+  'plpgsql','off',4194304,'5808bda0917d0925b45487b68d4f66d72558f817b610fb9548b0f047769d3ee2'],
+ exceptions:['wm_admin_exceptions','text,uuid,uuid,uuid,uuid,int4,int4,int4,text',
+  'plpgsql','off',4194304,'7a9675712592c8c031b013e144b525d560c15a9936a650b93336027b257dda45'],
+ adminOrder:['wm_admin_order','text,uuid,uuid,uuid,uuid,text,int4,uuid,text,text,text,text,int4,bool',
+  'plpgsql','off',4194304,'d0c1d4bad8be705fa4d17aba6f2f8776b9b614a78cff7752b7015f52fcf19b1c'],
+ adminDocument:['wm_access_admin_document','text,uuid,uuid,uuid,uuid,uuid,int4,int4,text,bool',
+  'sql','on',16781312,'ba3cb422d16a03c159b7a921b64dd2dff4e52dd627f896a022643f38744fea39']
+};
+function check(ok){if(!ok)throw Error('Private Admin service unavailable');}
+function trusted([name,types,language,readonly,limit,hash]){
+ return `exists(select from pg_proc p where p.oid=to_regprocedure('wm_access.${name}(${types})')
+       and p.proowner='postgres'::regrole and p.prosecdef and p.provolatile='v'
+       and p.prolang=(select oid from pg_language where lanname='${language}')
+       and p.prorettype='jsonb'::regtype and not p.proretset
+       and p.proconfig=array['search_path=pg_catalog, pg_temp']
+     and encode(sha256(convert_to(p.prosrc,'UTF8')),'hex') in ('${hash}')
+       and has_function_privilege('wm_preview_app',p.oid,'EXECUTE')
+       and p.proacl is not null and not exists(select from aclexplode(p.proacl) a where a.grantee<>p.proowner
+          and (a.grantee<>'wm_preview_app'::regrole or a.is_grantable or a.grantor<>p.proowner)))`;
+}
+function statement(entry){
+ const [name,types,,readonly,limit]=entry;
+ const args=types.split(',').map((t,i)=>'($'+(i+1)+'::pg_catalog.text)::pg_catalog.'+t);
+ return `with result as materialized (
+   select wm_access.${name}(${args.join(',')})::pg_catalog.text as payload
+   where session_user='wm_preview_app' and current_user='wm_preview_app'
+     and current_setting('transaction_read_only')='${readonly}' and ${trusted(entry)})
+   select payload from result where octet_length(convert_to(payload,'UTF8'))<=${limit}`;
+}
+const queries=new Map(Object.entries(spec).map(([k,v])=>[k,statement(v)]));
+// Probe alongside normal order resolution. An uninstalled or disabled reader
+// adds no extra database round trip and cannot block an existing Admin page.
+const resolveWithProgress=`select o.payload,${trusted(spec.amendmentProgress)} as amendment_enabled
+  from (${queries.get('adminOrder')}) o`;
+export async function adminExchange(tx,name,values,requireTime){
+ check(queries.has(name)&&!['final','qaGrid','qaAccounts'].includes(name));
+ const doc=name==='adminDocument';
+ let closed=false,resolved=null,progressEnabled=false;
+ let projectPlan=false;
+ const call=async (args,method=name)=>{
+   if(!projectPlan&&(['meter','gridConfirm','fieldWork','projectRoster','projectVisits'].includes(method)||
+     (method==='adminAccess'&&((args?.[4]==='previewIssue'&&args[5]==='coordinator')||(['previewIssue','previewRetire'].includes(args?.[4])&&['fieldReport','fieldReview'].includes(args[5])))))){
+     requireTime();
+     await tx.unsafe("select pg_catalog.set_config('join_collapse_limit','1',true),pg_catalog.set_config('from_collapse_limit','1',true)");
+     projectPlan=true;
+   }
+   requireTime();
+   check(!closed&&Array.isArray(args)&&args.length===spec[method][1].split(',').length);
+   const params=args.map(x=>{
+     check(x===null||typeof x==='string'||typeof x==='boolean'||Number.isSafeInteger(x));
+     return tx.typed(x===null?null:String(x),25);
+   });
+   if(['qaAccounts','qaGrid','staffFinal','staffGrid','staffStc','staffAccounts'].includes(method)){
+     // Keep Admin readable before installation and after removing test execution rights.
+     const [proc,types]=spec[method];
+     const [present]=await tx.unsafe(`select coalesce(has_function_privilege(current_user,
+       to_regprocedure('wm_access.${proc}(${types})'),'EXECUTE'),false) as enabled`);
+     if(present?.enabled===false||present?.enabled==='f'){
+       check(method==='staffFinal'?args[7]===false:args[6]==='read');
+       // Distinguish a retired capability from a live reader returning no assignment.
+       return method==='staffFinal'?undefined:null;
+     }
+     requireTime();
+   }
+   if(method==='systemsDocument'){
+     const [available]=await tx.unsafe(`select ${trusted(spec.systemsDocument)} as enabled`);
+     requireTime();
+     if(available?.enabled!==true&&available?.enabled!=='t')return null;
+   }
+   const hold=method==='adminOrder'&&['hold-open','hold-place'].includes(args[5]);
+   if(hold)check(resolved&&resolved.every((v,i)=>v===args[i])&&
+     Number.isSafeInteger(args[6])&&args[6]>=0&&typeof args[7]==='string'&&
+     args.slice(8,13).every(v=>v===null)&&args[13]===(args[5]==='hold-place'));
+   const resolving=method==='adminOrder'&&args[5]==='resolve';
+   if(method==='amendmentProgress'||method==='amendmentStep'){
+     check(resolved&&resolved.every((v,i)=>v===args[i])&&Number.isSafeInteger(args[5])&&args[5]>=0);
+     if(!progressEnabled){check(method==='amendmentProgress');return null;}
+     if(method==='amendmentStep'&&args.slice(6).every(v=>v===null)){
+       const [cap]=await tx.unsafe(`select ${trusted(spec.amendmentStep)} as enabled`);
+       requireTime();
+       if(cap?.enabled===false||cap?.enabled==='f')return null;
+       check(cap?.enabled===true||cap?.enabled==='t');
+     }
+   }
+   const rows=await tx.unsafe(resolving?resolveWithProgress:queries.get(method),params,{simple:false});
+   requireTime();
+   if(method==='systemsDocument'&&rows?.length===0)return null;
+   check(rows?.length===1&&Object.keys(rows[0]).length===(resolving?2:1)&&typeof rows[0].payload==='string'&&
+     Buffer.byteLength(rows[0].payload,'utf8')<=spec[method][4]);
+   const result=JSON.parse(rows[0].payload);
+   if(hold){
+     check(result===null?args[5]==='hold-open':
+       result.event===args[4]&&result.scope===args[7]&&result.revision===args[6]&&
+       (args[5]==='hold-open'||result.held===true));
+     return result;
+   }
+   if(method==='gridAccess'||method==='adminAccess'||method==='closure'){
+     check(result&&typeof result==='object'&&!Array.isArray(result));
+     return result;
+   }
+   if(['systemsDocument','systems','projects','rechecks','meter','gridConfirm','fieldWork','projectRoster','bookingLog','projectVisits'].includes(method))return result; // Validated inside the same transaction by systems-interface.
+   if(method==='inventoryPermit'){
+     check(typeof result==='boolean'&&resolved&&resolved.every((v,i)=>v===args[i]));
+     return result;
+   }
+   if(method==='jobInstruction'){
+     const uuid=v=>typeof v==='string'&&/^[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(v);
+     const showing=result&&Object.hasOwn(result,'display');
+     if(showing)check(args.slice(5).every(v=>v===null)&&uuid(result.head)&&typeof result.display==='string'&&result.display.length>0&&
+       result.display.trim()===result.display&&[...result.display].length<=100&&
+       !/[\x00-\x1f\x7f-\x9f]/.test(result.display));
+     check(result&&Object.keys(result).sort().join(',')===(showing?'display,event,head,scope,until':'event,head,scope,until')&&
+       uuid(result.event)&&uuid(result.scope)&&(result.head===null||uuid(result.head))&&
+       (args[5]===null||args[5]===result.head)&&Number.isSafeInteger(result.until)&&result.until>Date.now());
+     return result;
+   }
+   if(method==='amendmentStep'){
+     if(result===null){check(args.slice(6).every(v=>v===null));return null;}
+     check(result&&Object.keys(result).sort().join(',')==='acceptedOn,adminRevision,available,batch,event,files,grid,history,inventory,membership,scope,stc,steps,strata,threads,until'&&
+       (result.membership===null||(Array.isArray(result.membership)&&result.membership.length>0&&result.membership.length<=15&&
+        result.membership.every(row=>Array.isArray(row)&&row.length===4&&['sales','grid','stc'].includes(row[0])&&
+          uuid(row[1])&&typeof row[2]==='string'&&row[2].length>0&&row[2].length<=50&&
+          typeof row[3]==='string'&&/^[0-9a-f]{64}$/.test(row[3]))))&&
+       Array.isArray(result.available)&&result.available.includes('other-documents')===(result.membership!==null)&&
+       (result.inventory===null||result.inventory&&Object.keys(result.inventory).sort().join(',')==='lines,stamp'&&
+        typeof result.inventory.stamp==='string'&&/^[0-9a-f]{64}$/.test(result.inventory.stamp)&&
+        Array.isArray(result.inventory.lines)&&result.inventory.lines.length>0&&result.inventory.lines.every((line,index)=>
+          line&&line.index===index&&Object.keys(line).sort().join(',')==='capacity,group,index,name,quantity,sku'&&
+          [line.group,line.name,line.sku].every(s=>typeof s==='string'&&s.length>0&&s.trim()===s)&&
+          (line.capacity===null||typeof line.capacity==='string')&&Number.isSafeInteger(line.quantity)&&line.quantity>0))&&
+       [null,'Yes','No'].includes(result.strata)&&Array.isArray(result.available)&&
+       result.available.includes('field-Strata Managed')===(result.strata!==null)&&
+       result.event===args[4]&&result.adminRevision===args[5]&&Number.isSafeInteger(result.until)&&result.until>Date.now()&&
+       Array.isArray(result.steps)&&result.steps.length<=256&&Array.isArray(result.files)&&result.files.length<=8&&
+       (args[6]===null||result.batch===args[6]&&result.steps.length===args[7]+1));
+     return result;
+   }
+   if(method==='amendmentProgress'){
+     if(result===null)return null;
+     check(result&&Object.keys(result).sort().join(',')==='adminRevision,answered,event,finalized,proposed,revision,scope,stage,until'&&
+       result.event===args[4]&&result.adminRevision===args[5]&&Number.isSafeInteger(result.until)&&result.until>Date.now());
+     return result;
+   }
+   if(method==='staffGrid')return staffResult(result,args);
+   if(method==='staffStc'&&args[6]==='assignment'){
+     check(args[4]===null&&args[5]===null&&args[7]===null&&args[8]===null);
+     return result; // Validated in the same transaction by bindAdminSelection.
+   }
+   if(method==='staffStc')return stcResult(result,args);
+   if(method==='staffFinal'&&result===null){check(args[7]===false);return null;}
+   if(method==='qaGrid'){
+     if(result===null){check(args[6]==='read');return null;}
+     const digest=s=>typeof s==='string'&&/^[0-9a-f]{64}$/.test(s);
+     const file=f=>['application','approval'].includes(f.kind)&&digest(f.digest)&&
+       typeof f.filename==='string'&&/^QA[-A-Za-z0-9_. ]+\.pdf$/.test(f.filename);
+     check(digest(result.source));
+     if(args[6].startsWith('file-')){
+       check(Object.keys(result).sort().join(',')==='content,digest,filename,kind,source'&&
+         file(result)&&args[6]==='file-'+result.kind&&result.source===args[7]&&typeof result.content==='string');
+     }else{
+       const steps=['email','sms','application','approval'];
+       check(Object.keys(result).sort().join(',')==='files,history,number,source,stage'&&
+         Number.isInteger(result.stage)&&result.stage>=0&&result.stage<=4&&
+         Array.isArray(result.history)&&result.history.length===result.stage&&
+         result.history.every((e,i)=>Object.keys(e).sort().join(',')==='at,id,operation'&&
+           e.operation===steps[i]&&typeof e.at==='string'&&Number.isFinite(Date.parse(e.at))&&
+           typeof e.id==='string'&&/^[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(e.id))&&
+         new Set(result.history.map(h=>h.id)).size===result.stage&&
+         Array.isArray(result.files)&&result.files.length===2&&result.files.every(f=>
+           Object.keys(f).sort().join(',')==='digest,filename,kind'&&file(f))&&
+         result.files[0].kind!==result.files[1].kind&&result.files[0].digest!==result.files[1].digest&&
+         (result.stage===4?typeof result.number==='string'&&result.number.startsWith('QA-'):result.number===null)&&
+         (args[6]==='read'||result.history.at(-1)?.id===args[8]&&result.history.at(-1).operation===args[6]));
+     }
+     return result;
+   }
+   if(method==='qaAccounts'||method==='staffAccounts'){
+     if(result===null){check(args[6]==='read');return null;}
+     check(Object.keys(result).sort().join(',')==='at,confirmed,prior,source'&&
+       typeof result.source==='string'&&/^[a-f0-9]{64}$/.test(result.source)&&typeof result.confirmed==='boolean'&&
+       (result.prior===null?result.at===null&&!result.confirmed:
+         typeof result.prior==='string'&&/^[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(result.prior)&&
+         typeof result.at==='string'&&Number.isFinite(Date.parse(result.at)))&&
+       (args[6]==='read'||result.source===args[7]&&result.prior===args[9]&&result.confirmed===(args[6]==='confirm')));
+     return result;
+   }
+   check(result&&typeof result==='object'&&!Array.isArray(result));
+   if(method==='final'||method==='staffFinal'){
+     check(result.event===args[4]&&result.revision===args[5]+Number(args[7])&&
+       typeof result.available==='boolean'&&typeof result.approved==='boolean'&&
+       Number.isSafeInteger(result.sequence)&&result.sequence>=0&&
+       (result.approved?!result.available&&typeof result.at==='string'&&Number.isFinite(Date.parse(result.at)):result.at===null)&&
+       (!args[7]||result.approved&&result.sequence===args[6]));
+   }else if(method==='corrections'){
+     check(result.event===args[4]&&result.revision===args[5]&&Array.isArray(result.history));
+   }else if(method==='exceptions'){
+     check(result.event===args[4]&&result.revision===args[5]&&Array.isArray(result.items));
+   }else if(doc){
+     check(['native','actor','provider','root','event','submission','sourceVersion','orderVersion','document']
+       .every((key,i)=>result[key]===args[i])&&
+       (args[9]===true?typeof result.content==='string':args[9]===false&&result.content===null));
+   }else if(args[5]==='resolve'){
+     check(args[4]===null&&result.order?.root_id===args[3]&&result.order.source_version===args[6]&&
+       result.order.order_version===1&&typeof result.order.event_id==='string');
+     resolved=[...args.slice(0,4),result.order.event_id];
+     progressEnabled=rows[0].amendment_enabled===true||rows[0].amendment_enabled==='t';
+   }else check(result.order?.root_id===args[3]&&result.order?.event_id===args[4]);
+   return result;
+ };
+ try{
+   if(doc)return await call(values);
+   if(name==='gridAccess'||name==='adminAccess'||name==='closure')return await values[0](args=>call(args,name));
+   return await values[0](Object.freeze({
+    inventoryPermit:args=>call(args,'inventoryPermit'),
+    staffFinal:args=>call(args,'staffFinal'),staffGrid:args=>call(args,'staffGrid'),
+    staffStc:args=>call(args,'staffStc'),
+    jobInstruction:args=>call(args,'jobInstruction'),
+    bookingLog:args=>call(args,'bookingLog'),projectVisits:args=>call(args,'projectVisits'),projectRoster:args=>call(args,'projectRoster'),fieldWork:args=>call(args,'fieldWork'),gridConfirm:args=>call(args,'gridConfirm'),meter:args=>call(args,'meter'),
+    systemsDocument:args=>call(args,'systemsDocument'),
+    systems:args=>call(args,'systems'),projects:args=>call(args,'projects'),rechecks:args=>call(args,'rechecks'),
+    staffAccounts:args=>call(args,'staffAccounts'),amendmentProgress:args=>call(args,'amendmentProgress'),
+    amendmentStep:args=>call(args,'amendmentStep'),
+    replacementHold:args=>{
+      check(args.length===8&&['read','hold'].includes(args[7]));
+      const place=args[7]==='hold';
+      return call([...args.slice(0,5),place?'hold-place':'hold-open',args[5],args[6],null,null,null,null,null,place],'adminOrder');
+    },
+    corrections:args=>call(args,'corrections'),exceptions:args=>call(args,'exceptions'),query:async(sql,args)=>{
+     check(sql===orderText);
+     return {rows:[{result:await call(args)}]};
+   }}));
+ }finally{closed=true;}
+}

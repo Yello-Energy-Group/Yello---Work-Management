@@ -1,0 +1,99 @@
+// Review-only server code. No listener, credentials, implicit transport or enablement.
+import {createHmac,timingSafeEqual} from 'node:crypto';
+const need=ok=>{if(!ok)throw Error('Sign-off unavailable')};
+const live=v=>Number.isSafeInteger(v)&&v>Date.now();
+const id=v=>typeof v==='string'&&/^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(v);
+const sha=v=>typeof v==='string'&&/^[0-9a-f]{64}$/.test(v);
+const date=v=>typeof v==='string'&&/^\d{4}-\d\d-\d\d$/.test(v)&&new Date(v).toJSON()===v+'T00:00:00.000Z';
+const exact=(v,keys)=>v&&typeof v==='object'&&!Array.isArray(v)&&
+ Object.keys(v).length===keys.length&&keys.every(k=>Object.hasOwn(v,k));
+const lifetime=5*60*1000;
+
+// Matches assignment-review/bindings.mjs original Work session contract. Assignment
+// issuer and Grid designations have no standing here. SQL verifies the close reviewer.
+async function identity(rpc,readNative,native){
+ const reply=await rpc('read',[native,'native-active-read',null]),b=reply?.binding;
+ need(reply?.status==='ok'&&b?.id===native&&id(b.userId)&&b.actor===b.userId&&id(b.providerId)&&
+  b.role==='management'&&typeof b.grantVersion==='string'&&/^[1-9][0-9]{0,18}$/.test(b.grantVersion)&&
+  Number.isSafeInteger(Number(b.grantVersion))&&live(b.expiresAt)&&live(b.providerExpiresAt)&&
+  (b.authExpiresAt===null||live(b.authExpiresAt)));
+ const state=await readNative(native,null);
+ need(state?.output?.actor===b.userId&&state.output.role===b.role&&live(state.until));
+ const until=Math.min(b.expiresAt,b.providerExpiresAt,b.authExpiresAt??Infinity,state.until);
+ need(live(until));
+ return {actor:b.userId,provider:b.providerId,grant:b.grantVersion,until,finance:state.finance===true,
+  binding:JSON.stringify([native,b.userId,b.role,b.providerId,b.grantVersion,
+   b.expiresAt,b.providerExpiresAt,b.authExpiresAt,state.until])};
+}
+
+export function closureCaller({enabled=false,rpc,readNative,db,key,envelope=false}={}){
+ if(enabled!==true||typeof rpc!=='function'||typeof readNative!=='function'||
+    typeof db?.transaction!=='function'||!Buffer.isBuffer(key)||key.length!==32)return null;
+ return async function call(native,route,command){
+  try{
+   need(sha(native)&&exact(route,['root','sourceVersion','orderVersion']));
+   const {root,sourceVersion:sv,orderVersion:ov}=route;
+   need(id(root)&&Number.isSafeInteger(sv)&&sv>0&&sv<=2147483647&&ov===1);
+   const {operation,notes,confirmed,binding}=command,save=operation==='confirm',probe=operation==='eligible';
+   if(probe)need(exact(command,['operation']));
+   else need((save||operation==='review')&&exact(command,save?['operation','notes','confirmed','binding']:['operation','notes'])&&
+    typeof notes==='string'&&notes.trim()===notes&&notes.length>0&&notes.length<=2000&&
+    (!save||confirmed===true&&typeof binding==='string'&&/^[0-9]{13}\.[A-Za-z0-9_-]{43}$/.test(binding)));
+   const who=await identity(rpc,readNative,native);
+   return await db.transaction(async tx=>{
+    const invoke=async(op,snapshot=null)=>{
+     return tx([native,who.actor,who.provider,root,sv,ov,who.grant,op,snapshot,op==='confirm',notes??null]);
+    };
+    const check=await invoke(save?'binding':operation);
+    const finish=async(output,until)=>{
+     const current=await identity(rpc,readNative,native);
+     need(current.binding===who.binding&&live(until));
+     return envelope?{output,until:Math.min(who.until,check.until),finance:current.finance}:output;
+    };
+    if(probe){
+     need(check?.available===true&&live(check.until));
+     return finish({available:true},Math.min(who.until,check.until));
+    }
+    need(sha(check?.snapshot)&&live(check.until));
+    const limit=Math.min(who.until,check.until,Date.now()+lifetime);
+    const until=save?Number(binding.slice(0,13)):limit;
+    need(live(until)&&until<=limit);
+    const mac=createHmac('sha256',key).update(JSON.stringify(
+      ['wm-close-v1',who.binding,root,sv,ov,check.snapshot,notes,until])).digest('base64url');
+    let output;
+    if(save){
+     need(timingSafeEqual(Buffer.from(binding.slice(14)),Buffer.from(mac)));
+     const result=await invoke('confirm',check.snapshot);
+     need(result?.status==='Closed'&&typeof result.recordedAt==='string'&&Number.isFinite(Date.parse(result.recordedAt)));
+     output={status:'Closed',recordedAt:new Date(result.recordedAt).toISOString()};
+    }else{
+     const {installationDay,paymentDay,meterStatus}=check;
+     need(date(installationDay)&&date(paymentDay)&&['installed','exempt'].includes(meterStatus));
+     output={installationDay,paymentDay,meterStatus,binding:until+'.'+mac};
+    }
+    return finish(output,until);
+   });
+  }catch{throw Error('Sign-off unavailable')}
+ };
+}
+
+// Only the protected native router supplies the original session. A probe never issues a binding.
+export function closureEndpoint(deps){
+ const call=closureCaller({...deps,envelope:true});
+ if(!call)return null;
+ return async(req,native)=>{
+  const path=/^\/api\/job-closure\/([a-f0-9-]{36})\/([1-9][0-9]{0,9})\/1$/.exec(req.url);
+  need(path&&req.headers['sec-fetch-site']==='same-origin'&&req.headers['x-wm-closure']==='1'&&
+   !req.headers['content-encoding']&&(req.method==='GET'||req.method==='POST'));
+  let command={operation:'eligible'};
+  if(req.method==='POST'){
+   need(req.headers['content-type']==='application/json');
+   let bytes=0;
+   const parts=[];
+   for await(const chunk of req){bytes+=chunk.length;need(bytes<=16384);parts.push(chunk)}
+   command=JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(Buffer.concat(parts)));
+   need(command?.operation==='review'||command?.operation==='confirm');
+  }
+  return call(native,{root:path[1],sourceVersion:Number(path[2]),orderVersion:1},command);
+ };
+}

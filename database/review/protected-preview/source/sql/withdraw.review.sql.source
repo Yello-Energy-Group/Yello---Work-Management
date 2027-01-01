@@ -1,0 +1,134 @@
+-- Review only. Withdraw this exact function set after stopping traffic.
+-- Never use a test project. No credentials, staff, business records or connections are created here.
+begin;
+set local search_path=pg_catalog,pg_temp;
+set local lock_timeout='3s';
+set local statement_timeout='20s';
+do $access$
+declare approved_cluster constant text := null;
+ e record; f regprocedure;
+begin
+ if session_user<>'postgres' or current_user<>'postgres' or current_database()<>'postgres'
+    or approved_cluster is null or approved_cluster in ('@@DENIED_A@@','@@DENIED_B@@','@@DENIED_C@@')
+    or approved_cluster is distinct from (select system_identifier::text from pg_control_system())
+ then raise exception 'Missing production target';end if;
+ 
+ if not coalesce((exists(select from pg_catalog.pg_proc fn
+ join pg_catalog.pg_namespace ns on ns.oid=fn.pronamespace
+ where ns.nspname='wm_endpoint' and fn.proname='project_schedule'
+ and fn.proowner='postgres'::regrole and fn.prokind='f' and not fn.proretset and fn.provolatile='v'
+ and fn.prosecdef=false and fn.proacl is not null
+ and encode(sha256(convert_to(fn.prosrc,'UTF8')),'hex')='4e5a60ca3b3702a54c3775824690bb5409ef612ee82db5ed2a65f0882145a866'
+ and encode(sha256(convert_to(pg_get_functiondef(fn.oid),'UTF8')),'hex')='997ffce0ed205948de5f298d43abd4c8dacda98b46af70b0a73fc0fe9c74b924'
+ and encode(sha256(convert_to(fn.proacl::text,'UTF8')),'hex')='c027e95beca64045f15d2075c66162eeeeb192e6756be61c73f91c7ce14dd4f3'
+ and has_function_privilege('wm_preview_app',fn.oid,'EXECUTE')=false
+ and not exists(select from aclexplode(fn.proacl) access_row where access_row.grantee<>fn.proowner
+  ))
+ and exists(select from pg_catalog.pg_proc fn
+ join pg_catalog.pg_namespace ns on ns.oid=fn.pronamespace
+ where ns.nspname='wm_access' and fn.proname='wm_project_visits'
+ and fn.proowner='postgres'::regrole and fn.prokind='f' and not fn.proretset and fn.provolatile='v'
+ and fn.prosecdef=true and fn.proacl is not null
+ and encode(sha256(convert_to(fn.prosrc,'UTF8')),'hex')='fb9a7c443dc0f95c0ef5d7a076c5533c1c4eb4d6db9039d8a65dc43cc52459b8'
+ and encode(sha256(convert_to(pg_get_functiondef(fn.oid),'UTF8')),'hex')='43fa9c8d58448623cd160a22d9b6b27174c9c383863344fdb9b634460b9f4c3c'
+ and encode(sha256(convert_to(fn.proacl::text,'UTF8')),'hex')='e04134b2ccf871bf64d0cc539f0052c39d07121be1e1684fba9de68535e3560c'
+ and has_function_privilege('wm_preview_app',fn.oid,'EXECUTE')=true
+ and not exists(select from aclexplode(fn.proacl) access_row where access_row.grantee<>fn.proowner
+  and (access_row.grantee<>'wm_preview_app'::regrole or access_row.is_grantable or access_row.grantor<>fn.proowner)))),false) then raise exception 'Check scheduling routines before withdrawal';end if;
+ for e in select * from (values
+ ('public.yello_assigned_submissions()','authenticated','cfcea3a55f15673db180504e1956d46080e03a94eb246bff78b0921d0adce942'),
+ ('public.yello_manual_pdf(text,text,jsonb)','authenticated','6e1c832edb4da67394836a217204a19003716de77d84946d05e0f3dc0e5f6b3a'),
+ ('public.yello_sales_owner(text,uuid,int4,uuid,int4)','authenticated','a7842c1cff601c83cb8971e8efbdcea8996ef46a3cd2c248fdfb4e928f48e74d'),
+ ('public.yello_sales_prototype_session()','authenticated','fc3c0f73bd05fd5025779c72255acce0f671dcde15e7784732e9afc4e0cad0d1'),
+ ('public.yello_signed_intake(text,text,text,uuid)','authenticated','37aad0d2a93beb857000987f985d582f592c4b10a39cee02d552d462cd2ce58b'),
+ ('public.yello_staff_allocate(uuid,jsonb,uuid,text)','authenticated','3dedf888733b68a9107d42386574bd6036623b5bab5403c200a6182c1e5bddd3'),
+ ('public.yello_staff_begin_contract(text)','authenticated','28975d48cb2ee25bb47cdf842539b64f91397c2619ca15ae31510c5957581405'),
+ ('public.yello_staff_deal_activity(text,text,integer,uuid,jsonb)','authenticated','6a9303eae530b4d7a965a7100d3c4d6eb1995b36fe8094ecfd766ab7689fa1ea'),
+ ('public.yello_staff_lead_form(uuid,jsonb,text)','authenticated','ca05b93a99e52e1c3fe2dc879343852424273e2520b5c6ca5a3ee67fc5e7a506'),
+ ('public.yello_staff_qualified_deal(text,text,text,uuid)','authenticated','fc391c5219a4623a192f428286f73abfeb201a0dd06c842c03e0671a2c1ba1e3'),
+ ('public.yello_upload_contract(text,text,text,text,jsonb,jsonb,int4)','authenticated','f0e805cdac3fa09684e45cb68cbc6376ceb0db68983425b3bb30d97ae67e9ce3'),
+ ('wm_access.wm_access_accounts(text,uuid,uuid,text)','wm_preview_app','34bd6496a87304c7880b2ac71aaca067470ef7f8d6e0c200f4f76fd5b30a0740'),
+ ('wm_access.wm_access_admin_document(text,uuid,uuid,uuid,uuid,uuid,int4,int4,text,bool)','wm_preview_app','8c92f713a10eff0a0aca37d980df39da21dc9c399a31688cd8889c06cacb5187'),
+ ('wm_access.wm_access_correspondence(text,uuid,uuid,text,jsonb)','wm_preview_app','f1aa1e80dc75da8058600ed0472688f7cd15e14534ff0cf59e140cc866063b03'),
+ ('wm_access.wm_access_funds(text,uuid,uuid,text,jsonb)','wm_preview_app','e3c76905cdecdd1a3f39d6c2fc61e90a65559dfa4c266bd813290f084ea69f05'),
+ ('wm_access.wm_access_intake(text,uuid,uuid,uuid,int4,int4)','wm_preview_app','a221fa229143f233047d4d1c4befbc59b194c774a38460d9fba56d0e9fa4e699'),
+ ('wm_access.wm_admin_corrections(text,uuid,uuid,uuid,uuid,int4,int4,text,text,text,bool)','wm_preview_app','973cb4366c2e77ac81a8cdcf7368663f82f5c33a45db35d11d8d131dd4d38552'),
+ ('wm_access.wm_admin_exceptions(text,uuid,uuid,uuid,uuid,int4,int4,int4,text)','wm_preview_app','bbebf3d0c793dcd37e0ce3bbe8e2892814cdbf682a5386579792bb05b28d69a0'),
+ ('wm_access.wm_admin_order(text,uuid,uuid,uuid,uuid,text,int4,uuid,text,text,text,text,int4,bool)','wm_preview_app','cd8730936ce59f22047ba1b7b760e01836576d3967c615dba21c3ffe6037b231'),
+ ('wm_access.wm_amendment_progress(text,uuid,uuid,uuid,uuid,int4)','wm_preview_app','998c37c60d8d3a5d588a8d0a11a4fe702dcb283696213e5c595bfb0608df5e70'),
+ ('wm_access.wm_amendment_step(text,uuid,uuid,uuid,uuid,int4,uuid,int4,text,jsonb)','wm_preview_app','8e5b37aa611c099c28d9adbc432708214350d5ddd2c045d777ce7b070d32d40c'),
+ ('wm_access.wm_booking_log(text,uuid,uuid,uuid,int4,text,jsonb)','wm_preview_app','11a323d64fa55f398408867053fa18966e3998aa07e598978f0f0eb82b114f25'),
+ ('wm_access.wm_field(text,uuid,uuid,uuid,text,jsonb,text)','wm_preview_app','d73558ced8ceda6a4bf4ee230ab4333c998c518e2bd3be248fedca3be9546ec7'),
+ ('wm_access.wm_grid_confirm(text,uuid,uuid,uuid,text,text)','wm_preview_app','99ddf43ad9fd4712bbb6b46958c551e121978dd64ffa7905b57470b7ce2d886c'),
+ ('wm_access.wm_meter_evidence(text,uuid,uuid,uuid,text,text,jsonb)','wm_preview_app','41978151ff9bec26d5d4a02293c448ae39e033d57d35544872b5f8e2e5e7d521'),
+ ('wm_access.wm_project_visits(text,uuid,uuid,uuid,integer,text,uuid,integer,text,text,text,text,text)','wm_preview_app','43fa9c8d58448623cd160a22d9b6b27174c9c383863344fdb9b634460b9f4c3c'),
+ ('wm_access.wm_roster(text,uuid,uuid,uuid,integer,uuid,integer,text,text,jsonb,text,text)','wm_preview_app','c55f5455a132e2071dd09473a61f21d30036a970c2d72d1f1e33fca79a04c388'),
+ ('wm_access.wm_save_job_electrician(text,uuid,uuid,uuid,int4,uuid,uuid,text,text)','wm_preview_app','d31ec506f15f9e4fd63f3bc726e11f231997d6bfb73a7c70193ab0854909e48f'),
+ ('wm_access.wm_staff_accounts(text,uuid,uuid,uuid,uuid,int4,text,text,uuid,uuid,text)','wm_preview_app','94294f60541e2de011d645b5efcb5e08f8383aa04bca66c6b038913e03309f58'),
+ ('wm_access.wm_staff_final(text,uuid,uuid,uuid,uuid,int4,int4,bool)','wm_preview_app','7b1ba67ee0b5f05b7ddc6d3d42bdc39b9676039b1db73e66ccd5d6e456ec8e95'),
+ ('wm_access.wm_staff_grid(text,uuid,uuid,uuid,uuid,int4,text,text,uuid,jsonb)','wm_preview_app','7e95f8bfd31d6e7e4bc044ad11f29cd952ef968de9600a28b922f397862ef6f0'),
+ ('wm_access.wm_staff_projects(text,uuid,uuid,uuid,int4,int4,int8,text,uuid,bool)','wm_preview_app','32310a45fcf9635eb7bda1d307a3498b779fd6ddba9cc9d1fb683069fc33553f'),
+ ('wm_access.wm_staff_rechecks(text,uuid,uuid,uuid,int4)','wm_preview_app','d5d2e55c5790f1580a7af48ec711061925c2cb9368c8b8a266893fdc24915d2a'),
+ ('wm_access.wm_staff_stc(text,uuid,uuid,uuid,uuid,int4,text,text,uuid,jsonb)','wm_preview_app','6fb9a298a10a0528f2949f9a5212af7a602b835c62a89a749e02b9c6a250a283'),
+ ('wm_access.wm_staff_systems(text,uuid,uuid,uuid,int4,int8,uuid,text,text)','wm_preview_app','6bfe869d35bcf35a67f998ce0d2192ab0ed4077b1fbd398e9565ebb2c97e574d'),
+ ('wm_access.wm_systems_document(text,uuid,uuid,uuid,int4,uuid,int8,int4)','wm_preview_app','2823d5f0817faa7ef4344ae31e29bf6fb4cf7f79f3800682fe90b5eaf74b86c9'),
+ ('wm_access.wm_grid_assignment(text,uuid,uuid,bigint,text,text,text,uuid,timestamptz,text)','wm_preview_app','b9a7e4f5b335e3b07db733c17e5cecca29ce6d4af9afe11e4197cb7e75661f35'),
+ ('wm_access.wm_inventory_permit(text,uuid,uuid,uuid,uuid,integer)','wm_preview_app','6e6a95bc77160d43ac0db2a8600db81487b51b6fb7e235063b8562bd64cfd6d5'),
+ ('wm_access.wm_reviewed_closure(text,uuid,uuid,uuid,integer,integer,text,text,text,boolean,text)','wm_preview_app','d871788aca33050e44194fa5a3163a386ca8bd569a421954a65c8c3c817816b3'),
+ ('wm_access.wm_admin_assignment(text,uuid,uuid,bigint,text,text,text,int4,int4,uuid,timestamptz,text)','wm_preview_app','33d75f151fe74f3966ffea984c81142263a870f6ddc1b88d942ef03747500ed4')) v(sig,recipient,pin)
+ loop
+  f:=to_regprocedure(e.sig);
+  if not exists(select from pg_proc p where p.oid=f and p.proowner='postgres'::regrole
+     and p.prokind='f' and p.prosecdef and not p.proretset and p.proacl is not null
+     and encode(sha256(convert_to(pg_get_functiondef(p.oid),'UTF8')),'hex')=e.pin
+     and not exists(select from aclexplode(p.proacl) a where a.grantee<>p.proowner
+       and (a.grantee<>e.recipient::regrole or a.grantor<>p.proowner or a.is_grantable))
+     and has_function_privilege(e.recipient::regrole,p.oid,'EXECUTE')=true)
+  then raise exception 'Definition or existing permission differs for %',e.sig;end if;
+  execute format('revoke execute on function %s from %I',f,e.recipient);
+  if has_function_privilege(e.recipient::regrole,f,'EXECUTE') is distinct from false
+  then raise exception 'Privilege check failed for %',e.sig;end if;
+ end loop;
+ revoke usage on schema wm_access from wm_preview_app;
+revoke select (display_name) on public.yello_rep_memberships from authenticated;
+revoke select (lead_id,client_display_name,lead_status,next_action) on public.yello_rep_leads from authenticated;
+revoke execute on function public.wm_session_active(),public.wm_identity(),public.wm_records(text,uuid,integer,integer,jsonb),
+ public.wm_add_note(uuid,integer,integer,integer,uuid,text,text[]),public.wm_note_receipt(uuid,uuid,integer,integer),
+ yello_rep_private.has_current_session(),yello_rep_private.has_active_rep_membership() from authenticated;
+revoke execute on function wm_access.wm_access_finish(text,boolean),wm_access.wm_access_retire(text),
+ wm_access.wm_access_open(text,uuid,uuid,timestamptz,timestamptz,timestamptz,text),wm_access.wm_access_read(text,text,text) from wm_preview_app;
+ if exists(select from (
+with area as (
+ select oid,nspname as ns from pg_namespace where nspname in ('wm_endpoint','wm_access','sales_intake','yello_rep_private','public')
+), relations as (
+ select c.*,n.ns from pg_class c join area n on n.oid=c.relnamespace
+ where c.relkind in ('r','v','p','m','f','S')
+ and (n.ns<>'public' or left(c.relname,3)='wm_' or left(c.relname,6)='yello_')
+), exposure as (
+ select 'function' kind,p.oid::regprocedure::text resource,p.proowner owner_id,p.proacl acl,
+   encode(sha256(convert_to(pg_get_functiondef(p.oid),'UTF8')),'hex') proof
+ from pg_proc p join area n on n.oid=p.pronamespace
+ where p.prokind in ('f','p','w') and (n.ns<>'public' or left(p.proname,3)='wm_' or left(p.proname,6)='yello_')
+ union all
+ select 'relation',c.oid::regclass::text,c.relowner,c.relacl,null from relations c
+ union all
+ select 'column',c.oid::regclass::text||'.'||a.attname,c.relowner,a.attacl,null from relations c
+ join pg_attribute a on a.attrelid=c.oid and a.attnum>0 and not a.attisdropped and a.attacl is not null
+ union all
+ select 'schema',ns,nspowner,nspacl,null from pg_namespace join area using(oid) where ns<>'public'
+), edges as (
+ select kind,resource,owner_id::regrole::text as owner_name,coalesce(nullif(g.grantee,0)::regrole::text,'PUBLIC') as recipient,
+  g.grantor::regrole::text as grantor,g.privilege_type as right_name,g.is_grantable,proof
+ from exposure cross join lateral aclexplode(coalesce(acl,acldefault(case when kind='function' then 'f'::"char" else 'r'::"char" end,owner_id))) g
+ where g.grantee<>owner_id
+ union all
+ select 'policy',c.oid::regclass::text||'.'||p.polname,c.relowner::regrole::text,
+  (select string_agg(role_id::regrole::text,',' order by role_id::regrole::text collate "C") from unnest(p.polroles) role_id),
+  p.polcmd::text,c.relrowsecurity::text,p.polpermissive,
+  encode(sha256(convert_to(jsonb_build_array(pg_get_expr(p.polqual,c.oid),pg_get_expr(p.polwithcheck,c.oid))::text,'UTF8')),'hex')
+ from relations c join pg_policy p on p.polrelid=c.oid where c.ns='public' and c.relname in ('yello_rep_memberships','yello_rep_leads')
+)
+select kind,count(*)::int n,encode(sha256(convert_to(string_agg(to_jsonb(edge_record)::text,E'\n' order by to_jsonb(edge_record)::text collate "C"),'UTF8')),'hex') fingerprint from edges edge_record group by kind
+ ) actual where kind<>'policy') then raise exception 'Review existing CRM permissions and row policies before activation';end if;
+end $access$;
+commit;

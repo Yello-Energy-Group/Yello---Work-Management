@@ -1,0 +1,15 @@
+import assert from 'node:assert/strict';
+import {projectSignedRow} from '../scripts/review/preview-bridge-intake.mjs';
+import * as admin from '../public/admin-order-checklist.js';
+import {fingerprint} from '../scripts/review/preview-admin-order-store.mjs';
+
+// Only the private order RPC may supply this term. Keep the signed snapshot intact.
+export function checkedInput(order){
+ const input=projectSignedRow(order,null);
+ const deposit=order.exceptionDepositCents;
+ assert(input.snapshot.kind==='Management Approval Submission'&&input.snapshot.outstanding.length>0);
+ assert(Number.isSafeInteger(deposit)&&deposit>=0&&deposit<=input.snapshot.priceCents);
+ input.record.contracts[0].price.Deposit=deposit/100;
+ const digest=fingerprint(input,order,admin);
+ return {input,digest};
+}

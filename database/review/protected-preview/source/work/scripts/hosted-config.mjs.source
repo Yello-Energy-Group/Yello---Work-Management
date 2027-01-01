@@ -1,0 +1,53 @@
+const target=Object.freeze({"origin":"https://@@WORK_HOST@@","ref":"@@DB_REF@@","db":"@@DB_HOST@@","url":"https://@@DB_REF@@.supabase.co","id":"@@WORK_ID@@"});
+
+const incompatibleEnvironment=[
+  /^(?:WORK_CRM_)?SUPABASE_(?:SECRET|SERVICE|ADMIN|ACCESS_TOKEN|JWT|API_KEY|DB|ANON_KEY)/i,
+  /^(?:(?:WORK_CRM_)?DATABASE_URL|POSTGRES_.+|PGPASSWORD)$/i,
+  /^WORK_CRM_(?:REVIEW_|LOCAL_|SEED_|QA_MEMBER_|PAYMENT_REVIEW_AUTHORITY$|PAYMENT_EXAMPLES_PATH$|SALE_SUBMISSIONS_PATH$|.*_SNAPSHOT(?:_|$))/i,
+  /^YELLO_APP_ORIGIN$/i,
+];
+
+export function readHostedConfig(env){
+  const flags=['ADMIN_ACCESS','GRID_ACCESS','JOB_CLOSURE','ADMIN_REVIEW','MANAGED_RESERVATION','MANAGED_SYNC','DIRECT_SYNC','JOB_INSTRUCTION','SYSTEMS_REVIEW','PROJECT_PLANNING','ACCOUNTS_INTAKE','INVOICE_LOG','FUNDS','FIELD_WORK','GRID_CONFIRMATIONS','METER_EVIDENCE'];
+  const allowed=new Set([...flags,'STOCK','PROJECTS_SUBMIT','PROTECTED_READS','DB_HOST','DB_TLS_CA','DB_PASSWORD','HOSTED_ORIGIN','SUPABASE_PROJECT_REF','SESSION_KEY']);
+  if(![undefined,'disabled','enabled'].includes(env.WORK_CRM_PROJECTS_SUBMIT)||
+     (env.WORK_CRM_PROJECTS_SUBMIT==='enabled'&&
+      (env.WORK_CRM_SYSTEMS_REVIEW!=='enabled'||env.WORK_CRM_PROJECT_PLANNING!=='enabled'||env.WORK_CRM_STOCK!=='isolated-oidc'))||
+     (env.WORK_CRM_STOCK!==undefined&&env.WORK_CRM_STOCK!=='isolated-oidc')||!target.ref || env.VERCEL!=='1'||env.VERCEL_ENV!=='preview'||env.VERCEL_TARGET_ENV!=='preview'||
+     (env.VERCEL_GIT_COMMIT_REF&&env.VERCEL_GIT_COMMIT_REF!=='@@BRANCH@@')||
+     (env.VERCEL_BRANCH_URL&&env.VERCEL_BRANCH_URL!==new URL(target.origin).host)||
+     env.VERCEL_PROJECT_ID!==target.id||env.WORK_CRM_HOSTED_ORIGIN!==target.origin||
+     env.WORK_CRM_DB_HOST!==target.db||env.WORK_CRM_PROTECTED_READS!=='enabled'||
+     Object.keys(env).some(k=>k.startsWith('WORK_CRM_')&&!allowed.has(k.slice(9)))||
+     flags.some(k=>![undefined,'enabled','disabled'].includes(env['WORK_CRM_'+k]))||
+     ((env.WORK_CRM_SYSTEMS_REVIEW==='enabled'||env.WORK_CRM_JOB_INSTRUCTION==='enabled')&&env.WORK_CRM_ADMIN_REVIEW!=='enabled')||
+     (env.WORK_CRM_FIELD_WORK==='enabled'&&env.WORK_CRM_PROJECT_PLANNING!=='enabled')||
+     (env.WORK_CRM_FUNDS==='enabled'&&env.WORK_CRM_INVOICE_LOG!=='enabled')||
+     (env.WORK_CRM_INVOICE_LOG==='enabled'&&env.WORK_CRM_ACCOUNTS_INTAKE!=='enabled')||
+     (env.WORK_CRM_ACCOUNTS_INTAKE==='enabled'&&env.WORK_CRM_PROJECT_PLANNING!=='enabled')){
+    throw Error('Staff deployment unavailable.');
+  }
+  if(Object.entries(env).some(([name,value])=>value&&incompatibleEnvironment.some(pattern=>pattern.test(name)))){
+    throw Error('Incompatible hosted environment.');
+  }
+
+  const origin=env.WORK_CRM_HOSTED_ORIGIN;
+  const url=new URL(origin);
+  const rawPort=env.PORT??'8080';
+  const port=Number(rawPort);
+  if(url.protocol!=='https:'||url.origin!==origin||!Number.isInteger(port)||port<1||port>65535||String(port)!==rawPort){
+    throw Error('Invalid hosted origin or port.');
+  }
+
+  const publishableKey=env.SUPABASE_PUBLISHABLE_KEY;
+  const suppliedSessionKey=env.WORK_CRM_SESSION_KEY;
+  const sessionKey=Buffer.from(suppliedSessionKey??'','base64url');
+  if(env.WORK_CRM_SUPABASE_PROJECT_REF!==target.ref||env.SUPABASE_URL!==target.url||
+    typeof publishableKey!=='string'||publishableKey.length>256||
+    publishableKey.match(/^sb_publishable_[A-Za-z0-9_-]{16,}$/)?.[0]!==publishableKey||
+    sessionKey.length!==32||sessionKey.toString('base64url')!==suppliedSessionKey){
+    throw Error('Invalid hosted authentication configuration.');
+  }
+
+  return Object.freeze({isolatedPreview:true,origin,host:url.host,port,projectRef:target.ref,supabaseUrl:target.url,publishableKey,sessionKey});
+}

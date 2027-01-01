@@ -1,0 +1,688 @@
+{
+  "format": 1,
+  "baseline": "38fd9d04881233aff96fefe7115783f3dded6ad6",
+  "files": {
+    "work": {
+      ".dockerignore": {
+        "source": "source/work/.dockerignore.source",
+        "sha256": "e51ca87bed67f7320c3f720a533790e89d498dda20da648327401bd69c1fedaf"
+      },
+      "Dockerfile.vercel": {
+        "source": "source/work/Dockerfile.vercel.source",
+        "sha256": "a68c5f6c7091910b211754ef4338e4c59071412d3b6be54423f2f6867a72eceb"
+      },
+      "package-lock.json": {
+        "source": "base/package-lock.json",
+        "sha256": "5abf6fb2c496a9d1177aa9c077d76844010ca1d0db97d9cc85c7a1d170d97dc4"
+      },
+      "package.json": {
+        "source": "base/package.json",
+        "sha256": "98c6848b6d49e64a8951f007648d14375b7702fed35145908313594f58103d3b"
+      },
+      "public/admin-order-checklist.js": {
+        "source": "base/public/admin-order-checklist.js",
+        "sha256": "9c308607cf794d5bec93a3f4c35c72aa49104fcccd67be851570254573bb4079"
+      },
+      "public/assigned-invoices.js": {
+        "source": "source/work/public/assigned-invoices.js.source",
+        "sha256": "d3a8ceea80945387e86234b50c9d974380d3dd02ace79fda067f38cf5d77c2aa"
+      },
+      "public/crm-standards.js": {
+        "source": "base/public/crm-standards.js",
+        "sha256": "b9cb6fab8f5af48efe70434c4a7e406a700214e2e370e7c6445a4dcb50509b08"
+      },
+      "public/crossover-policy.js": {
+        "source": "base/public/crossover-policy.js",
+        "sha256": "6cdcfda721a636860764b4ee991ba7e3f5891c4caf096d43c41f8a5fdf87b5f4"
+      },
+      "public/db-app.js": {
+        "source": "source/work/public/db-app.js.source",
+        "sha256": "c6638fd96256f3ffa4f04f80a221304834673d36ee66e20ca511c2cd5d160612"
+      },
+      "public/db-index.html": {
+        "source": "base/public/db-index.html",
+        "sha256": "135b7cc702a6aaeb46033d7afd5aee429d3aec83b723b7c6b20bc331be16b0ab"
+      },
+      "public/db-invalidate.js": {
+        "source": "base/public/db-invalidate.js",
+        "sha256": "3c6c83c8fcb8dc24c5eff4a59f29d929b562f4d06715cd139d4c7dc1aeb5a18b"
+      },
+      "public/db-job-progress.js": {
+        "source": "base/public/db-job-progress.js",
+        "sha256": "970019f91cee5faa83fd1428c50df16e9d9dc021dcfe9347888ede49254116f0"
+      },
+      "public/db-routes.js": {
+        "source": "base/public/db-routes.js",
+        "sha256": "3756ac87e204d693586459bcd35720d3c3f750e681706445f31454d142450889"
+      },
+      "public/grid-model.js": {
+        "source": "base/public/grid-model.js",
+        "sha256": "0415bc2f48204c2e7d66a90d6643d37f321626d1ad192cbb4cc560ad08a58201"
+      },
+      "public/grid.css": {
+        "source": "base/public/grid.css",
+        "sha256": "cf6a1211379c6a4e71da09e5aa0faf13d443cc2499583fe8dde92f86b5bd191c"
+      },
+      "public/hosted-invoices.js": {
+        "source": "base/public/hosted-invoices.js",
+        "sha256": "dd84e9bf83e84ac3038edbf5131a186f5e574aaa629d5683bc8ff1189140bdf1"
+      },
+      "public/management.css": {
+        "source": "source/work/public/management.css.source",
+        "sha256": "5ed8402ab3e9e53927badc66204977acc002a0cfdad7d60c9d4a4aff175cb056"
+      },
+      "public/order-review-policy.js": {
+        "source": "base/public/order-review-policy.js",
+        "sha256": "67e8759a14abd8b9d989670bd76a4d2f8a2e82213675ee629b26fd57dbd83126"
+      },
+      "public/payment-display.js": {
+        "source": "base/public/payment-display.js",
+        "sha256": "c1bf49494ece87a9f54427753b155742104ff69ae64a002a6af478685b7c30e1"
+      },
+      "public/payments.css": {
+        "source": "base/public/payments.css",
+        "sha256": "f4bb00b0881daedb23e7df34b022a472dabc80351a10a92230290dce61fdbcb9"
+      },
+      "public/sale-submission-policy.js": {
+        "source": "base/public/sale-submission-policy.js",
+        "sha256": "aec9b9c39651a6c519097992351a70642460db4714e900a8cecb9f0d514d52fd"
+      },
+      "public/sales-management-policy.js": {
+        "source": "base/public/sales-management-policy.js",
+        "sha256": "b89c78ad78ad1b3ce57e71510e311e17c9b2bd341190e8162c9bfdf945953d31"
+      },
+      "public/sales.css": {
+        "source": "base/public/sales.css",
+        "sha256": "2aa508ccfd12d22ec6dbbbc761dddd702901205e7e73e8c8ebef8398a73de6a4"
+      },
+      "public/sidebar.js": {
+        "source": "base/public/sidebar.js",
+        "sha256": "2f1ca0c0b6de6e0ebf811418d91fe56897eed73e3424d022e06608396e72f212"
+      },
+      "public/styles.css": {
+        "source": "base/public/styles.css",
+        "sha256": "6e18de94332088c494cf9344d1c3aa970e6937f5289e71041cccede350fad216"
+      },
+      "scripts/accounts.mjs": {
+        "source": "source/work/scripts/accounts.mjs.source",
+        "sha256": "9d4481d83d9ad2d7589cf8379c188dce088fe37c57ee4e0ab937af7bfbd8c459"
+      },
+      "scripts/admin-exchange.mjs": {
+        "source": "source/work/scripts/admin-exchange.mjs.source",
+        "sha256": "e7372bdef29d08d6c627b45a094233e2a0a5083960c91b2b0531fc0c4e0d71e4"
+      },
+      "scripts/assigned-invoices.mjs": {
+        "source": "source/work/scripts/assigned-invoices.mjs.source",
+        "sha256": "4331a6ba82acb493373f9197edaf811920c85061f0a843d4e270d4623ce7a073"
+      },
+      "scripts/finance-binding.mjs": {
+        "source": "base/scripts/finance-binding.mjs",
+        "sha256": "e81e34573f3afd0c1640b1a8bf45a53b67c0e4f5ed7a4223e032d6984693a069"
+      },
+      "scripts/hosted-access-app.mjs": {
+        "source": "source/work/scripts/hosted-access-app.mjs.source",
+        "sha256": "7653f05d09c2c1f9b38cba2e66359df1709ab789d279abdf3219b94d3a847990"
+      },
+      "scripts/hosted-access-db.mjs": {
+        "source": "source/work/scripts/hosted-access-db.mjs.source",
+        "sha256": "deb93c8a7c5b96d98675bb4169fe16447a4dfa8e0c8ada81f9208dc273093f5b"
+      },
+      "scripts/hosted-access-provider.mjs": {
+        "source": "base/scripts/hosted-access-provider.mjs",
+        "sha256": "f706765d18fcd8f1727f31ef80d169a35fe4b537e882c1489843c8f3045eb7fa"
+      },
+      "scripts/hosted-access-result.mjs": {
+        "source": "base/scripts/hosted-access-result.mjs",
+        "sha256": "f80e80a099591a7ddd23e052e3113d3e385624bf1680c9e31d5331963855daa4"
+      },
+      "scripts/hosted-access-runtime.mjs": {
+        "source": "base/scripts/hosted-access-runtime.mjs",
+        "sha256": "7bd88c819df0bd990a9f6dc064766fde9a34f7a9617d0cccc9fadf1ea2d919f8"
+      },
+      "scripts/hosted-combined-provider.mjs": {
+        "source": "source/work/scripts/hosted-combined-provider.mjs.source",
+        "sha256": "01ae75bf102016f65b893dfb4878993e462221ae6d3a211d16959cb59d0d1abe"
+      },
+      "scripts/hosted-config.mjs": {
+        "source": "source/work/scripts/hosted-config.mjs.source",
+        "sha256": "e5d47cf31172578c1a2cbcf0297da1bc45ed26c3eb8791ca48052819ef7dbc32"
+      },
+      "scripts/hosted-document.mjs": {
+        "source": "base/scripts/hosted-document.mjs",
+        "sha256": "0fe049d0373ecd1b9cfbde15ecdc14e939a6b33381a627a46a6022e9c85383a7"
+      },
+      "scripts/hosted-history.mjs": {
+        "source": "base/scripts/hosted-history.mjs",
+        "sha256": "33035dc85d5a22c52e59a59a4f6c4e3559756f2736bd268933d4d0fd037b84e3"
+      },
+      "scripts/hosted-provider.mjs": {
+        "source": "source/work/scripts/hosted-provider.mjs.source",
+        "sha256": "e6a1bb5fa37d6628e19897612c61bc6e5d6339e6a9163d09cb78cbb96807f127"
+      },
+      "scripts/hosted-runtime.mjs": {
+        "source": "source/work/scripts/hosted-runtime.mjs.source",
+        "sha256": "f67c98dac47e13f4cf62f8fc00ea1a5bc8ab47436300310309d1c7bf6d36a826"
+      },
+      "scripts/hosted-sign-in.mjs": {
+        "source": "base/scripts/hosted-sign-in.mjs",
+        "sha256": "16aff63d29f44b869d0743412c1aed7f97920f2a221d050fcbd07571b667a007"
+      },
+      "scripts/native-active-reader.mjs": {
+        "source": "base/scripts/native-active-reader.mjs",
+        "sha256": "918bc7549bcfa046a88f9d94a94de1b62adb892d671266efa9b03a6f1b11ff51"
+      },
+      "scripts/native-archive-reader.mjs": {
+        "source": "base/scripts/native-archive-reader.mjs",
+        "sha256": "70761361714af4d7c185dd365e3ae9f1685e7597121b9565c9a35d8f192fff2a"
+      },
+      "scripts/native-order-projections.mjs": {
+        "source": "base/scripts/native-order-projections.mjs",
+        "sha256": "72dcc332fa917ff4e990e89491b4af9519ac56b3c72f7af532ddbf1a78be130a"
+      },
+      "scripts/native-payment-projection.mjs": {
+        "source": "base/scripts/native-payment-projection.mjs",
+        "sha256": "a852e60fef2c630f121bd403b5eb0215a06e3fc300942723069beea07e116666"
+      },
+      "scripts/native-read-routes.mjs": {
+        "source": "base/scripts/native-read-routes.mjs",
+        "sha256": "372bb04e641c471fcda2056c8a068b12a93b89f9de9b44521eb37dac94e8da57"
+      },
+      "scripts/order-review-model.mjs": {
+        "source": "source/work/scripts/order-review-model.mjs.source",
+        "sha256": "f8b6181dc230cbfe4f32cbb98b3a274d7bbfedd5b5dd69a30633fd6ee8cefc58"
+      },
+      "scripts/protected-native-ui.mjs": {
+        "source": "source/work/scripts/protected-native-ui.mjs.source",
+        "sha256": "03a61fedcf4a0b8d0d9cb6bc7ea304f4a69c2874e0d3c72aab108de196a58234"
+      },
+      "scripts/request-error.mjs": {
+        "source": "base/scripts/request-error.mjs",
+        "sha256": "570b06570a2cea0905d5fb0e627035ae0230e35bfa35716192e5b3a9706e6123"
+      },
+      "scripts/review-corrections.mjs": {
+        "source": "base/scripts/review-corrections.mjs",
+        "sha256": "58734947c9f89c8882c22cee4dea997ff6895957cdb90d31fad710a353ffdecc"
+      },
+      "scripts/review/admin-assignment.mjs": {
+        "source": "source/work/scripts/review/admin-assignment.mjs.source",
+        "sha256": "a354ac730829792ab6e576a32a3141c005b6745cf1162840018977fd16d091ea"
+      },
+      "scripts/review/admin-order-store.mjs": {
+        "source": "base/scripts/review/admin-order-store.mjs",
+        "sha256": "acccc55155ae2d538e865525dd60d3b4b16615a705b3cb7c433fb5419a127a11"
+      },
+      "scripts/review/admin-review-action.mjs": {
+        "source": "base/scripts/review/admin-review-action.mjs",
+        "sha256": "05f6f0d6bc730446aca73f45bf2da1cc0009a88ae203463895bc55f9c38f0a0b"
+      },
+      "scripts/review/admin-review.mjs": {
+        "source": "source/work/scripts/review/admin-review.mjs.source",
+        "sha256": "04c5a3c6f304607e4922c676cfecfcd1b1e79f5d2a29753f8b6a1b78ed306882"
+      },
+      "scripts/review/admin-selection.mjs": {
+        "source": "source/work/scripts/review/admin-selection.mjs.source",
+        "sha256": "83b86054f2b809d16f2c85ba76e6b95ead5e3f195da7c486370b6f4d8af3f932"
+      },
+      "scripts/review/amendment-assessment.mjs": {
+        "source": "source/work/scripts/review/amendment-assessment.mjs.source",
+        "sha256": "a2d5eba7aade15250c3107048936dbef5ebeb1cce1547550d82ce525c4607d33"
+      },
+      "scripts/review/amendment-source.mjs": {
+        "source": "source/work/scripts/review/amendment-source.mjs.source",
+        "sha256": "eb3cfaecf8bb26a8d9e3f8a91e94b3c470829d531fda3c4c3dc40bb759b4d2b9"
+      },
+      "scripts/review/assigned-assessment.mjs": {
+        "source": "source/work/scripts/review/assigned-assessment.mjs.source",
+        "sha256": "47bd402fbab54b600f272024f0c251ee81254fcdd29c012628a39b5f8daef5fd"
+      },
+      "scripts/review/bridge-accounts.mjs": {
+        "source": "base/scripts/review/bridge-accounts.mjs",
+        "sha256": "82494322f55935b63f5459a21dcbdb4056ecb1adf7816d1d8000965193acd9f7"
+      },
+      "scripts/review/bridge-intake.mjs": {
+        "source": "base/scripts/review/bridge-intake.mjs",
+        "sha256": "177054d8202121178f9cfe78b667d00c1ce1cdb04b3a83873e11319a94cb69d3"
+      },
+      "scripts/review/bridge-resolutions.mjs": {
+        "source": "base/scripts/review/bridge-resolutions.mjs",
+        "sha256": "5c8ae6a559d9b78874d1839b46a5eee499be8f78c93e016819fb592607f393c7"
+      },
+      "scripts/review/bridge-staff-events.mjs": {
+        "source": "base/scripts/review/bridge-staff-events.mjs",
+        "sha256": "dd927457de1d948ce96b46947bd2a3e671f1f14ba041f174726a66e61f8c64bc"
+      },
+      "scripts/review/bridge-staff.mjs": {
+        "source": "base/scripts/review/bridge-staff.mjs",
+        "sha256": "3db626bc381d6a77bf76a9050365e3a89f9e770547924d3207d7fef39f60ad81"
+      },
+      "scripts/review/closure-caller.mjs": {
+        "source": "source/work/scripts/review/closure-caller.mjs.source",
+        "sha256": "eee5590efd371b238602305d332c40d5fbc445e6eef9ddbdd4e7b029e8df9578"
+      },
+      "scripts/review/grid-assignment.mjs": {
+        "source": "source/work/scripts/review/grid-assignment.mjs.source",
+        "sha256": "f6d9bd73cfd53f3784e36ba677c55043e80867e34631f0b1fae1bfa992c117b2"
+      },
+      "scripts/review/job-instruction.mjs": {
+        "source": "source/work/scripts/review/job-instruction.mjs.source",
+        "sha256": "e12c6d3bfa5408a6e2a3e73233ead56512946a84158808af085ee5159b2ddc67"
+      },
+      "scripts/review/monday-history-detail.mjs": {
+        "source": "base/scripts/review/monday-history-detail.mjs",
+        "sha256": "cf057fc1e08c1d9ce850b665d0d560a704127f88604f499502969e92329c45db"
+      },
+      "scripts/review/preview-admin-document.mjs": {
+        "source": "base/scripts/review/preview-admin-document.mjs",
+        "sha256": "6ec7211c9e93a42a1f9736678e90dae875959f11ac6fadf5d2dbc0b71a7d9dd6"
+      },
+      "scripts/review/preview-admin-order-store.mjs": {
+        "source": "base/scripts/review/preview-admin-order-store.mjs",
+        "sha256": "eb45c151f29731eeb96ed88ca0d9edb08cd4fff34edb6c43dda0318ad12d53e9"
+      },
+      "scripts/review/preview-admin-private-store.mjs": {
+        "source": "source/work/scripts/review/preview-admin-private-store.mjs.source",
+        "sha256": "86c417608fef74701bb3d5725eb1c554fdf78d62ff5e514f672b6d82c6763ea3"
+      },
+      "scripts/review/preview-bridge-intake.mjs": {
+        "source": "base/scripts/review/preview-bridge-intake.mjs",
+        "sha256": "d9d90351628d7f7b60e349580b64c27430c6b53fc299699cc2923cce768f3eab"
+      },
+      "scripts/review/project-roster.mjs": {
+        "source": "source/work/scripts/review/project-roster.mjs.source",
+        "sha256": "a80c5afa9b63abe605f83f8324e759c6ee2a116d44206bd0a096771ec67af0e1"
+      },
+      "scripts/review/project-visits.mjs": {
+        "source": "source/work/scripts/review/project-visits.mjs.source",
+        "sha256": "a723f30841dc60139f638878a4e468d51851d8ea4e268943ad6e1ea748c93d7a"
+      },
+      "scripts/review/staff-accounts.mjs": {
+        "source": "source/work/scripts/review/staff-accounts.mjs.source",
+        "sha256": "163bf07712af2cc1ad869c0660b57a94d7096b4a3b922ce222e47b1b3b18920f"
+      },
+      "scripts/review/staff-bridge-input.mjs": {
+        "source": "base/scripts/review/staff-bridge-input.mjs",
+        "sha256": "d28385d30019be5e206fe01bf701365952a32960a8369101a56dedb49980887d"
+      },
+      "scripts/review/staff-grid.mjs": {
+        "source": "source/work/scripts/review/staff-grid.mjs.source",
+        "sha256": "401949e2a227a8e9ef9f58992dea01f370d614909f126cbfc93538c9a6ff1d88"
+      },
+      "scripts/review/staff-inventory.mjs": {
+        "source": "base/scripts/review/staff-inventory.mjs",
+        "sha256": "9e1e85bc06a592560f167bfcdff6303563101b9b925381eee47c93546508cfea"
+      },
+      "scripts/review/staff-stc.mjs": {
+        "source": "source/work/scripts/review/staff-stc.mjs.source",
+        "sha256": "0bb97e8b16581c00c37a954e7dd8dd75ebd620839b33a59d68416344083a5391"
+      },
+      "scripts/review/staff-systems.mjs": {
+        "source": "base/scripts/review/staff-systems.mjs",
+        "sha256": "fcfe54be134aa9bf693092512bd32cdc89b369a3d84b3618b3701d7e778b6679"
+      },
+      "scripts/review/stock-client.mjs": {
+        "source": "source/work/scripts/review/stock-client.mjs.source",
+        "sha256": "0c94696af7c4b8765ccf6f9b190d4137f3894f86ffd518631d1273201f3d0f26"
+      },
+      "scripts/review/stock-evidence.mjs": {
+        "source": "base/scripts/review/stock-evidence.mjs",
+        "sha256": "cf95b15750e44397b8d04d15a684e5c7535708e18b90219402859b3b619658ff"
+      },
+      "scripts/review/stock-register.mjs": {
+        "source": "base/scripts/review/stock-register.mjs",
+        "sha256": "6c0660261a3fe02a03cc057f611f9314c24123c12f02d9dadc6895a4ff39b9ce"
+      },
+      "scripts/review/stock-route.mjs": {
+        "source": "source/work/scripts/review/stock-route.mjs.source",
+        "sha256": "5604190dbf6742bd4e9878a4771ed8fc87cc68dcc3844a5c61cfa3811d1382d2"
+      },
+      "scripts/review/systems-interface.mjs": {
+        "source": "source/work/scripts/review/systems-interface.mjs.source",
+        "sha256": "2f138269e97f041fdec166647261f1ae790c4def1748429a03eb7e91b056ef2f"
+      },
+      "scripts/sale-submission.mjs": {
+        "source": "base/scripts/sale-submission.mjs",
+        "sha256": "8197a7ffd09a1e680cb46457ece86763dc70938456f841234f58694928d0083b"
+      },
+      "scripts/serve-hosted.mjs": {
+        "source": "source/work/scripts/serve-hosted.mjs.source",
+        "sha256": "3603302858d637375f8b4663fc71d87d8f4afd4f02bd35caf58bcf4a314f676b"
+      },
+      "vercel.json": {
+        "source": "base/vercel.json",
+        "sha256": "a5b672639cbdc77cb3c583645b05d78ff299d28f330c8e33cbe2a247de59c13f"
+      }
+    },
+    "stock": {
+      "Dockerfile.vercel": {
+        "source": "source/stock/Dockerfile.vercel.source",
+        "sha256": "4d60a02c15687bec9f0fc1a95745669c2ea2b7ddde5596df7b352f304d9dc108"
+      },
+      "direct/sync.mjs": {
+        "source": "source/stock/direct/sync.mjs.source",
+        "sha256": "711d18c7c0fd3ad73b6c5b1048fb7843e44316404d14be9d9fb4ed561e7d07ea"
+      },
+      "identity.mjs": {
+        "source": "source/stock/identity.mjs.source",
+        "sha256": "1e10ca2c2dd9dc6a979366c8e038e6b01c13ae0aa92f489a08b686e0ddf06b62"
+      },
+      "managed/admin.mjs": {
+        "source": "source/stock/managed/admin.mjs.source",
+        "sha256": "0506f0674535b2f18475a198d41ccb65cd4ebb54a29e8d21ea481c793ccf48a3"
+      },
+      "managed/approved.mjs": {
+        "source": "source/stock/managed/approved.mjs.source",
+        "sha256": "2033df659a6b811157076378e86134d4faf3dc323abb797fcd76c087de782916"
+      },
+      "managed/downstream/terms.mjs": {
+        "source": "source/stock/managed/downstream/terms.mjs.source",
+        "sha256": "120aa7e36a795f639298a59481ac39fd9431beeb77a05122c98292916d5b2636"
+      },
+      "managed/inventory/adapter.mjs": {
+        "source": "source/stock/managed/inventory/adapter.mjs.source",
+        "sha256": "747a5e078824bd3c218339d6ad76bc8b0a90aa09d369ddf8f014a5206e9fcc4f"
+      },
+      "managed/inventory/readiness.mjs": {
+        "source": "source/stock/managed/inventory/readiness.mjs.source",
+        "sha256": "a9825886c5d80cade5f7998f5c2f103d23fdcb682fac53b8a751c0a959dec74b"
+      },
+      "managed/private/stock/accounts.mjs": {
+        "source": "source/stock/managed/private/stock/accounts.mjs.source",
+        "sha256": "87afe555bc9ce0c6c07187f76301700dba2f2fe06ac9e47ebf07bd1849318433"
+      },
+      "managed/private/stock/stock-owner.mjs": {
+        "source": "source/stock/managed/private/stock/stock-owner.mjs.source",
+        "sha256": "2f411b68c6a7880d44ec88d4a5a40e4813daf9ea119d9c76f88bf156d69d6c32"
+      },
+      "managed/reservation/command.mjs": {
+        "source": "source/stock/managed/reservation/command.mjs.source",
+        "sha256": "05bd8ff4a07da7179cb60501c3fe5330f0184073f26fa92f075387ec51b88d08"
+      },
+      "managed/reservation/driver.mjs": {
+        "source": "source/stock/managed/reservation/driver.mjs.source",
+        "sha256": "30034574e5e6a1a959449775882bd40d1bd4ff255a9c8a74cd3e809032975c7b"
+      },
+      "managed/reservation/entry.mjs": {
+        "source": "source/stock/managed/reservation/entry.mjs.source",
+        "sha256": "1c97c739426251c0746c01767f1fe820029875544e3d1e6addad8f5ec0c60589"
+      },
+      "managed/scripts/review/admin-order-store.mjs": {
+        "source": "source/stock/managed/scripts/review/admin-order-store.mjs.source",
+        "sha256": "acccc55155ae2d538e865525dd60d3b4b16615a705b3cb7c433fb5419a127a11"
+      },
+      "managed/scripts/review/bridge-accounts.mjs": {
+        "source": "source/stock/managed/scripts/review/bridge-accounts.mjs.source",
+        "sha256": "97480b4b69f09706860ca5ed03b28acf209e35c93132932ce213ed709039a179"
+      },
+      "managed/scripts/review/bridge-evidence.mjs": {
+        "source": "source/stock/managed/scripts/review/bridge-evidence.mjs.source",
+        "sha256": "2e2a8469c79c7471560296b00da44de44a23101e6022b437a5db8e6ebacc4053"
+      },
+      "managed/scripts/review/bridge-intake.mjs": {
+        "source": "source/stock/managed/scripts/review/bridge-intake.mjs.source",
+        "sha256": "5ddddcfaae179bb194e645ccadb0e1e035667646bfd2934bed20b617cac3d68f"
+      },
+      "managed/scripts/review/bridge-staff-events.mjs": {
+        "source": "source/stock/managed/scripts/review/bridge-staff-events.mjs.source",
+        "sha256": "ddb2ca847d63b045a3f8b2b2d2851b61ca319eaffe5113af9eb7f91d52328fa0"
+      },
+      "managed/scripts/review/bridge-staff.mjs": {
+        "source": "source/stock/managed/scripts/review/bridge-staff.mjs.source",
+        "sha256": "a48c9a48e49286f8e342075a69e77503125112732761479ce125f7826c837fc9"
+      },
+      "managed/scripts/review/staff-bridge-input.mjs": {
+        "source": "source/stock/managed/scripts/review/staff-bridge-input.mjs.source",
+        "sha256": "6676c52cab35434ac8620ad20dddc786e0d3c366a3723d3096ac852f9a3b708e"
+      },
+      "managed/scripts/review/staff-inventory.mjs": {
+        "source": "source/stock/managed/scripts/review/staff-inventory.mjs.source",
+        "sha256": "b704a15bab52590b76b233e24824509f0a3112da55eea5c995fabb40c7016dc2"
+      },
+      "managed/scripts/review/staff-systems.mjs": {
+        "source": "source/stock/managed/scripts/review/staff-systems.mjs.source",
+        "sha256": "169699bacccf2dc7d6acd70d70b388179703557fc0054423dc56d590f440d8e6"
+      },
+      "managed/scripts/review/stock-evidence.mjs": {
+        "source": "source/stock/managed/scripts/review/stock-evidence.mjs.source",
+        "sha256": "cf95b15750e44397b8d04d15a684e5c7535708e18b90219402859b3b619658ff"
+      },
+      "managed/scripts/review/stock-register.mjs": {
+        "source": "source/stock/managed/scripts/review/stock-register.mjs.source",
+        "sha256": "83ae9c5e7fe5df5c8e226ead46deaa2dd49ee91836a2235054586c4044fdc658"
+      },
+      "managed/scripts/review/systems-capture.mjs": {
+        "source": "source/stock/managed/scripts/review/systems-capture.mjs.source",
+        "sha256": "8d4e33bae172e9586f927fb8fc2c516a84999d3ddb26e6e446d470493afcc778"
+      },
+      "managed/sync.mjs": {
+        "source": "source/stock/managed/sync.mjs.source",
+        "sha256": "9fb9749a438451fa0e74953583d507f01b54e492c8bafcd5be04584f2276a2e7"
+      },
+      "package-lock.json": {
+        "source": "source/stock/package-lock.json.source",
+        "sha256": "205ed04e23e6cfba02170ac0ea76f28da009e4e2060688eef20227932bea1d05"
+      },
+      "package.json": {
+        "source": "source/stock/package.json.source",
+        "sha256": "8851829a2a2ca7dafe850565671b927a94fa593bfad000ca7dbbf64bcf024185"
+      },
+      "private/stock/accounts.mjs": {
+        "source": "source/stock/private/stock/accounts.mjs.source",
+        "sha256": "1817ef2254bc61d0f84c348f66fe2a0b953473f30ec4604ea2b8436e15cc6653"
+      },
+      "private/stock/private-command.mjs": {
+        "source": "source/stock/private/stock/private-command.mjs.source",
+        "sha256": "40d50f99a4c1852ccafa12c7e6f43746748c902e6af416ffecd402fde3c8787a"
+      },
+      "private/stock/protected.mjs": {
+        "source": "source/stock/private/stock/protected.mjs.source",
+        "sha256": "bc066cb9a350fb4d580e9fc255ad5cc3ecc5b72c65da6d14533d609423a3fec3"
+      },
+      "private/stock/stock-owner.mjs": {
+        "source": "source/stock/managed/private/stock/stock-owner.mjs.source",
+        "sha256": "2f411b68c6a7880d44ec88d4a5a40e4813daf9ea119d9c76f88bf156d69d6c32"
+      },
+      "public/admin-order-checklist.js": {
+        "source": "source/stock/public/admin-order-checklist.js.source",
+        "sha256": "9c308607cf794d5bec93a3f4c35c72aa49104fcccd67be851570254573bb4079"
+      },
+      "public/crm-standards.js": {
+        "source": "source/stock/public/crm-standards.js.source",
+        "sha256": "b9cb6fab8f5af48efe70434c4a7e406a700214e2e370e7c6445a4dcb50509b08"
+      },
+      "public/crossover-policy.js": {
+        "source": "source/stock/public/crossover-policy.js.source",
+        "sha256": "9e40383e4252daf1035ce065daa6a54926ab94f4ffe07b9efacf062d0c42dc4f"
+      },
+      "public/grid-model.js": {
+        "source": "source/stock/public/grid-model.js.source",
+        "sha256": "0415bc2f48204c2e7d66a90d6643d37f321626d1ad192cbb4cc560ad08a58201"
+      },
+      "public/order-review-policy.js": {
+        "source": "source/stock/public/order-review-policy.js.source",
+        "sha256": "67e8759a14abd8b9d989670bd76a4d2f8a2e82213675ee629b26fd57dbd83126"
+      },
+      "public/sale-submission-policy.js": {
+        "source": "source/stock/public/sale-submission-policy.js.source",
+        "sha256": "aec9b9c39651a6c519097992351a70642460db4714e900a8cecb9f0d514d52fd"
+      },
+      "public/sales-management-policy.js": {
+        "source": "source/stock/public/sales-management-policy.js.source",
+        "sha256": "b89c78ad78ad1b3ce57e71510e311e17c9b2bd341190e8162c9bfdf945953d31"
+      },
+      "release.mjs": {
+        "source": "source/stock/release.mjs.source",
+        "sha256": "08bd5fb8347f41d35f096a04f26eba2c25beb9742478b2cba5394a8aa133c523"
+      },
+      "scripts/hosted-access-provider.mjs": {
+        "source": "source/stock/scripts/hosted-access-provider.mjs.source",
+        "sha256": "f706765d18fcd8f1727f31ef80d169a35fe4b537e882c1489843c8f3045eb7fa"
+      },
+      "scripts/hosted-access-result.mjs": {
+        "source": "source/stock/scripts/hosted-access-result.mjs.source",
+        "sha256": "f80e80a099591a7ddd23e052e3113d3e385624bf1680c9e31d5331963855daa4"
+      },
+      "scripts/hosted-document.mjs": {
+        "source": "source/stock/scripts/hosted-document.mjs.source",
+        "sha256": "0fe049d0373ecd1b9cfbde15ecdc14e939a6b33381a627a46a6022e9c85383a7"
+      },
+      "scripts/native-active-reader.mjs": {
+        "source": "source/stock/scripts/native-active-reader.mjs.source",
+        "sha256": "918bc7549bcfa046a88f9d94a94de1b62adb892d671266efa9b03a6f1b11ff51"
+      },
+      "scripts/native-archive-reader.mjs": {
+        "source": "source/stock/scripts/native-archive-reader.mjs.source",
+        "sha256": "70761361714af4d7c185dd365e3ae9f1685e7597121b9565c9a35d8f192fff2a"
+      },
+      "scripts/native-order-projections.mjs": {
+        "source": "source/stock/scripts/native-order-projections.mjs.source",
+        "sha256": "72dcc332fa917ff4e990e89491b4af9519ac56b3c72f7af532ddbf1a78be130a"
+      },
+      "scripts/native-payment-projection.mjs": {
+        "source": "source/stock/scripts/native-payment-projection.mjs.source",
+        "sha256": "a852e60fef2c630f121bd403b5eb0215a06e3fc300942723069beea07e116666"
+      },
+      "scripts/native-read-routes.mjs": {
+        "source": "source/stock/scripts/native-read-routes.mjs.source",
+        "sha256": "372bb04e641c471fcda2056c8a068b12a93b89f9de9b44521eb37dac94e8da57"
+      },
+      "scripts/order-review-model.mjs": {
+        "source": "source/stock/scripts/order-review-model.mjs.source",
+        "sha256": "72125bc422bd3a0d1e1af1c62e2d10457aa27c003ce103a6923c532434806440"
+      },
+      "scripts/request-error.mjs": {
+        "source": "source/stock/scripts/request-error.mjs.source",
+        "sha256": "570b06570a2cea0905d5fb0e627035ae0230e35bfa35716192e5b3a9706e6123"
+      },
+      "scripts/review/admin-order-store.mjs": {
+        "source": "source/stock/managed/scripts/review/admin-order-store.mjs.source",
+        "sha256": "acccc55155ae2d538e865525dd60d3b4b16615a705b3cb7c433fb5419a127a11"
+      },
+      "scripts/review/admin-review-action.mjs": {
+        "source": "source/stock/scripts/review/admin-review-action.mjs.source",
+        "sha256": "05f6f0d6bc730446aca73f45bf2da1cc0009a88ae203463895bc55f9c38f0a0b"
+      },
+      "scripts/review/amendment-source.mjs": {
+        "source": "source/stock/scripts/review/amendment-source.mjs.source",
+        "sha256": "6f0b7aa9fff007be15a089918f9ebe9a9026f4daa1e4b495460bc4d18907f49a"
+      },
+      "scripts/review/bridge-accounts.mjs": {
+        "source": "source/stock/scripts/review/bridge-accounts.mjs.source",
+        "sha256": "82494322f55935b63f5459a21dcbdb4056ecb1adf7816d1d8000965193acd9f7"
+      },
+      "scripts/review/bridge-evidence.mjs": {
+        "source": "source/stock/scripts/review/bridge-evidence.mjs.source",
+        "sha256": "a0945259c454611a1d905301bc25af38a1c0e1e865140aa00ba32d3f9652bce6"
+      },
+      "scripts/review/bridge-intake.mjs": {
+        "source": "source/stock/scripts/review/bridge-intake.mjs.source",
+        "sha256": "177054d8202121178f9cfe78b667d00c1ce1cdb04b3a83873e11319a94cb69d3"
+      },
+      "scripts/review/bridge-resolutions.mjs": {
+        "source": "source/stock/scripts/review/bridge-resolutions.mjs.source",
+        "sha256": "5c8ae6a559d9b78874d1839b46a5eee499be8f78c93e016819fb592607f393c7"
+      },
+      "scripts/review/bridge-staff-events.mjs": {
+        "source": "source/stock/scripts/review/bridge-staff-events.mjs.source",
+        "sha256": "dd927457de1d948ce96b46947bd2a3e671f1f14ba041f174726a66e61f8c64bc"
+      },
+      "scripts/review/bridge-staff.mjs": {
+        "source": "source/stock/scripts/review/bridge-staff.mjs.source",
+        "sha256": "3db626bc381d6a77bf76a9050365e3a89f9e770547924d3207d7fef39f60ad81"
+      },
+      "scripts/review/preview-admin-order-store.mjs": {
+        "source": "source/stock/scripts/review/preview-admin-order-store.mjs.source",
+        "sha256": "7c1db13b8e2caebdfafa9b713a263d8f27e1a3cc15ab858f20ab5cd5c554e41b"
+      },
+      "scripts/review/preview-bridge-intake.mjs": {
+        "source": "source/stock/scripts/review/preview-bridge-intake.mjs.source",
+        "sha256": "d9d90351628d7f7b60e349580b64c27430c6b53fc299699cc2923cce768f3eab"
+      },
+      "scripts/review/staff-accounts.mjs": {
+        "source": "source/stock/scripts/review/staff-accounts.mjs.source",
+        "sha256": "6b158badf8397028db787848e17a741d5dacd9e948571f66bb444cf4a3c76a01"
+      },
+      "scripts/review/staff-bridge-input.mjs": {
+        "source": "source/stock/scripts/review/staff-bridge-input.mjs.source",
+        "sha256": "d28385d30019be5e206fe01bf701365952a32960a8369101a56dedb49980887d"
+      },
+      "scripts/review/staff-grid.mjs": {
+        "source": "source/stock/scripts/review/staff-grid.mjs.source",
+        "sha256": "3955908d67e000d287ed0e6ca692ae8483edb37f5ea5ce03da72687f59b16f26"
+      },
+      "scripts/review/staff-inventory.mjs": {
+        "source": "source/stock/scripts/review/staff-inventory.mjs.source",
+        "sha256": "9e1e85bc06a592560f167bfcdff6303563101b9b925381eee47c93546508cfea"
+      },
+      "scripts/review/staff-stc.mjs": {
+        "source": "source/stock/scripts/review/staff-stc.mjs.source",
+        "sha256": "bf70c77e475a4ca2fd3385b2909bbb28e73df79253ff969e1777699f01e25d63"
+      },
+      "scripts/review/staff-systems.mjs": {
+        "source": "source/stock/scripts/review/staff-systems.mjs.source",
+        "sha256": "fcfe54be134aa9bf693092512bd32cdc89b369a3d84b3618b3701d7e778b6679"
+      },
+      "scripts/review/stock-evidence.mjs": {
+        "source": "source/stock/managed/scripts/review/stock-evidence.mjs.source",
+        "sha256": "cf95b15750e44397b8d04d15a684e5c7535708e18b90219402859b3b619658ff"
+      },
+      "scripts/review/stock-register.mjs": {
+        "source": "source/stock/scripts/review/stock-register.mjs.source",
+        "sha256": "6c0660261a3fe02a03cc057f611f9314c24123c12f02d9dadc6895a4ff39b9ce"
+      },
+      "scripts/review/systems-capture.mjs": {
+        "source": "source/stock/scripts/review/systems-capture.mjs.source",
+        "sha256": "77f7a976e4c604a21eeab3d06c14573b5c8e93ff47c78edcbb82186ca9db7120"
+      },
+      "scripts/sale-submission.mjs": {
+        "source": "source/stock/scripts/sale-submission.mjs.source",
+        "sha256": "8197a7ffd09a1e680cb46457ece86763dc70938456f841234f58694928d0083b"
+      },
+      "server.mjs": {
+        "source": "source/stock/server.mjs.source",
+        "sha256": "92351163ad72e7bd649ba9b8accb5a847e8114d07472927029db9f60aed0bee6"
+      },
+      "vercel.json": {
+        "source": "source/stock/vercel.json.source",
+        "sha256": "35ce5a7c86829aeef8b496b33ee9a7bb5285a61fdf2aaca84445e136fab5d312"
+      }
+    },
+    "sql": {
+      "01-foundation.review.sql": {
+        "source": "source/sql/01-foundation.review.sql.source",
+        "sha256": "79436fa367c9e2ce54013591c48dcfe3f8e210d817ac774e9745a883c427292c"
+      },
+      "02-work.review.sql": {
+        "source": "source/sql/02-work.review.sql.source",
+        "sha256": "78f5bc34ec1a2c6d2c43208c6ce142cdb0ff3c8e27879c7d6b4e229e02b775ec"
+      },
+      "03-private-stock.review.sql": {
+        "source": "source/sql/03-private-stock.review.sql.source",
+        "sha256": "ed505b54e1031f3490b359648a8733d79a05a496253dbdf8a1933daf825807f7"
+      },
+      "04-number-range.review.sql": {
+        "source": "source/sql/04-number-range.review.sql.source",
+        "sha256": "ebcd962820a4eed69fc2ee057e163b7bbd16d4e4cc90545fc5ce3e101bb79992"
+      },
+      "05-activate.review.sql": {
+        "source": "source/sql/05-activate.review.sql.source",
+        "sha256": "4407503b42d03c14c20f38677a88773bf7e561abdb37ff514dd2015d16f7e897"
+      },
+      "06-catalog.review.sql": {
+        "source": "source/sql/06-catalog.review.sql.source",
+        "sha256": "b6d960fe070d3a022f5f44ad36724b951069581744e6ff2f446d1914facbf18a"
+      },
+      "07-startup.review.sql": {
+        "source": "source/sql/07-startup.review.sql.source",
+        "sha256": "c49092fcde9cfbac27e5419eff7988d12b45c051751d096e9b0aa671f8cb9603"
+      },
+      "checkpoint.review.sql": {
+        "source": "source/sql/checkpoint.review.sql.source",
+        "sha256": "253ca68d66f0b3435f672ef03187c2dba8759ac0f536bf959e184a7d1fb2012f"
+      },
+      "withdraw.review.sql": {
+        "source": "source/sql/withdraw.review.sql.source",
+        "sha256": "ef9c65f6d3eeb64c6792bd7710afe54ce21c42a26850e1ab53f5c474585cf4d7"
+      }
+    }
+  }
+}

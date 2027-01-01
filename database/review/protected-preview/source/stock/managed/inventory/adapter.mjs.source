@@ -1,0 +1,71 @@
+// Internal eligibility only. No HTTP binding or direct-intake fallback.
+import {isDeepStrictEqual as same} from 'node:util';
+import {approvedTerms} from '../approved.mjs';
+
+const requireOk=v=>{if(!v)throw Error('Assigned inventory unavailable')};
+const id=v=>typeof v==='string'&&/^[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(v);
+
+// Match createPrivateStock's trusted session resolver. This is a private preflight
+// before the Accounts, STC, instruction and Systems packet gates, never a client reply.
+export function inventoryContext({authenticate}={}){
+ if(typeof authenticate!=='function')return null;
+ return async function review(tx,native,root,sv,action){
+  requireOk(same(action,{operation:'requirements'})&&id(root)&&Number.isSafeInteger(sv)&&sv>0&&
+    typeof native==='string'&&/^[a-f0-9]{64}$/.test(native));
+  const scope=async()=>{
+   const s=await authenticate(tx,native);
+   requireOk(s?.nativeSessionId===native&&id(s.actor)&&id(s.providerSessionId)&&
+     typeof s.grantVersion==='string'&&/^[1-9][0-9]{0,18}$/.test(s.grantVersion)&&
+     Number.isSafeInteger(s.until)&&s.until>Date.now());
+   const {rows}=await tx.query(`select d.id as assignment,i.event_id,i.source_id,i.receipt_id,
+    to_jsonb(c.decisions) as decisions,c.contract_sha256,a.action_id as approval,a.revision,a.actor as approver,
+    floor(extract(epoch from least(d.ends_at,t.expires_at,t.provider_expires_at,h.not_after))*1000)::bigint deadline
+    from wm_endpoint.first_staff_intake i
+    join wm_endpoint.root r on r.id=i.root_id
+    join wm_endpoint.exception_checked c using(root_id,event_id,receipt_id,source_id,source_version,order_version)
+    join wm_endpoint.admin_order_event a on a.event_id=i.event_id and a.scope_id=c.scope_id
+      and a.actor=c.actor and a.operation='approve' and a.evidence_digest=c.evidence_digest
+    join wm_endpoint.record_grant g on g.root_id=r.id and g.actor=$4 and g.kind='staff'
+    join wm_endpoint.member m on m.actor=g.actor and m.active and m.department='management'
+    join wm_access.session t on t.id=$3 and t.user_id=m.actor and t.provider_id=$5 and t.grant_version=$6
+    join wm_access.reviewer v on v.user_id=t.user_id and v.active
+      and v.role='management' and v.version=t.grant_version
+    join auth.sessions h on h.id=t.provider_id and h.user_id=t.user_id
+    join auth.users u on u.id=m.actor and u.deleted_at is null and u.email_confirmed_at is not null
+      and u.is_anonymous is false and (u.banned_until is null or u.banned_until<=clock_timestamp())
+    join wm_endpoint.stock_scope d on d.actor=m.actor and d.task='reservation' and d.event_id=i.event_id and d.sku is null
+    where i.root_id=$1 and i.source_version=$2 and i.order_version=1 and i.approval_path='management'
+     and t.retired_at is null and d.starts_at<=clock_timestamp()
+     and least(d.ends_at,t.expires_at,t.provider_expires_at,h.not_after)>clock_timestamp()
+     and not exists(select from wm_endpoint.stock_revocation x where x.scope_id=d.id)
+     and not wm_endpoint.amendment_blocked(r.id,null)
+     and not exists(select from wm_endpoint.job_fact j where j.root_id=r.id and j.verified
+       and j.kind in ('completion','release','signoff'))
+    for update of r,d for share of g,m,t,v,h,u`,[root,sv,native,s.actor,s.providerSessionId,s.grantVersion]);
+   requireOk(rows.length===1);
+   const row=rows[0],until=Math.min(s.until,Number(row.deadline));
+   requireOk(Number.isSafeInteger(until)&&until>Date.now());
+   return {row,until,actor:s.actor,provider:s.providerSessionId,version:s.grantVersion};
+  };
+  const before=await scope();
+  const terms=await approvedTerms(tx,{root,eventId:before.row.event_id,
+   sourceId:before.row.source_id,sourceVersion:sv,orderVersion:1});
+  const {inventory}=terms;
+  requireOk(inventory.contractDigest===before.row.contract_sha256&&inventory.lines.length>0);
+  requireOk(same(before,await scope())&&before.until>Date.now());
+  return {...before,terms};
+ };
+}
+
+export function inventoryReview(deps){
+ const context=inventoryContext(deps);
+ if(!context)return null;
+ return async function review(tx,native,root,sv,action){
+  const {terms:{inventory}}=await context(tx,native,root,sv,action);
+  const lines=inventory.lines.map(({index,name,group,capacity,quantity},i)=>{
+   requireOk(index===i&&Number.isSafeInteger(quantity)&&quantity>0);
+   return {index,name,group,capacity,quantity};
+  });
+  return {saleId:inventory.saleId,lines,mayReserve:false};
+ };
+}

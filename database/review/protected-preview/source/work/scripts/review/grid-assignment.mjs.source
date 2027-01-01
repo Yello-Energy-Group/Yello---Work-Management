@@ -1,0 +1,80 @@
+// One private RPC and the current original Work session. No user lookup or generic query interface.
+import {createHmac,timingSafeEqual} from 'node:crypto';
+import {validAccessResult} from '../hosted-access-result.mjs';
+const need=v=>{if(!v)throw Error('Grid assignment unavailable')};
+const exact=(v,fields)=>Object.keys(v).sort().join()===fields.sort().join();
+const uuid=s=>typeof s==='string'&&/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(s);
+const isEnd=s=>typeof s==='string'&&new Date(s).toJSON()===s&&Date.parse(s)>Date.now();
+async function parse(req){
+ need(req.method==='POST'&&req.url==='/api/grid-access'&&req.headers['sec-fetch-site']==='same-origin'
+  &&req.headers['x-wm-grid-access']==='1'&&!req.headers['content-encoding']&&req.headers['content-type']==='application/json');
+ const chunks=[];let size=0;
+ for await(const b of req){size+=b.length;need(size<=1024);chunks.push(b)}
+ const body=JSON.parse(new TextDecoder('utf8',{fatal:true}).decode(Buffer.concat(chunks)));
+ const {operation,task,sale,recipient,endsAt,binding,confirmed}=body;
+ const save=['issue','retire'].includes(operation),issue=['previewIssue','issue'].includes(operation);
+ need((save||operation==='previewIssue'||operation==='previewRetire')&&['grid','meter'].includes(task)
+  &&uuid(recipient)&&typeof sale==='string'&&/^YEG-[0-9]{1,18}$/.test(sale)
+  &&exact(body,['operation','task','sale','recipient',...(issue?['endsAt']:[]),...(save?['binding','confirmed']:[])])
+  &&(!issue||isEnd(endsAt))&&(!save||confirmed===true&&typeof binding==='string'&&/^[0-9]{13}\.[A-Za-z0-9_-]{43}$/.test(binding)));
+ return {save,issue,task,sale,recipient,endsAt,binding};
+}
+
+
+const live=t=>Number.isSafeInteger(t)&&t>Date.now();
+export function gridAssignmentService({db,rpc,readNative,key}={}){
+ if(typeof db?.gridAccess!=='function'||typeof rpc!=='function'||typeof readNative!=='function'||
+    !Buffer.isBuffer(key)||key.length!==32)return null;
+ return async function gridAccess(req,native){
+  try{
+   need(typeof native==='string'&&/^[a-f0-9]{64}$/.test(native));
+   const body=req===null?null:await parse(req);
+   async function identity(){
+    const args=[native,'native-active-read',null],result=await rpc('read',args);
+    need(validAccessResult('read',args,result)&&result.status==='ok');
+    const b=result.binding;
+    need(b.id===native&&b.userId===b.actor&&uuid(b.userId)&&uuid(b.providerId)&&
+      ['management','rep','projects'].includes(b.role)&&b.userId!==body?.recipient);
+    const who=await readNative(native,null);
+    need(who.output.actor===b.userId&&who.output.role===b.role&&live(who.until));
+    const until=Math.min(who.until,b.expiresAt,b.providerExpiresAt,b.authExpiresAt??Infinity);
+    need(live(until));
+    return {args:[native,b.userId,b.providerId,b.grantVersion],role:b.role,until};
+   }
+   const before=await identity();
+   const response=await db.gridAccess(async invoke=>{
+    let result;
+    if(!body){
+     const r=await invoke([...before.args,'probe',null,null,null,null,null]);
+     need(exact(r,['tasks','until'])&&live(r.until)&&Array.isArray(r.tasks)&&r.tasks.length>0&&
+      r.tasks.every(t=>['grid','meter'].includes(t))&&new Set(r.tasks).size===r.tasks.length);
+     result={available:true,tasks:r.tasks,until:Math.min(r.until,before.until)};
+    }else{
+     const {issue,save,task,sale,recipient,endsAt,binding}=body;
+     const target=[task,sale,recipient,endsAt??null];
+     const preview=await invoke([...before.args,issue?'previewIssue':'previewRetire',...target,null]);
+     need(exact(preview,['snapshot','endsAt','until'])&&live(preview.until)&&live(preview.endsAt)&&
+      typeof preview.snapshot==='string'&&/^[a-f0-9]{64}$/.test(preview.snapshot)&&
+      (!issue||preview.endsAt===Date.parse(endsAt)));
+     const until=Math.min(before.until,preview.until,preview.endsAt);
+     const deadline=save?Number(binding.slice(0,13)):Math.min(until,Date.now()+120000);
+     need(live(deadline)&&deadline<=until);
+     const proof=createHmac('sha256',key).update(JSON.stringify(['wm-grid-assignment-v2',before,
+      issue?'issue':'retire',target,preview.snapshot,preview.endsAt,preview.until,deadline])).digest('base64url');
+     const token=deadline+'.'+proof;
+     if(save){
+      need(timingSafeEqual(Buffer.from(binding),Buffer.from(token)));
+      const receipt=await invoke([...before.args,issue?'issue':'retire',...target,preview.snapshot]);
+      need(exact(receipt,['saved','until'])&&receipt.saved===true&&live(receipt.until)&&receipt.until===preview.until);
+     }
+     result={output:save?{saved:true}:{binding:token,endsAt:new Date(preview.endsAt).toISOString()},
+       until:deadline,finance:false};
+    }
+    need(JSON.stringify(before)===JSON.stringify(await identity())&&live(result.until));
+    return result;
+   });
+   need(live(response.until));
+   return response;
+  }catch{throw Error('Grid assignment unavailable')}
+ };
+}

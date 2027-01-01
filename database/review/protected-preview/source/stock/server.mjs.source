@@ -1,0 +1,124 @@
+import {sync as directSync} from './direct/sync.mjs';
+import {sync} from './managed/sync.mjs';
+import {reserve} from './managed/reservation/entry.mjs';
+import {createServer} from 'node:http';
+import {checkServerIdentity} from 'node:tls';
+import {pathToFileURL} from 'node:url';
+import postgres from 'postgres';
+import {verifyWork} from './identity.mjs';
+import {privateCommand} from './private/stock/private-command.mjs';
+const evidenceTypes={json:{to:114,from:[114,3802],
+  serialize:value=>typeof value==='string'?value:JSON.stringify(value),parse:JSON.parse}};
+import {workDeployment} from './release.mjs';
+const need=v=>{if(!v)throw Error('Unavailable')};
+const host='@@DB_HOST@@';
+const project='@@STOCK_ID@@';
+const approved=env=>Boolean(host&&project&&workDeployment&&env.VERCEL_ENV==='preview'&&env.VERCEL_TARGET_ENV==='preview'&&
+ env.VERCEL_PROJECT_ID===project&&env.VERCEL_REGION==='syd1'&&env.SUPABASE_URL===undefined&&
+ !Object.keys(env).some(k=>/^(?:SUPABASE_|POSTGRES_|DATABASE_URL|PGPASSWORD|WORK_CRM_)/i.test(k)));
+export function stockDb(env){
+ const bindingKey=Buffer.from(env.STOCK_BINDING_KEY??'','base64url');
+ need(approved(env)&&['connection','actions'].includes(env.STOCK_MODE)&&env.STOCK_DB_PASSWORD&&bindingKey.length===32&&bindingKey.toString('base64url')===env.STOCK_BINDING_KEY&&env.STOCK_DB_CA);
+ const client=postgres({host,port:6543,database:'postgres',user:'wm_stock_runner.@@DB_REF@@',
+  password:env.STOCK_DB_PASSWORD,ssl:{ca:env.STOCK_DB_CA,rejectUnauthorized:true,checkServerIdentity:(_,cert)=>checkServerIdentity(host,cert)},
+  connect_timeout:5,idle_timeout:8,max:1,prepare:false,fetch_types:false,debug:false,onnotice:()=>{},types:evidenceTypes});
+ return {run:privateCommand(client,bindingKey),async ready(){
+  const [row]=await client.unsafe(`select current_user='wm_stock_runner' and current_user=session_user
+    and current_database()='postgres' and not exists(select from wm_stock.context())
+    and not exists(select from pg_namespace where nspname in ('auth','wm_endpoint','sales_intake','wm_access')
+      and has_schema_privilege(current_user,oid,'usage')) and not has_schema_privilege(current_user,'wm_stock','create')
+    and exists(select from pg_roles where rolname=current_user and rolcanlogin and rolvaliduntil>now()
+      and not (rolcreaterole or rolsuper or rolbypassrls or rolcreatedb or rolreplication)) as ok`);
+  need(row?.ok===true);
+ }};
+}
+export function reservationDb(env){
+ const bindingKey=Buffer.from(env.RESERVATION_BINDING_KEY??'','base64url');
+ need(approved(env)&&env.RESERVATION_MODE==='actions'&&env.RESERVATION_DB_PASSWORD&&bindingKey.length===32&&bindingKey.toString('base64url')===env.RESERVATION_BINDING_KEY&&env.STOCK_DB_CA);
+ const client=postgres({host,port:6543,database:'postgres',user:'wm_reserve_runner.@@DB_REF@@',
+  password:env.RESERVATION_DB_PASSWORD,ssl:{ca:env.STOCK_DB_CA,rejectUnauthorized:true,checkServerIdentity:(_,cert)=>checkServerIdentity(host,cert)},
+  connect_timeout:5,idle_timeout:8,max:1,prepare:false,fetch_types:false,debug:false,onnotice:()=>{},types:evidenceTypes});
+ return {run:reserve(client,bindingKey),async ready(){
+  const [row]=await client.unsafe(`select current_user='wm_reserve_runner' and current_user=session_user
+    and current_database()='postgres' and not exists(select from wm_reserve.context())
+    and not exists(select from pg_namespace where nspname in ('auth','wm_endpoint','sales_intake','wm_access')
+      and has_schema_privilege(current_user,oid,'usage')) and not has_schema_privilege(current_user,'wm_reserve','create')
+    and exists(select from pg_roles where rolname=current_user and rolcanlogin and rolvaliduntil>now()
+      and not (rolcreaterole or rolsuper or rolbypassrls or rolcreatedb or rolreplication)) as ok`);
+  need(row?.ok===true);
+ }};
+}
+function syncDb(env){
+ need(approved(env)&&env.SYNC_MODE==='actions'&&env.STOCK_DB_CA&&
+   typeof env.SYNC_DB_PASSWORD==='string'&&env.SYNC_DB_PASSWORD.length>0);
+ const client=postgres({host,port:6543,database:'postgres',user:'wm_sync_runner.@@DB_REF@@',
+  password:env.SYNC_DB_PASSWORD,ssl:{ca:env.STOCK_DB_CA,rejectUnauthorized:true,checkServerIdentity:(_,cert)=>checkServerIdentity(host,cert)},
+  connect_timeout:5,idle_timeout:8,max:1,prepare:false,fetch_types:false,debug:false,onnotice:()=>{},types:evidenceTypes});
+ return client;
+}
+function directSyncDb(env){
+ need(approved(env)&&env.DIRECT_SYNC_MODE==='actions'&&env.STOCK_DB_CA&&
+   typeof env.DIRECT_SYNC_DB_PASSWORD==='string'&&env.DIRECT_SYNC_DB_PASSWORD.length>0);
+ const client=postgres({host,port:6543,database:'postgres',user:'wm_direct_sync_runner.@@DB_REF@@',
+  password:env.DIRECT_SYNC_DB_PASSWORD,ssl:{ca:env.STOCK_DB_CA,rejectUnauthorized:true,checkServerIdentity:(_,cert)=>checkServerIdentity(host,cert)},
+  connect_timeout:5,idle_timeout:8,max:1,prepare:false,fetch_types:false,debug:false,onnotice:()=>{},types:evidenceTypes});
+ return client;
+}
+export function handler(env){
+ let db,managedDb,syncClient,directSyncClient;
+ return async(req,res)=>{
+  res.setHeader('Cache-Control','private, no-store');res.setHeader('Content-Type','application/json');
+  let status=403;
+  try{
+   const synchronizing=req.url==='/v1/management-sync';
+   const directSyncRequest=req.url==='/v1/direct-sync';
+   need(approved(env)&&(req.url==='/v1/accounts-stock'||env.STOCK_MODE==='actions')&&req.headers.host==='@@STOCK_HOST@@'&&(directSyncRequest?env.DIRECT_SYNC_MODE==='actions':synchronizing?env.SYNC_MODE==='actions':req.url==='/v1/managed-reservation'?env.RESERVATION_MODE==='actions':['identity','connection','actions'].includes(env.STOCK_MODE)));
+   const managed=req.url==='/v1/managed-reservation';
+   need(req.method==='POST'&&(req.url==='/v1/accounts-stock'||managed||synchronizing||directSyncRequest)&&req.headers['content-type']==='application/json'&&
+    !req.headers['content-encoding']&&req.headersDistinct['x-work-identity']?.length===1);
+   const exp=await verifyWork(req.headers['x-work-identity'],workDeployment);
+   const chunks=[];let bytes=0;
+   for await(const b of req){bytes+=b.length;need(bytes<=32768);chunks.push(b)}
+   const cmd=JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(Buffer.concat(chunks)));
+   if(synchronizing||directSyncRequest){
+     const uuid=v=>typeof v==='string'&&/^[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(v);
+     need(Number.isSafeInteger(exp)&&exp>Date.now()&&
+       Object.keys(cmd).sort().join()==='action,actor,native,provider,root,sv,until,version'&&
+       cmd.action?.operation==='sync'&&Object.keys(cmd.action).join()==='operation'&&
+       typeof cmd.native==='string'&&/^[a-f0-9]{64}$/.test(cmd.native)&&
+       [cmd.actor,cmd.provider,cmd.root].every(uuid)&&Number.isSafeInteger(cmd.sv)&&cmd.sv>0&&cmd.sv<=2147483647&&
+       typeof cmd.version==='string'&&/^[1-9][0-9]{0,18}$/.test(cmd.version)&&BigInt(cmd.version)<=9223372036854775807n&&
+       Number.isSafeInteger(cmd.until)&&cmd.until>Date.now());
+     const answer=directSyncRequest
+       ?await directSync(directSyncClient??=directSyncDb(env),cmd,exp)
+       :await sync(syncClient??=syncDb(env),cmd,exp);
+     need(Object.keys(answer).sort().join()==='finance,output,until'&&answer.finance===false&&
+       answer.output?.synced===true&&Object.keys(answer.output).join()==='synced'&&
+       Number.isSafeInteger(answer.until)&&answer.until<=cmd.until&&answer.until>Date.now()&&exp>Date.now());
+     res.end(JSON.stringify({output:{synced:true},until:answer.until,finance:false}));return;
+   }
+   if(managed){
+     need(env.RESERVATION_MODE==='actions'&&exp>Date.now()&&
+       Object.keys(cmd).sort().join()==='action,actor,native,provider,root,sv,until,version'&&
+       ['requirements','confirm'].includes(cmd.action?.operation));
+     managedDb??=reservationDb(env);
+     const answer=await managedDb.run(cmd,exp);
+     need(exp>Date.now()&&answer.until>Date.now());
+     res.end(JSON.stringify(answer));return;
+   }
+   const ping=cmd?.check==='stock-v1'&&Object.keys(cmd).length===1;
+   if(ping&&env.STOCK_MODE==='identity'&&exp>Date.now()){res.end('{"state":"identity"}');return}
+   need(exp>Date.now()&&(ping||(env.STOCK_MODE==='actions'&&['requirements','balance','opening','confirm'].includes(cmd?.action?.operation))));
+   status=503;db??=stockDb(env);
+   if(ping){await db.ready();res.end('{"state":"connected"}');return}
+   status=403;
+   need(Object.keys(cmd).sort().join()==='action,actor,native,provider,root,sv,until,version');
+   const result=await db.run(cmd);need(exp>Date.now()&&result.until>Date.now());
+   res.end(JSON.stringify(result));
+  }catch{res.writeHead(status);res.end('{}')}
+ };
+}
+if(process.argv[1]&&import.meta.url===pathToFileURL(process.argv[1]).href){
+ const port=Number(process.env.PORT??8080);
+ createServer({requestTimeout:13000,headersTimeout:5000},handler(process.env)).listen(port,'0.0.0.0');
+}

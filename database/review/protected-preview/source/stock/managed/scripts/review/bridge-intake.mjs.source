@@ -1,0 +1,39 @@
+import {approvedTerms} from "../../approved.mjs";
+// Private workflow projection, called only after authenticated order access.
+// No grants. Never forward this object or raw Sales fields to the browser.
+import {isDeepStrictEqual} from 'node:util';
+const requireSource=ok=>{if(!ok)throw Error('Current signed source unavailable');};
+import {projectSignedRow} from '../../../scripts/review/preview-bridge-intake.mjs';
+export {projectSignedRow};
+export async function signedAdminInput(tx,{root,eventId,sourceId,sourceVersion,orderVersion}){
+
+  const key={root,eventId,sourceId,sourceVersion,orderVersion};
+  const verified=await approvedTerms(tx,key);
+  const {rows}=await tx.query(`select i.*,w.snapshot,d.contract_sha256,d.supporting,
+    v.admin_details,v.price_details,to_jsonb(c.decisions) as decisions,
+    case when v.verified_items @> '{"Site Visit":true,"Remote Site Visit":true}' then v.inspection_choices end as inspection_choices,
+    (select coalesce(jsonb_agg(jsonb_build_object('label',f.label,'name',f.filename,'sha256',f.digest)
+     order by f.label),'[]'::jsonb) from sales_intake.support_review f where f.submission=i.source_id) files
+    from wm_endpoint.exception_checked c join wm_endpoint.first_staff_intake i using(root_id,event_id,receipt_id,source_id,source_version,order_version)
+    join wm_endpoint.signed_order w on w.event_id=i.event_id
+    join wm_endpoint.bridge_sales_documents d on d.event_id=i.event_id and d.submission=i.source_id
+    join sales_intake.rep_verification v on v.submission=i.source_id and v.digest=d.contract_sha256
+    where i.root_id=$1 and i.event_id=$2 and i.source_id=$3 and i.source_version=$4 and i.order_version=$5`,
+    [root,eventId,sourceId,sourceVersion,orderVersion]);
+  requireSource(rows.length===1&&rows[0].contract_sha256===verified.inventory.contractDigest);
+  const input=projectSignedRow(rows[0],null);
+  input.record.contracts[0].price.Deposit=verified.prices.deposit/100;
+  input.verifiedPricing=verified.pricing;
+  input.exceptionDecisionIds=rows[0].decisions;
+  return input;
+}
+
+export function verifySignedProjection(input,base){
+  const r=input.record,b=base.record;
+  requireSource(isDeepStrictEqual(r.contracts,b.contracts)&&isDeepStrictEqual(r.saleSubmissions,b.saleSubmissions)
+    &&!r.saleSubmissionCorrections?.length&&Object.keys(b.fields).every(k=>r.fields[k]===b.fields[k]));
+  for(const f of b.documents){
+    const matches=r.documents.filter(v=>v.id===f.id||v.label===f.label);
+    requireSource(matches.length===1&&isDeepStrictEqual(matches[0],f));
+  }
+}

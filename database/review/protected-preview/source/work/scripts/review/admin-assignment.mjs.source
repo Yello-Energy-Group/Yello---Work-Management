@@ -1,0 +1,92 @@
+// One private RPC and the current original Work session. No user lookup or generic query interface.
+import {createHmac,timingSafeEqual} from 'node:crypto';
+import {validAccessResult} from '../hosted-access-result.mjs';
+const need=v=>{if(!v)throw Error('Admin assignment unavailable')};
+const exact=(v,fields)=>v&&typeof v==='object'&&!Array.isArray(v)&&Object.keys(v).length===fields.length&&fields.every(k=>Object.hasOwn(v,k));
+const uuid=s=>typeof s==='string'&&/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(s);
+const isEnd=s=>typeof s==='string'&&new Date(s).toJSON()===s&&Date.parse(s)>Date.now();
+async function parse(req){
+ need(req.method==='POST'&&req.url==='/api/admin-access'&&req.headers['sec-fetch-site']==='same-origin'
+  &&req.headers['x-wm-admin-access']==='1'&&!req.headers['content-encoding']&&req.headers['content-type']==='application/json');
+ const chunks=[];let size=0;
+ for await(const b of req){size+=b.length;need(size<=1280);chunks.push(b)}
+ const body=JSON.parse(new TextDecoder('utf8',{fatal:true}).decode(Buffer.concat(chunks)));
+ const validSku=v=>typeof v==='string'&&v.length>0&&v.length<=128&&v===v.trim()&&!/[\p{Cc}\p{Cs}]/u.test(v);
+ const {operation,task,sale,sku,sourceVersion,orderVersion,recipient,endsAt,binding,confirmed}=body;
+ const validReason=v=>typeof v==='string'&&v.trim()===v&&[...v].length>=10&&[...v].length<=200&&!/[|\p{Cc}\p{Cs}]/u.test(v);
+ const expiry=operation==='previewExpiry'||operation==='expiry';
+ need(expiry?['electrical','application'].includes(task)&&validReason(body.reason):size<=1024);
+ const save=['issue','retire','expiry'].includes(operation),issue=['previewIssue','issue'].includes(operation);
+ const fieldTask=task==='fieldReport'||task==='fieldReview',visitDayOk=v=>typeof v==='string'&&/^[1-9]\d{3}-\d\d-\d\d$/.test(v)&&Number.isFinite(Date.parse(v))&&new Date(v).toISOString().slice(0,10)===v;
+ need(!fieldTask||visitDayOk(body.visitDay)&&typeof sale==='string'&&/^YEG-[0-9]{6,16}$/.test(sale));
+ const link=issue&&task==='coordinator';
+ need((!link||uuid(body.scheduleId))&&(save||expiry||operation==='previewIssue'||operation==='previewRetire')&&['initial','final','electrician','coordinator','finance','opening','reservation','job','early','ledger','reconcile','price','application','electrical','systems','fieldReport','fieldReview'].includes(task)
+  &&Number.isInteger(sourceVersion)&&sourceVersion>=1&&sourceVersion<=2147483647&&orderVersion===1
+  &&uuid(recipient)&&typeof sale==='string'&&/^YEG-[0-9]{1,18}$/.test(sale)
+  &&(task!=='opening'||validSku(sku))
+  &&exact(body,['operation','task','sale',...(fieldTask?['visitDay']:[]),...(link?['scheduleId']:[]),...(expiry?['reason']:[]),...(task==='opening'?['sku']:[]),'sourceVersion','orderVersion','recipient',...(issue?['endsAt']:[]),...(save?['binding','confirmed']:[])])
+  &&(!issue||isEnd(endsAt))&&(!save||confirmed===true&&typeof binding==='string'&&/^[0-9]{13}\.[A-Za-z0-9_-]{43}$/.test(binding)));
+ return {save,issue,expiry,reason:body.reason,scheduleId:body.scheduleId,visitDay:body.visitDay,task,sale,sku,sourceVersion,orderVersion,recipient,endsAt,binding};
+}
+
+
+const live=t=>Number.isSafeInteger(t)&&t>Date.now();
+export function adminAssignmentService({db,rpc,readNative,key}={}){
+ if(typeof db?.adminAccess!=='function'||typeof rpc!=='function'||typeof readNative!=='function'||
+    !Buffer.isBuffer(key)||key.length!==32)return null;
+ return async function adminAccess(req,native){
+  try{
+   need(typeof native==='string'&&/^[a-f0-9]{64}$/.test(native));
+   const body=req===null?null:await parse(req);
+   async function identity(){
+    const args=[native,'native-active-read',null],result=await rpc('read',args);
+    need(validAccessResult('read',args,result)&&result.status==='ok');
+    const b=result.binding;
+    need(b.id===native&&b.userId===b.actor&&uuid(b.userId)&&uuid(b.providerId)&&
+      ['management','rep','projects'].includes(b.role)&&b.userId!==body?.recipient);
+    const who=await readNative(native,null);
+    need(who.output.actor===b.userId&&who.output.role===b.role&&live(who.until));
+    const until=Math.min(who.until,b.expiresAt,b.providerExpiresAt,b.authExpiresAt??Infinity);
+    need(live(until));
+    return {args:[native,b.userId,b.providerId,b.grantVersion],role:b.role,until};
+   }
+   const before=await identity();
+   const response=await db.adminAccess(async invoke=>{
+    let result;
+    if(!body){
+     const r=await invoke([...before.args,'probe',null,null,null,null,null,null,null]);
+     need(exact(r,['tasks','until'])&&live(r.until)&&Array.isArray(r.tasks)&&r.tasks.length>0&&
+      r.tasks.every(t=>['initial','final','electrician','coordinator','finance','opening','reservation','job','early','ledger','reconcile','price','application','electrical','systems','fieldReport','fieldReview'].includes(t))&&new Set(r.tasks).size===r.tasks.length);
+     result={available:true,tasks:r.tasks,until:Math.min(r.until,before.until)};
+    }else{
+     const {issue,save,expiry,reason,task,sale,sku,sourceVersion,orderVersion,recipient,endsAt,binding}=body;
+     const scoped=task==='coordinator'||task==='finance'||task==='opening'||task==='reservation'||task==='job'||task==='early'||task==='ledger'||task==='reconcile'||task==='price'||task==='application'||task==='electrical'||task==='systems'||task==='fieldReport'||task==='fieldReview';
+     if(scoped&&issue)need(Date.parse(endsAt)<=Date.now()+86400000);
+     const retiring=scoped&&!issue;
+     const target=[task,(task==='fieldReport'||task==='fieldReview')?sale+'|'+body.visitDay:issue&&task==='coordinator'?sale+'|'+body.scheduleId:expiry?sale+'|'+reason:task==='opening'?sale+'|'+sku:sale,sourceVersion,orderVersion,recipient,endsAt??null];
+     const preview=await invoke([...before.args,expiry?'previewExpiry':issue?'previewIssue':'previewRetire',...target,null]);
+     need(exact(preview,['snapshot','endsAt','until'])&&live(preview.until)&&(retiring?Number.isSafeInteger(preview.endsAt)&&preview.endsAt>0:live(preview.endsAt))&&
+      typeof preview.snapshot==='string'&&/^[a-f0-9]{64}$/.test(preview.snapshot)&&
+      (!expiry||preview.endsAt<=Date.now())&&(!issue||preview.endsAt===Date.parse(endsAt)));
+     const until=Math.min(before.until,preview.until,retiring?Infinity:preview.endsAt);
+     const deadline=save?Number(binding.slice(0,13)):Math.min(until,Date.now()+120000);
+     need(live(deadline)&&deadline<=until);
+     const proof=createHmac('sha256',key).update(JSON.stringify(['wm-admin-assignment-v1',before,
+      expiry?'expiry':issue?'issue':'retire',target,preview.snapshot,preview.endsAt,preview.until,deadline])).digest('base64url');
+     const token=deadline+'.'+proof;
+     if(save){
+      need(timingSafeEqual(Buffer.from(binding),Buffer.from(token)));
+      const receipt=await invoke([...before.args,expiry?'expiry':issue?'issue':'retire',...target,preview.snapshot]);
+      need(exact(receipt,['saved','until'])&&receipt.saved===true&&live(receipt.until)&&receipt.until===preview.until);
+     }
+     result={output:save?{saved:true}:{binding:token,endsAt:new Date(preview.endsAt).toISOString()},
+       until:deadline,finance:false};
+    }
+    need(JSON.stringify(before)===JSON.stringify(await identity())&&live(result.until));
+    return result;
+   });
+   need(live(response.until));
+   return response;
+  }catch{throw Error('Admin assignment unavailable')}
+ };
+}

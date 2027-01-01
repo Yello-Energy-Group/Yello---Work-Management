@@ -1,0 +1,775 @@
+import {createHmac,timingSafeEqual} from 'node:crypto';
+import {isDeepStrictEqual as same} from 'node:util';
+import {AccessError} from '../hosted-access-provider.mjs';
+import {isAssignedInvoiceId} from '../assigned-invoices.mjs';
+// Bundled into the protected server. No browser-supplied actor, source dates or approval claims.
+export function createGridConfirmation({rpc,readNative,db,key}){
+ const need=b=>{if(!b)throw new AccessError(403,'Grid confirmation unavailable.');};
+ const uuid=v=>typeof v==='string'&&/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(v);
+ const keys=(v,s)=>v&&Object.keys(v).sort().join(',')===s;
+ const live=v=>Number.isSafeInteger(v)&&v>Date.now();
+ const day=v=>typeof v==='string'&&/^\d{4}-\d\d-\d\d$/.test(v)&&new Date(v+'T00:00:00Z').toJSON()?.slice(0,10)===v;
+ const sale=v=>isAssignedInvoiceId(v)&&v.startsWith('YEG-');
+ const kinds=['installed','paid'];
+ need(Buffer.isBuffer(key)&&key.length===32&&typeof db?.transaction==='function');
+ return async function grid(req,native,session=null){
+  try{
+   const probe=req===null;
+   const path=!probe&&/^\/api\/grid-confirmations\/(assigned|[a-f0-9-]{36})$/.exec(req.url);
+   need(typeof native==='string'&&/^[a-f0-9]{64}$/.test(native));
+   need(probe||path&&['GET','POST'].includes(req.method)&&req.headers['sec-fetch-site']==='same-origin'&&req.headers['x-wm-grid-confirm']==='1');
+   const pick=probe||path[1]==='assigned'?null:path[1];
+   need(!pick||uuid(pick));
+   let action=null;
+   if(!probe&&req.method==='POST'){
+    need(pick&&req.headers['content-type']==='application/json'&&!req.headers['content-encoding']);
+    const chunks=[];let length=0;
+    for await(const data of req){length+=data.length;need(length<=512);chunks.push(data);}
+    action=JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(Buffer.concat(chunks)));
+    need(keys(action,'binding,confirmed,kind')&&action.confirmed===true&&kinds.includes(action.kind)&&
+      typeof action.binding==='string'&&/^[A-Za-z0-9_-]{43}$/.test(action.binding));
+   }
+   async function identity(){
+    const r=await (probe?gridProbeBinding(rpc,native,session):rpc('read',[native,'native-active-read',null])),b=r?.binding;
+    need(r?.status==='ok'&&b.id===native&&b.role==='management'&&uuid(b.userId)&&b.actor===b.userId&&uuid(b.providerId)&&
+      /^[1-9]\d{0,18}$/.test(b.grantVersion)&&live(b.expiresAt)&&live(b.providerExpiresAt)&&(b.authExpiresAt===null||live(b.authExpiresAt)));
+    const state=probe?session:await readNative(native,null);
+    need(state.output?.role==='management'&&state.output.actor===b.actor&&live(state.until));
+    return [b.userId,b.providerId,b.grantVersion,Math.min(state.until,b.expiresAt,b.providerExpiresAt,b.authExpiresAt??Infinity)];
+   }
+   const start=await identity(),args=[native,start[0],start[1],pick];
+   return await db.transaction(async tx=>{
+    const read=async(op=probe?'probe':pick?'read':'list',source=null)=>{
+     const p=await tx.gridConfirm([...args,op,source]);
+     need(live(p.until));
+     if(probe)need(keys(p,'available,until')&&typeof p.available==='boolean');
+     else if(!pick){
+      need(keys(p,'jobs,until')&&Array.isArray(p.jobs)&&new Set(p.jobs.map(j=>j.sale)).size===p.jobs.length&&
+       p.jobs.every(j=>keys(j,'key,sale')&&uuid(j.key)&&sale(j.sale)));
+     }else need(keys(p,'checked,installed,paid,sale,source,until')&&sale(p.sale)&&day(p.installed)&&(p.paid===null||day(p.paid))&&
+      typeof p.source==='string'&&/^[a-f0-9]{64}$/.test(p.source)&&Array.isArray(p.checked)&&
+      new Set(p.checked).size===p.checked.length&&p.checked.every(k=>kinds.includes(k)&&p[k]!==null));
+     return p;
+    };
+    const before=await read(),until=Math.min(before.until,start[3]);
+    if(probe)return {available:before.available,until};
+    let after=before;
+    const sign=v=>createHmac('sha256',key).update(JSON.stringify(['grid-date-v1',args,start,v.source,v.until])).digest('base64url');
+    if(action){
+     need(before.paid!==null&&before[action.kind]!==null&&timingSafeEqual(Buffer.from(sign(before)),Buffer.from(action.binding)));
+     after=await read(action.kind,before.source);
+     need(same(after,{...before,checked:[...new Set([...before.checked,action.kind])].sort()}));
+    }
+    need(same(after,await read())&&same(start,await identity())&&live(until));
+    return {until,finance:false,output:pick?{sale:after.sale,installed:after.installed,paid:after.paid,
+      checked:after.checked,binding:sign(after)}:{jobs:after.jobs}};
+   });
+  }catch{throw new AccessError(403,'Grid confirmation unavailable.');}
+ };
+}
+
+const gridProbeReads=new WeakMap();
+ async function gridProbeBinding(rpc,native,session){
+   const existing=gridProbeReads.get(session);
+   if(existing&&existing.rpc===rpc&&existing.native===native)return existing.pending;
+   const entry={rpc,native,pending:rpc('read',[native,'native-active-read',null])};
+   gridProbeReads.set(session,entry);
+   try{return await entry.pending;}
+   finally{if(gridProbeReads.get(session)===entry)gridProbeReads.delete(session);}
+ }
+import {createHash as meterHash} from 'node:crypto';
+import {renderDocument as renderMeter} from '../hosted-document.mjs';
+export function createMeterReview({rpc,readNative,db,key}){
+ const need=b=>{if(!b)throw new AccessError(403,'Meter review unavailable.');};
+ const keys=(v,s)=>v&&Object.keys(v).sort().join(',')===s;
+ const live=v=>Number.isSafeInteger(v)&&v>Date.now();
+ const day=v=>typeof v==='string'&&/^\d{4}-\d\d-\d\d$/.test(v)&&new Date(v+'T00:00:00Z').toJSON()?.slice(0,10)===v;
+ const uuid=v=>typeof v==='string'&&/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(v);
+ const sale=v=>isAssignedInvoiceId(v)&&v.startsWith('YEG-');
+ const text=(v,n)=>typeof v==='string'&&v.trim()===v&&v.length&&v.length<=n&&!/[\x00-\x09\x0b-\x1f\x7f]/.test(v);
+ const operations=['requirements','application','outcome'];
+ function validate(op,d){
+  if(op==='requirements')need(keys(d,'analog,dcSystem,existingPV,phase,reference')&&text(d.reference,500)&&
+   typeof d.analog==='boolean'&&typeof d.phase==='boolean'&&
+   (d.existingPV==='yes'?d.dcSystem===null:d.existingPV==='no'&&['yes','no'].includes(d.dcSystem)&&!d.analog&&!d.phase));
+  else if(op==='application')need(keys(d,'appliedDate,request,source')&&day(d.appliedDate)&&
+   ['Email','Portal','Application'].includes(d.source)&&['Remote Configuration','Meter Swap'].includes(d.request));
+  else need(op==='outcome'&&keys(d,'meterDate,notes,source')&&text(d.notes,3000)&&
+    ['Retailer contact','Platform update'].includes(d.source)&&(d.meterDate===null||day(d.meterDate)));
+ }
+ function check(p){
+  need(keys(p,'history,image,installed,paid,phase,required,sale,source,until')&&sale(p.sale)&&day(p.installed)&&day(p.paid)&&
+    typeof p.source==='string'&&/^[a-f0-9]{64}$/.test(p.source)&&Array.isArray(p.history)&&p.history.length<=3);
+  let phase='requirements',required=null,digest=null,applied=null;
+  for(const row of p.history){
+   need(keys(row,'details,digest,operation')&&row.operation===phase);
+   const d=row.details;validate(phase,d);
+   if(phase==='application'){
+    need(d.appliedDate>=p.installed&&d.appliedDate>=p.paid&&/^[0-9a-f]{64}$/.test(row.digest));
+    digest=row.digest;applied=d.appliedDate;phase='outcome';
+   }else{
+    need(row.digest===null);
+    if(phase==='requirements'){
+     required=d.existingPV==='yes'?d.analog||d.phase:d.dcSystem==='yes';
+     phase=required?'application':'outcome';
+    }else{
+     need(required?day(d.meterDate)&&d.meterDate>=applied:d.meterDate===null);phase='recorded';
+    }
+   }
+  }
+  need(p.phase===phase&&p.required===required);
+  if(digest===null)need(p.image===null);
+  else need(typeof p.image==='string'&&meterHash('sha256').update(p.image,'base64').digest('hex')===digest);
+ }
+ need(Buffer.isBuffer(key)&&key.length===32&&typeof db?.transaction==='function');
+ return async function review(req,native,session=null){
+  try{
+   const probe=req===null,path=!probe&&/^\/api\/meter-evidence\/(assigned|[a-f0-9-]{36})$/.exec(req.url);
+   need(typeof native==='string'&&/^[a-f0-9]{64}$/.test(native));
+   need(probe||path&&['GET','POST'].includes(req.method)&&req.headers['sec-fetch-site']==='same-origin'&&req.headers['x-wm-meter']==='1');
+   const pick=probe||path[1]==='assigned'?null:path[1];
+   need(!pick||uuid(pick));
+   let action=null;
+   if(!probe&&req.method==='POST'){
+    need(pick&&req.headers['content-type']==='application/json'&&!req.headers['content-encoding']);
+    const chunks=[];let length=0;
+    for await(const data of req){length+=data.length;need(length<=4200000);chunks.push(data);}
+    action=JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(Buffer.concat(chunks)));
+    need(keys(action,'binding,confirmed,details,operation')&&action.confirmed===true&&operations.includes(action.operation)&&
+      typeof action.binding==='string'&&/^[A-Za-z0-9_-]{43}$/.test(action.binding));
+    const {image,...details}=action.details;
+    validate(action.operation,details);
+    if(action.operation==='application')need(typeof image==='string'&&image.length>=136&&image.length<=4194304);
+    else need(image===undefined);
+   }
+   async function identity(){
+    const r=await (probe?gridProbeBinding(rpc,native,session):rpc('read',[native,'native-active-read',null])),b=r?.binding;
+    need(r?.status==='ok'&&b.id===native&&b.role==='management'&&uuid(b.userId)&&b.actor===b.userId&&uuid(b.providerId)&&
+      /^[1-9]\d{0,18}$/.test(b.grantVersion)&&live(b.expiresAt)&&live(b.providerExpiresAt)&&(b.authExpiresAt===null||live(b.authExpiresAt)));
+    const state=probe?session:await readNative(native,null);
+    need(state.output?.role==='management'&&state.output.actor===b.actor&&live(state.until));
+    return [b.userId,b.providerId,b.grantVersion,Math.min(state.until,b.expiresAt,b.providerExpiresAt,b.authExpiresAt??Infinity)];
+   }
+
+   const start=await identity(),args=[native,start[0],start[1],pick];
+   const result=await db.transaction(async tx=>{
+    const read=async(op=probe?'probe':pick?'read':'list',source=null,d=null)=>{
+     const p=await tx.meter([...args,op,source,d===null?null:JSON.stringify(d)]);
+     need(live(p.until));
+     if(probe)need(keys(p,'available,until')&&typeof p.available==='boolean');
+     else if(!pick)need(keys(p,'jobs,until')&&Array.isArray(p.jobs)&&new Set(p.jobs.map(j=>j.sale)).size===p.jobs.length&&
+       p.jobs.every(j=>keys(j,'key,sale')&&uuid(j.key)&&sale(j.sale)));
+     else check(p);
+     return p;
+    };
+    const before=await read(),until=Math.min(before.until,start[3]);
+    if(probe)return {available:before.available,until};
+    const sign=v=>createHmac('sha256',key).update(JSON.stringify(['meter-evidence-v1',args,start,v.source,v.until])).digest('base64url');
+    if(action)need(action.operation===before.phase&&timingSafeEqual(Buffer.from(sign(before)),Buffer.from(action.binding)));
+    const content=action?.details.image??before.image;
+    let picture=null;
+    if(content){
+     const bytes=Buffer.from(content,'base64');
+     try{
+      need(bytes.length>=100&&bytes.length<=3145728&&bytes.toString('base64')===content&&
+        (bytes.subarray(0,8).toString('hex')==='89504e470d0a1a0a'||bytes.subarray(0,3).toString('hex')==='ffd8ff'));
+      picture=(await renderMeter(bytes,1)).image;
+     }finally{bytes.fill(0)}
+    }
+    let after=before;
+    if(action){
+     after=await read(action.operation,before.source,action.details);
+     const {image,...details}=action.details;
+     need(after.sale===before.sale&&after.installed===before.installed&&after.paid===before.paid&&
+       after.until===before.until&&after.image===content&&same(after.history,[...before.history,{operation:action.operation,
+        details,digest:image?meterHash('sha256').update(image,'base64').digest('hex'):null}]));
+    }
+    need(same(after,await read())&&same(start,await identity())&&live(until));
+    return {until,finance:false,output:pick?{sale:after.sale,installed:after.installed,paid:after.paid,
+      required:after.required,phase:after.phase,history:after.history.map(h=>({operation:h.operation,details:h.details})),
+      picture,binding:sign(after)}:{jobs:after.jobs}};
+   });
+   return result;
+  }catch{throw new AccessError(403,'Meter review unavailable.');}
+ };
+}
+
+export const createFieldWork=(()=>{
+const need=ok=>{if(!ok)throw Error('Field work unavailable');};
+const uuid=x=>typeof x==='string'&&/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(x);
+const live=t=>Number.isSafeInteger(t)&&t>Date.now();
+const text=(s,n)=>typeof s==='string'&&s===s.trim()&&s.length>0&&[...s].length<=n&&!/[\x00-\x1f\x7f-\x9f\ud800-\udfff]/u.test(s);
+const keys=(p,names)=>p&&Object.keys(p).sort().join(',')===names;
+
+const date=s=>typeof s==='string'&&/^\d{4}-\d\d-\d\d$/.test(s)&&new Date(s+'T00:00:00Z').toISOString().slice(0,10)===s;
+const job=s=>isAssignedInvoiceId(s)&&s.startsWith('YEG-');
+const instructions=s=>typeof s==='string'&&s.trim()&&s.length<=3000&&!/[\x00-\x08\x0b\x0c\x0e-\x1f\x7f-\x9f]/u.test(s);
+function check(p,pick){
+ need(live(p?.until));
+ if(!pick){
+  need(keys(p,'jobs,until')&&Array.isArray(p.jobs)&&new Set(p.jobs.map(j=>j.key)).size===p.jobs.length);
+  for(const j of p.jobs)need(keys(j,'day,job,key')&&uuid(j.key)&&job(j.job)&&date(j.day));
+  return p;
+ }
+ const j=p.item;
+ need(keys(p,'item,source,until')&&typeof p.source==='string'&&/^[a-f0-9]{64}$/.test(p.source)&&
+   keys(j,'day,due,equipment,instructions,job,packed,report,site,state,task,work')&&date(j.day)&&job(j.job)&&
+   text(j.work,100)&&text(j.site,512)&&Array.isArray(j.instructions)&&j.instructions.length===1&&j.instructions.every(instructions)&&
+   Array.isArray(j.equipment)&&j.equipment.length&&['view','report','review'].includes(j.task)&&
+   ['open','partial','full'].includes(j.state)&&typeof j.packed==='boolean'&&typeof j.due==='boolean');
+ for(const e of j.equipment)need(keys(e,'capacity,name,quantity')&&text(e.name,256)&&
+   (e.capacity===null||text(e.capacity,128))&&Number.isSafeInteger(e.quantity)&&e.quantity>0);
+ if(j.task==='review'&&j.state!=='open'){
+  const r=j.report;
+  need(keys(r,'evidence,next,outstanding')&&text(r.evidence,1000)&&
+   (j.state==='partial'?text(r.outstanding,1000)&&date(r.next):r.outstanding===null&&r.next===null));
+ }else need(j.report===null);
+ return p;
+}
+function createFieldWork({rpc,readNative,db,key}){
+ need(Buffer.isBuffer(key)&&key.length===32);
+ return async function field(req,native){
+  try{
+   const path=/^\/api\/field-work\/(assigned|[a-f0-9-]{36})(?:\/returns\/([1-9]\d{0,8}))?$/.exec(req.url);
+   need(path&&typeof native==='string'&&/^[a-f0-9]{64}$/.test(native)&&req.headers['sec-fetch-site']==='same-origin'&&
+      req.headers['x-wm-field']==='1'&&['GET','POST'].includes(req.method));
+   const pick=path[1]==='assigned'?null:path[1];
+   need(!pick||uuid(pick));
+   let action=null;
+   if(req.method==='POST'){
+    need(pick&&req.headers['content-type']==='application/json'&&!req.headers['content-encoding']);
+    const chunks=[];let size=0;
+    for await(const chunk of req){size+=chunk.length;need(size<=12288);chunks.push(chunk);}
+    action=JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(Buffer.concat(chunks)));
+    need(keys(action,'binding,details,operation')&&typeof action.binding==='string'&&/^[A-Za-z0-9_-]{43}$/.test(action.binding));
+    {
+     const d=action.details;
+     need(['partial','full','verify'].includes(action.operation)&&text(d?.evidence,1000));
+     need(action.operation==='partial'?keys(d,'evidence,next,outstanding')&&text(d.outstanding,1000)&&date(d.next):keys(d,'evidence'));
+    }
+   }
+   async function identity(){
+    const r=await rpc('read',[native,'native-active-read',null]),b=r?.binding;
+    need(r?.status==='ok'&&b.id===native&&b.role==='projects'&&uuid(b.userId)&&uuid(b.providerId)&&
+      /^[1-9]\d{0,18}$/.test(b.grantVersion)&&live(b.expiresAt)&&live(b.providerExpiresAt)&&
+      (b.authExpiresAt===null||live(b.authExpiresAt)));
+    const state=await readNative(native,null);
+    need(state.output?.role==='projects'&&state.output.actor===b.actor&&live(state.until));
+    return [b.userId,b.providerId,b.grantVersion,Math.min(state.until,b.expiresAt,b.providerExpiresAt,b.authExpiresAt??Infinity)];
+   }
+   const start=await identity();
+
+   const args=[native,start[0],start[1],pick];
+   if(path[2]){
+    need(pick&&!action);
+    return await db.transaction(async tx=>{
+     const read=()=>tx.fieldWork([...args,'follow',path[2],null]);
+     const p=await read();
+     need(keys(p,'returns,source,until')&&/^[a-f0-9]{64}$/.test(p.source)&&live(p.until)&&Array.isArray(p.returns));
+     for(const r of p.returns)need(keys(r,'day,next,outstanding')&&date(r.day)&&date(r.next)&&text(r.outstanding,1000));
+     need(same(p,await read())&&same(start,await identity())&&live(start[3])&&live(p.until));
+     return {output:{returns:p.returns},until:Math.min(start[3],p.until),finance:false};
+    });
+   }
+   const sign=p=>createHmac('sha256',key).update(JSON.stringify(['wm-field-v1',args,start,p.source,p.until])).digest('base64url');
+   return await db.transaction(async tx=>{
+    const read=async()=>check(await tx.fieldWork([...args,pick?'read':'list',null,null]),pick);
+    const p=await read();
+    let output=pick?{binding:sign(p),item:p.item}:{jobs:p.jobs};
+    if(action){
+     const {operation,details}=action,j=p.item;
+     need(timingSafeEqual(Buffer.from(action.binding),Buffer.from(sign(p)))&&live(start[3])&&j.due&&j.packed&&
+       (operation==='verify'?j.task==='review'&&j.state==='full':j.task==='report'&&j.state==='open'));
+     const r=await tx.fieldWork([...args,operation,JSON.stringify(details),p.source]);
+     need(same(r,{saved:operation,until:p.until,source:p.source}));
+     if(operation==='verify')need(!(await check(await tx.fieldWork([...args.slice(0,3),null,'list',null,null]),null)).jobs.some(j=>j.key===pick));
+     else need(same((await read()).item,{...j,state:operation}));
+     output={saved:operation};
+    }else need(same(p,await read()));
+    need(same(start,await identity())&&live(start[3])&&live(p.until));
+    return {output,until:Math.min(start[3],p.until),finance:false};
+   });
+  }catch{throw new AccessError(403,'Field work unavailable.');}
+ };
+}
+
+return createFieldWork;
+})();
+import {parseNativeRoute} from '../native-read-routes.mjs';
+
+const need=ok=>{if(!ok)throw Error('Visit unavailable');};
+const uuid=x=>typeof x==='string'&&/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(x);
+const digest=x=>typeof x==='string'&&/^[a-f0-9]{64}$/.test(x);
+const positive=x=>Number.isSafeInteger(x)&&x>=1&&x<=2147483647;
+const exact=(x,fields)=>x&&typeof x==='object'&&!Array.isArray(x)&&Object.keys(x).sort().join(',')===fields;
+const current=x=>Number.isSafeInteger(x)&&x>Date.now();
+const text=(x,max)=>typeof x==='string'&&x.trim()===x&&x.length>0&&[...x].length<=max&&
+ !/[\u0000-\u001f\u007f-\u009f\ud800-\udfff]/u.test(x);
+const sydney=new Intl.DateTimeFormat('sv-SE',{timeZone:'Australia/Sydney',year:'numeric',month:'2-digit',day:'2-digit'});
+const dayKey=x=>typeof x==='string'&&/^[1-9]\d{3}-\d{2}-\d{2}$/.test(x)&&
+ Number.isFinite(Date.parse(x))&&new Date(x).toISOString().slice(0,10)===x;
+
+// Inlined into the server's existing visits closure. No browser-only policy.
+function scheduleDayList(days,request){
+ need(Array.isArray(days)&&days.length>0&&days.length<=31);
+ let last='';
+ for(const d of days){
+  need(exact(d,request?'crews,day,work':'confirmed,crews,day,labels,visitId,work')&&
+    dayKey(d.day)&&d.day>last&&(!request||d.day>=sydney.format(Date.now()))&&text(d.work,100)&&
+    Array.isArray(d.crews)&&d.crews.length>=1&&d.crews.length<=20&&d.crews.every(uuid)&&new Set(d.crews).size===d.crews.length);
+  if(!request)need(typeof d.confirmed==='boolean'&&Array.isArray(d.labels)&&d.labels.length===d.crews.length&&
+   d.labels.every(label=>text(label,80))&&(d.visitId===null||uuid(d.visitId)));
+  last=d.day;
+ }
+}
+function scheduleCommand(input){
+ need(exact(input,'binding,command,operation')&&digestBinding(input.binding));
+ const a=input.command;
+ switch(a?.action){
+  case 'approve':need(exact(a,'action'));break;
+  case 'availability':case 'confirm':
+   need(exact(a,'action,day')&&dayKey(a.day)&&a.day>=sydney.format(Date.now()));break;
+  case 'save':case 'move':
+   need(a.action==='save'?exact(a,'action,days'):exact(a,'action,days,reason')&&text(a.reason,160));
+   scheduleDayList(a.days,true);break;
+  case 'rebook':case 'lock':need(exact(a,'action,reason')&&text(a.reason,160));break;
+  default:need(false);
+ }
+ return input;
+}
+function digestBinding(value){
+ return typeof value==='string'&&/^[A-Za-z0-9_-]{43}$/.test(value);
+}
+function workList(snapshot){
+ const {daysAllowed:n,requiredWork:w}=snapshot;
+ if(n===null||w===null){
+   need(n===null||positive(n)&&n<=366);
+   need(w===null||same(w,['Install'])||same(w,['Cable Run','Install']));
+   return null;
+ }
+ need(positive(n)&&n<=366&&(same(w,['Install'])||same(w,['Cable Run','Install'])));
+ return [...w.slice(0,-1),...Array(n).fill('Install')];
+}
+function sameAllowance(a,b){
+ need(a.daysAllowed===b.daysAllowed&&same(a.requiredWork,b.requiredWork));
+}
+function heldReturn(snapshot,visits,baseLength){
+ const p=snapshot.plan;
+ if(!p||p.days.length<=baseLength||!((p.state==='draft'&&snapshot.returnPending)||
+   (p.state==='locked'&&snapshot.returnPending===false)))return null;
+ const active=visits.filter(v=>v.state!=='cancelled'),pending=active.filter(v=>v.state==='proposed');
+ if(active.length!==p.days.length||pending.length!==1)return null;
+ const v=pending[0],last=p.days.at(-1);
+ if(v.revision!==1||v.purpose!==null||v.work!=='Install'||v.day<=p.days.at(-2).day||last.work!=='Install'||
+   (p.state==='locked'?last.visitId!==v.id||last.day!==v.day||!last.confirmed:last.visitId!==null))return null;
+ return p.days.slice(0,-1).every(d=>d.confirmed&&active.some(old=>old.id===d.visitId&&old.state==='confirmed'&&
+   old.day===d.day&&old.work===d.work&&old.purpose===(d.work==='Install'?'installation':'other')))?v:null;
+}
+function changedReturn(day,old){
+ return day.work==='Install'&&(day.day!==old.day||day.crews.length!==old.crews.length||
+   day.crews.some(id=>!old.crews.includes(id)));
+}
+function returnReceipt(command,previous,next,before,after){
+ const p=previous.plan,q=next.plan,lock=command.action==='lock',move=command.action==='move',save=command.action==='save'||move;
+ const keep=p.state==='locked'&&!move?p.days:p.days.slice(0,-1);
+ const held=before.find(v=>v.state==='proposed');
+ if(move&&(!held||!changedReturn(command.days[0],p.days.at(-1))))return false;
+ // The saved proposal exposes the original date, not its historical crew
+ // after a draft edit. The database compares crew membership under lock.
+ const increment=q.changes-p.changes;
+ if(lock&&held){
+   if(q.changes>3||!(increment===1||increment===0&&held.day===q.days.at(-1).day))return false;
+ }else if(increment!==0)return false;
+ const equal=(a,b)=>Array.isArray(a)&&a.length===b.length&&a.every((x,i)=>x===b[i]);
+ const unchanged=(d,x)=>d.day===x.day&&d.work===x.work&&d.confirmed===x.confirmed&&
+   d.visitId===x.visitId&&equal(d.crews,x.crews)&&equal(d.labels,x.labels);
+ if(!['save','move','confirm','lock'].includes(command.action)||previous.returnPending!==!move||next.returnPending!==!lock||
+    q.history[0].reason!==(command.reason??null)||
+    q.state!==(lock?'locked':'draft')||q.days.length!==keep.length+1||
+    !keep.every((d,i)=>unchanged(d,q.days[i])))return false;
+ const d=q.days.at(-1),expected=save?command.days[0]:p.days.at(-1);
+ if(d.day!==expected.day||d.day<=keep.at(-1).day||d.work!=='Install'||d.confirmed!==!save||
+    !equal([...d.crews].sort(),[...expected.crews].sort())||
+    (!save&&(!equal(d.crews,expected.crews)||!equal(d.labels,expected.labels)))||
+    (command.action==='confirm'&&command.day!==d.day))return false;
+ const ids=new Map(after.map(v=>[v.id,v]));
+ for(const old of before){
+   const v=ids.get(old.id);
+   if(lock&&old===held){
+     if(!v||v.state!=='cancelled'||v.day!==null||v.purpose!==null||v.work!==old.work||v.revision!==old.revision+1)return false;
+     ids.delete(old.id);continue;
+   }
+   if(!v||v.state!==old.state||v.purpose!==old.purpose||v.revision!==old.revision||v.day!==old.day||v.work!==old.work)return false;
+   ids.delete(old.id);
+ }
+ if(!lock)return d.visitId===null&&ids.size===0;
+ const v=ids.get(d.visitId);
+ return ids.size===1&&!!v&&v.state==='proposed'&&v.purpose===null&&v.revision===1&&v.day===d.day&&v.work===d.work;
+}
+function correctionCutoff(today){
+ const [year,month,day]=today.split('-').map(Number);
+ const last=new Date(Date.UTC(year,month-2,0)).getUTCDate();
+ return new Date(Date.UTC(year,month-3,Math.min(day,last))).toISOString().slice(0,10);
+}
+
+function returnCommand(a,p){
+ const draft=p.state==='draft',last=p.days.at(-1),prior=p.days.at(draft?-2:-1);
+ if(a.action==='availability'||a.action==='save'){
+   if(a.action==='save')need(a.days.length===1&&a.days[0].work==='Install');
+   const day=a.action==='save'?a.days[0].day:a.day;
+   need(day>prior.day&&day>=sydney.format(Date.now()));return;
+ }
+ need(draft&&last.day>=sydney.format(Date.now())&&
+  ((a.action==='confirm'&&!last.confirmed&&a.day===last.day)||(a.action==='lock'&&last.confirmed)));
+}
+function verifyActiveLock(snapshot,visits){
+ const {activeLock,plan,returnPending}=snapshot;
+ need(typeof activeLock==='boolean');
+ const live=visits.filter(v=>v.state!=='cancelled');
+ if(!plan||plan.state==='approved')return need(!activeLock&&!live.length);
+ const event=plan.history.find(e=>e.action==='lock'||e.action==='rebook');
+ if(event)need(activeLock===(event.action==='lock'));
+ else if(plan.revision===plan.history.length)need(!activeLock&&!live.length);
+ if(plan.state==='locked')need(activeLock&&plan.history[0].action==='lock');
+ if(returnPending)need(activeLock);
+ if(!activeLock){
+   // Rebooking holds provisional crews with new IDs, but no active lock.
+   need(live.every(v=>v.state==='proposed')&&(!event||live.length>0));
+   return;
+ }
+ // scheduleLinks already ties the original allocation to these heads. A
+ // newly appended return draft has no visit ID until the first lock.
+ const pending=returnPending&&plan.state==='draft';
+ need(live.length>0&&new Set(live.map(v=>v.day)).size===live.length&&
+   (live.length===plan.days.length||pending&&live.length===plan.days.length-1));
+ for(const v of live)need(v.state==='proposed'&&v.revision===1&&v.purpose===null||
+   v.state==='confirmed'&&v.revision>1&&v.purpose===(v.work==='Install'?'installation':'other'));
+}
+function customerWindow(day,today){
+ const start=Date.parse(today+'T00:00:00Z');
+ const offset=(new Date(start).getUTCDay()+6)%7;
+ const visit=Date.parse(day+'T00:00:00Z');
+ return visit>=start&&visit<start+(14-offset)*86400000;
+}
+function schedulePacket(value,available=false){
+ need(exact(value,available?'activeLock,crews,daysAllowed,fullDay,plan,release,requiredWork,returnPending,scope,source,stamp,until':'activeLock,daysAllowed,plan,release,requiredWork,returnPending,scope,source,stamp,until')&&
+   current(value.until)&&digest(value.source));
+ if(available)need(typeof value.fullDay==='boolean'&&Array.isArray(value.crews)&&(!value.fullDay||!value.crews.length)&&value.crews.every(c=>exact(c,'id,label,team,trade')&&uuid(c.id)&&text(c.label,80)&&
+   (c.trade==='electrician'?c.team===null:c.trade==='technician'&&[null,'A','B'].includes(c.team)))&&
+   new Set(value.crews.map(c=>c.id)).size===value.crews.length);
+ const expected=workList(value),p=value.plan;
+ need(typeof value.returnPending==='boolean'&&(!value.returnPending||['locked','draft'].includes(p?.state)));
+ if(p===null)return value;
+ need(expected!==null);
+ need(exact(p,'changes,days,history,revision,state')&&positive(p.revision)&&Number.isInteger(p.changes)&&
+   p.changes>=0&&p.changes<=3&&['approved','draft','locked'].includes(p.state)&&Array.isArray(p.days));
+ if(p.state==='approved')need(p.days.length===0&&p.revision===1&&p.changes===0);
+ else{
+  scheduleDayList(p.days,false);
+  const extra=p.days.length>expected.length;
+  need(same(p.days.slice(0,expected.length).map(d=>d.work),expected)&&
+    p.days.slice(expected.length).every(d=>d.work==='Install'));
+  if(value.returnPending)need(p.state==='locked'?p.days.length<31:extra);
+  if(extra&&p.state==='draft'){
+    const prior=p.days.slice(0,-1);
+    need(value.returnPending&&p.days.at(-1).visitId===null&&prior.every(d=>d.confirmed&&uuid(d.visitId))&&
+      new Set(prior.map(d=>d.visitId)).size===prior.length);
+  }else
+  if(p.state==='locked')need(p.days.every(d=>d.confirmed&&uuid(d.visitId))&&
+    new Set(p.days.map(d=>d.visitId)).size===p.days.length);
+  else need(p.days.every(d=>d.visitId===null));
+ }
+ need(Array.isArray(p.history)&&p.history.length===Math.min(32,p.revision));
+ p.history.forEach((e,i)=>need(exact(e,'action,at,reason,revision')&&e.revision===p.revision-i&&
+   ['approve','save','confirm','move','lock','rebook'].includes(e.action)&&Number.isSafeInteger(e.at)&&e.at>0&&e.at<=8640000000000000&&
+   (['lock','move','rebook'].includes(e.action)?text(e.reason,160):e.reason===null)));
+ return value;
+}
+function scheduleLinks(plan,visits,snapshot){
+ if(!plan)return;
+ const byId=new Map(visits.map(v=>[v.id,v]));
+ const extra=plan.days.length>workList(snapshot).length;
+ if(extra||snapshot.returnPending){
+   for(const [i,d] of plan.days.entries()){
+     if(plan.state==='draft'&&i===plan.days.length-1)continue;
+     const v=byId.get(d.visitId),latest=i===plan.days.length-1;
+     need(v&&v.day===d.day&&v.work===d.work&&
+       (v.state==='confirmed'&&v.purpose===(d.work==='Install'?'installation':'other')||
+        latest&&extra&&!snapshot.returnPending&&v.state==='proposed'&&v.revision===1&&v.purpose===null));
+     byId.delete(d.visitId);
+   }
+   if(plan.state==='draft'&&snapshot.returnPending){
+     const held=heldReturn(snapshot,visits,workList(snapshot).length);
+     if(held)byId.delete(held.id);
+   }
+   need([...byId.values()].every(v=>v.state==='cancelled'));return;
+ }
+ if(plan.state==='locked'){
+  for(const d of plan.days){
+   const v=byId.get(d.visitId);
+   need(v&&v.work===d.work&&(v.state==='cancelled'||v.day===d.day));
+   byId.delete(d.visitId);
+  }
+ }
+ if(plan.state==='draft'){
+   const held=visits.filter(v=>v.state==='proposed').sort((a,b)=>a.day.localeCompare(b.day));
+   if(held.length){
+     need(held.every(v=>v.revision===1)&&same(held.map(v=>v.work),plan.days.map(d=>d.work)));
+     for(const v of held)byId.delete(v.id);
+   }
+ }
+ need([...byId.values()].every(v=>v.state==='cancelled'));
+}
+function scheduleIntent(a,prior,visits){
+ const {plan}=prior,expected=workList(prior);
+ need(expected!==null);
+ const held=heldReturn(prior,visits,expected.length);
+ if(held){
+   const now=sydney.format(Date.now());
+   need(plan.changes<3&&held.day>=correctionCutoff(now));
+   if(plan.state==='locked'){
+     if(a.action==='availability')return need(a.day>plan.days.at(-2).day&&a.day>=now);
+     need(a.action==='move'&&a.days.length===1&&changedReturn(a.days[0],plan.days.at(-1))&&
+       a.days[0].day>plan.days.at(-2).day&&a.days[0].day>=now);
+     return;
+   }
+ }
+ if(prior.returnPending)return returnCommand(a,plan);
+ if(plan)need(plan.days.length<=expected.length);
+ if(a.action==='save'||a.action==='move')need(same(a.days.map(d=>d.work),expected));
+ switch(a.action){
+  case 'approve':need(!plan&&visits.length===0);break;
+  case 'availability':case 'save':need(plan&&['approved','draft'].includes(plan.state)||a.action==='availability'&&plan?.state==='locked');break;
+  case 'confirm':need(plan?.state==='draft'&&plan.days.some(d=>d.day===a.day&&!d.confirmed));break;
+  case 'lock':need(plan?.state==='draft'&&plan.days.every(d=>d.confirmed));break;
+  case 'rebook':{
+   need(plan?.state==='locked'&&plan.changes<3);
+   const active=plan.days.map(d=>visits.find(v=>v.id===d.visitId));
+   need(active.every(v=>v&&['confirmed','proposed'].includes(v.state))&&active.some(v=>v.state==='confirmed'));
+   break;
+  }
+  case 'move':need(plan?.state==='locked'&&plan.changes<3&&plan.days.every(d=>visits.some(v=>v.id===d.visitId&&v.state==='proposed')));break;
+  default:need(false);
+ }
+}
+function scheduleResult(a,prior,next,previous,visits){
+ need(next.activeLock===(a.action==='lock'||a.action!=='rebook'&&prior.activeLock));
+ const p=prior.plan,q=next.plan;
+ if(a.action==='availability')return need(same(prior,next)&&same(previous,visits));
+ need(prior.source!==next.source&&q?.revision===(p?.revision??0)+1&&(q.changes===(p?.changes??0)||(a.action==='lock'&&q.changes===p.changes+1&&
+  (p.history.some(e=>e.action==='lock')||p.revision>p.history.length))));
+ need(q.history[0].action===a.action&&q.history[0].reason===(a.reason??null)&&
+  same(q.history.slice(1),(p?.history??[]).slice(0,31)));
+ if(prior.returnPending||a.action==='move'&&heldReturn(prior,previous,workList(prior).length))return need(returnReceipt(a,prior,next,previous,visits));
+ need(!next.returnPending);
+ const priorVisits=new Map(previous.map(v=>[v.id,v]));
+ const after=new Map(visits.map(v=>[v.id,v]));
+ if(a.action==='rebook'){
+  need(q.state==='draft'&&same(q.days,p.days.map(d=>({...d,confirmed:false,visitId:null}))));
+  const fresh=visits.filter(v=>!priorVisits.has(v.id)).sort((a,b)=>a.day.localeCompare(b.day));
+  need(fresh.length===p.days.length);
+  for(const [i,d] of p.days.entries()){
+   const v=priorVisits.get(d.visitId),held=fresh[i];
+   need(same(after.get(v.id),{...v,state:'cancelled',revision:v.revision+1,day:null,purpose:null}));
+   need(same(held,{id:held.id,state:'proposed',revision:1,day:d.day,work:d.work,purpose:null}));
+   after.delete(held.id);after.delete(v.id);priorVisits.delete(v.id);
+  }
+ }else if(a.action==='lock'){
+  need(q.state==='locked'&&q.days.length===p.days.length);
+  for(const v of previous){
+   if(v.state!=='proposed')continue;
+   need(same(after.get(v.id),{...v,state:'cancelled',day:null,revision:v.revision+1}));
+   after.delete(v.id);priorVisits.delete(v.id);
+  }
+  q.days.forEach((d,i)=>{
+   need(same({...d,visitId:null},p.days[i])&&!priorVisits.has(d.visitId)&&
+     same(after.get(d.visitId),{id:d.visitId,day:d.day,work:d.work,purpose:null,revision:1,state:'proposed'}));
+   after.delete(d.visitId);
+  });
+ }else if(a.action==='save'||a.action==='move'){
+  const shape=d=>({day:d.day,work:d.work,crews:[...d.crews].sort()});
+  need(q.state==='draft'&&q.days.every(d=>!d.confirmed)&&same(q.days.map(shape),a.days.map(shape)));
+ }else if(a.action==='confirm'){
+  need(q.state==='draft'&&same(q.days,p.days.map(d=>d.day===a.day?{...d,confirmed:true}:d)));
+ }else need(a.action==='approve'&&q.state==='approved');
+ need(same(priorVisits,after));
+}
+
+async function command(req){
+ need(req.headers['content-type']==='application/json'&&!req.headers['content-encoding']);
+ const chunks=[];let size=0;
+ for await(const chunk of req){size+=chunk.length;need(size<=65536);chunks.push(chunk);}
+ const a=JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(Buffer.concat(chunks)));
+ if(a?.operation==='schedule')return scheduleCommand(a);
+ need(size<=4096);
+ if(a?.operation==='recordMessage'){
+   need(exact(a,'binding,channel,operation,recipient,reference,revision,sender,sentAt,visitId')&&uuid(a.visitId)&&positive(a.revision)&&
+     typeof a.binding==='string'&&/^[A-Za-z0-9_-]{43}$/.test(a.binding)&&['sms','email'].includes(a.channel)&&
+     text(a.sender,100)&&text(a.recipient,254)&&text(a.reference,160)&&text(a.sentAt,24));
+   return a;
+ }
+ need(exact(a,'binding,channel,day,operation,purpose,reference,revision,visitId,work')&&text(a.work,100)&&
+   typeof a.binding==='string'&&/^[A-Za-z0-9_-]{43}$/.test(a.binding)&&
+   a.operation==='confirm');
+ need(a.operation==='confirm'?['installation','other'].includes(a.purpose):a.purpose===null);
+ need(uuid(a.visitId)&&positive(a.revision));
+ need(a.operation==='cancel'?a.day===null:dayKey(a.day)&&a.day>=sydney.format(Date.now()));
+ need(a.operation==='confirm'?['phone','email','sms','in-person'].includes(a.channel)&&text(a.reference,160):
+   a.channel===null&&a.reference===null);
+ return a;
+}
+
+function packet(p){
+ need(exact(p,'release,scope,source,stamp,until,visits')&&uuid(p.scope)&&uuid(p.release)&&uuid(p.stamp)&&
+   digest(p.source)&&current(p.until)&&Array.isArray(p.visits));
+ const ids=new Set();
+ for(const v of p.visits){
+   need(exact(v,'day,id,purpose,revision,state,work')&&(v.purpose===null||v.state==='confirmed'&&['installation','other'].includes(v.purpose))&&uuid(v.id)&&!ids.has(v.id)&&positive(v.revision)&&
+     text(v.work,100)&&['proposed','confirmed','cancelled'].includes(v.state)&&
+     (v.state==='cancelled'?v.day===null:dayKey(v.day)));
+   ids.add(v.id);
+ }
+ return p;
+}
+
+function transition(a,before){
+ const old=before.visits.find(v=>v.id===a.visitId);
+ need(old&&old.revision===a.revision&&old.work===a.work);
+ need(a.operation==='confirm'?old.state==='proposed'&&old.day===a.day:a.operation==='cancel'&&old.state==='confirmed');
+ return after=>{
+   need(after.source!==before.source);
+   const remaining=new Map(after.visits.map(v=>[v.id,v]));
+   for(const v of before.visits)if(v!==old){
+     need(same(v,remaining.get(v.id)));remaining.delete(v.id);
+   }
+   const [changed]=remaining.values();
+   const state=a.operation==='cancel'?'cancelled':'confirmed';
+   need(remaining.size===1&&(!old||changed.id===old.id)&&changed.revision===a.revision+1&&
+     changed.purpose===a.purpose&&changed.work===a.work&&changed.day===a.day&&changed.state===state);
+ };
+}
+
+function contactRows(reply,prior,visits){
+ need(exact(reply,'contacts,release,scope,source,stamp,until')&&
+   reply.scope===prior.scope&&reply.release===prior.release&&reply.stamp===prior.stamp&&
+   current(reply.until)&&reply.until===prior.until&&reply.source===prior.source&&Array.isArray(reply.contacts));
+ // scheduleLinks has already validated the plan. During a revision the
+ // held heads remain live until relock. Draft dates never confer access.
+ const live=visits.filter(v=>v.state!=='cancelled').sort((a,b)=>a.day.localeCompare(b.day)||a.id.localeCompare(b.id));
+ need(live.length===reply.contacts.length&&live.length<=31&&
+   (!live.length||['locked','draft'].includes(prior.plan?.state)));
+ return live.map((v,i)=>{
+   need(v.state==='proposed'&&v.revision===1&&v.purpose===null||
+     v.state==='confirmed'&&v.revision>1&&v.purpose===(v.work==='Install'?'installation':'other'));
+   const row=reply.contacts[i];
+   need(exact(row,'email,phone,revision,site,visitId')&&row.visitId===v.id&&row.revision===v.revision);
+   const {visitId,revision,phone,email,site}=row;
+   need(phone===null||text(phone,30)&&/^[+0-9 ()-]{8,30}$/.test(phone)&&/^[0-9]{8,15}$/.test(phone.replace(/\D/g,'')));
+   need(email===null||text(email,254)&&/^[^\s@]+@[^\s@]+[.][^\s@]+$/.test(email));
+   need(site===null||text(site,300));
+   return {visitId,revision,phone,email,site};
+ });
+}
+export function createProjectVisits({readNative,rpc,key,db}){
+ return async function visits(req,native){
+  try{
+   const path=/^\/api\/project-visits\/([a-f0-9-]{36})\/([1-9]\d{0,9})\/1$/.exec(req.url);
+   need(path&&uuid(path[1])&&positive(+path[2])&&digest(native)&&Buffer.isBuffer(key)&&key.length===32&&
+     req.headers['sec-fetch-site']==='same-origin'&&req.headers['x-wm-visits']==='1'&&
+     (req.method==='GET'||req.method==='POST'));
+   const contactHeader=req.headers['x-wm-visit-contacts'];
+   need(contactHeader===undefined||contactHeader==='1'&&req.method==='GET');
+   const root=path[1],sv=+path[2],action=req.method==='POST'?await command(req):null;
+   const route=parseNativeRoute({method:'GET',url:'/api/job-management/'+root+'?view=jobpack&sourceVersion='+sv+'&orderVersion=1'},'https://work.invalid');
+   // The native Jobpack projection checks current release before returning its signed fields.
+   async function verify(){
+     const r=await rpc('read',[native,'native-active-read',null]),b=r?.binding;
+     need(r?.status==='ok'&&b?.id===native&&b.role==='projects'&&uuid(b.userId)&&uuid(b.providerId)&&
+       typeof b.grantVersion==='string'&&/^[1-9]\d{0,18}$/.test(b.grantVersion)&&
+       current(b.expiresAt)&&current(b.providerExpiresAt)&&(b.authExpiresAt===null||current(b.authExpiresAt)));
+     const access=await readNative(native,route),record=access?.output?.record;
+     need(current(access?.until)&&record?.id===root&&record.sourceVersion===sv&&record.orderVersion===1&&
+       (!Object.hasOwn(record,'releaseCurrent')||record.releaseCurrent===true));
+     return {binding:b,record,until:Math.min(b.expiresAt,b.providerExpiresAt,b.authExpiresAt??Infinity,access.until)};
+   }
+   const original=await verify(),b=original.binding;
+   if(contactHeader)need(b.actor===b.userId);
+   const args=[native,b.userId,b.providerId,root,sv];
+   const sign=(p,plan)=>createHmac('sha256',key).update(JSON.stringify(['project-schedule-hold-v1',plan.activeLock,plan.returnPending,plan.daysAllowed,plan.requiredWork,args,b.grantVersion,1,
+     p.scope,p.release,p.stamp,p.source,plan.source,p.until,original.until])).digest('base64url');
+   const result=await db.transaction(async tx=>{
+     async function run(c={action:'read'},expected=null){
+       const raw=await tx.projectVisits([...args,'schedule',null,null,null,JSON.stringify(c),null,null,expected]);
+       const {visits,visitSource,...schedule}=raw;
+       const {release,scope,stamp,until}=schedule;
+       const currentVisits=packet({release,scope,stamp,until,source:visitSource,visits});
+       const available=c.action==='availability';
+       schedulePacket(schedule,available);
+       scheduleLinks(schedule.plan,visits,schedule);
+       verifyActiveLock(schedule,visits);
+       const {crews,fullDay,...snapshot}=schedule;
+       return {snapshot,currentVisits,crews,fullDay};
+     }
+     const {snapshot:prior,currentVisits:before}=await run();
+     const scoped=p=>p.scope===before.scope&&p.release===before.release&&p.stamp===before.stamp&&p.until===before.until;
+     let receipt=before,expected=prior,availability=null;
+     if(action){
+       need(current(original.until)&&timingSafeEqual(Buffer.from(action.binding),Buffer.from(sign(before,prior))));
+       if(action.operation==='schedule'){
+         const c=action.command;
+         scheduleIntent(c,prior,before.visits);
+         const reply=await run(c,c.action==='availability'?null:prior.source);
+         receipt=reply.currentVisits;
+         expected=reply.snapshot;
+         need(scoped(receipt));sameAllowance(prior,expected);
+         scheduleResult(c,prior,expected,before.visits,receipt.visits);
+         if(c.action==='availability')availability={crews:reply.crews,fullDay:reply.fullDay};
+       }else if(action.operation==='recordMessage'){
+         need(before.visits.some(v=>v.id===action.visitId&&v.revision===action.revision&&v.state==='confirmed'));
+       }else{
+         const {operation,visitId,revision,day,work,channel,reference}=action;
+         need(prior.plan?.state==='locked'&&prior.plan.days.some(d=>d.visitId===visitId));
+         if(operation==='confirm')need(customerWindow(day,sydney.format(Date.now()))&&action.purpose===(work==='Install'?'installation':'other'));
+         const check=transition(action,before);
+         receipt=packet(await tx.projectVisits([...args,operation==='confirm'?'confirm-'+action.purpose:operation,visitId,revision,day,work,channel,reference,before.source]));
+         need(scoped(receipt));check(receipt);
+       }
+     }
+     const message=action?.operation==='recordMessage'?(({binding,operation,...record})=>record)(action):null;
+     const log=d=>tx.bookingLog([...args,receipt.source,d?JSON.stringify(d):null]);
+     const messages=receipt.visits.some(v=>v.state==='confirmed')?await log(message):[];
+     need(Array.isArray(messages)&&messages.length<=receipt.visits.length*2);
+     const seen=new Set();
+     for(const m of messages){
+       need(exact(m,'channel,reference,revision,sender,sentAt,visitId')&&['email','sms'].includes(m.channel)&&
+          receipt.visits.some(v=>v.id===m.visitId&&v.revision===m.revision&&v.state==='confirmed')&&
+          text(m.sender,100)&&text(m.reference,160)&&text(m.sentAt,24)&&new Date(m.sentAt).toJSON()===m.sentAt&&
+          !seen.has(m.visitId+m.channel));
+       seen.add(m.visitId+m.channel);
+     }
+     if(message){
+       const {recipient,...visible}=message;
+       need(messages.some(m=>same(m,visible))&&same(messages,await log(null)));
+     }
+     let contacts;
+     if(contactHeader){
+       need(prior.activeLock&&current(original.until)&&current(prior.until));
+       const reply=await tx.projectVisits([...args,'schedule',null,null,null,JSON.stringify({action:'contacts'}),null,null,prior.source]);
+       contacts=contactRows(reply,prior,before.visits);
+     }
+     need(same(original,await verify()));
+     const {snapshot:next,currentVisits:after}=await run();
+     sameAllowance(prior,next);
+     need(scoped(after)&&same(receipt,after)&&same(expected.plan,next.plan)&&expected.returnPending===next.returnPending&&expected.activeLock===next.activeLock);
+     if(action?.operation==='confirm'||action?.operation==='cancel')need(prior.source!==next.source);
+     else need(expected.source===next.source);
+     const until=Math.min(original.until,after.until);
+     need(current(until));
+     return {output:{binding:sign(after,next),visits:after.visits,messages,plan:next.plan,daysAllowed:next.daysAllowed,requiredWork:next.requiredWork,returnPending:next.returnPending,activeLock:next.activeLock,
+       ...(contactHeader?{contacts,contactsUntil:until}:{}),
+       ...(availability??{})},until,finance:false};
+   });
+   need(current(result.until));return result;
+  }catch{throw new AccessError(403,'Project visits unavailable.');}
+ };
+}

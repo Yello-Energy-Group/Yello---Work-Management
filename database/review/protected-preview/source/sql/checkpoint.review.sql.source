@@ -1,0 +1,608 @@
+-- Operator only, after pausing every writer. Never store the expected value in the backup.
+-- Compare with the latest independently retained result before enabling either application.
+-- Excludes CRM sign-in sessions, provider Auth and external storage.
+begin isolation level repeatable read read only;
+set local search_path=pg_catalog,pg_temp;
+set local row_security=off;
+set local timezone='UTC';
+set local datestyle='ISO, YMD';
+set local intervalstyle='iso_8601';
+set local bytea_output='hex';
+set local extra_float_digits=3;
+set local statement_timeout='120s';
+with ledger as (
+ select false as counter,'wm_access.electrical_expiry' as resource,count(*) as n,
+   encode(sha256(convert_to(coalesce(string_agg(h,'' order by h collate "C"),''),'UTF8')),'hex') as digest
+ from (select encode(sha256(convert_to(to_jsonb(t)::text,'UTF8')),'hex') as h from wm_access.electrical_expiry as t) d
+ union all
+ select false as counter,'wm_access.electrical_reissue' as resource,count(*) as n,
+   encode(sha256(convert_to(coalesce(string_agg(h,'' order by h collate "C"),''),'UTF8')),'hex') as digest
+ from (select encode(sha256(convert_to(to_jsonb(t)::text,'UTF8')),'hex') as h from wm_access.electrical_reissue as t) d
+ union all
+ select false as counter,'wm_access.electrical_rematch' as resource,count(*) as n,
+   encode(sha256(convert_to(coalesce(string_agg(h,'' order by h collate "C"),''),'UTF8')),'hex') as digest
+ from (select encode(sha256(convert_to(to_jsonb(t)::text,'UTF8')),'hex') as h from wm_access.electrical_rematch as t) d
+ union all
+ select false as counter,'wm_access.grid_application_expiry' as resource,count(*) as n,
+   encode(sha256(convert_to(coalesce(string_agg(h,'' order by h collate "C"),''),'UTF8')),'hex') as digest
+ from (select encode(sha256(convert_to(to_jsonb(t)::text,'UTF8')),'hex') as h from wm_access.grid_application_expiry as t) d
+ union all
+ select false as counter,'wm_access.grid_application_resume' as resource,count(*) as n,
+   encode(sha256(convert_to(coalesce(string_agg(h,'' order by h collate "C"),''),'UTF8')),'hex') as digest
+ from (select encode(sha256(convert_to(to_jsonb(t)::text,'UTF8')),'hex') as h from wm_access.grid_application_resume as t) d
+ union all
+ select false as counter,'wm_access.systems_assignment_log' as resource,count(*) as n,
+   encode(sha256(convert_to(coalesce(string_agg(h,'' order by h collate "C"),''),'UTF8')),'hex') as digest
+ from (select encode(sha256(convert_to(to_jsonb(t)::text,'UTF8')),'hex') as h from wm_access.systems_assignment_log as t) d
+ union all
+ select false as counter,'wm_access.preinstall_assignment_log' as resource,count(*) as n,
+   encode(sha256(convert_to(coalesce(string_agg(h,'' order by h collate "C"),''),'UTF8')),'hex') as digest
+ from (select encode(sha256(convert_to(to_jsonb(t)::text,'UTF8')),'hex') as h from wm_access.preinstall_assignment_log as t) d
+ union all
+ select false as counter,'wm_access.payment_assignment_log' as resource,count(*) as n,
+   encode(sha256(convert_to(coalesce(string_agg(h,'' order by h collate "C"),''),'UTF8')),'hex') as digest
+ from (select encode(sha256(convert_to(to_jsonb(t)::text,'UTF8')),'hex') as h from wm_access.payment_assignment_log as t) d
+ union all
+ select false as counter,'wm_access.job_assignment_log' as resource,count(*) as n,
+   encode(sha256(convert_to(coalesce(string_agg(h,'' order by h collate "C"),''),'UTF8')),'hex') as digest
+ from (select encode(sha256(convert_to(to_jsonb(t)::text,'UTF8')),'hex') as h from wm_access.job_assignment_log as t) d
+ union all
+ select false as counter,'wm_access.stock_assignment_log' as resource,count(*) as n,
+   encode(sha256(convert_to(coalesce(string_agg(h,'' order by h collate "C"),''),'UTF8')),'hex') as digest
+ from (select encode(sha256(convert_to(to_jsonb(t)::text,'UTF8')),'hex') as h from wm_access.stock_assignment_log as t) d
+ union all
+ select false as counter,'wm_access.operations_assignment_log' as resource,count(*) as n,
+   encode(sha256(convert_to(coalesce(string_agg(h,'' order by h collate "C"),''),'UTF8')),'hex') as digest
+ from (select encode(sha256(convert_to(to_jsonb(t)::text,'UTF8')),'hex') as h from wm_access.operations_assignment_log as t) d
+ union all
+ select false as counter,'wm_endpoint.replacement_hold' as resource,count(*) as n,
+   encode(sha256(convert_to(coalesce(string_agg(h,'' order by h collate "C"),''),'UTF8')),'hex') as digest
+ from (select encode(sha256(convert_to(to_jsonb(t)::text,'UTF8')),'hex') as h from wm_endpoint.replacement_hold as t) d
+ union all
+ select false as counter,'wm_endpoint.admin_routine_expiry' as resource,count(*) as n,
+   encode(sha256(convert_to(coalesce(string_agg(h,'' order by h collate "C"),''),'UTF8')),'hex') as digest
+ from (select encode(sha256(convert_to(to_jsonb(t)::text,'UTF8')),'hex') as h from wm_endpoint.admin_routine_expiry as t) d
+ union all
+ select false as counter,'wm_endpoint.admin_recheck_round' as resource,count(*) as n,
+   encode(sha256(convert_to(coalesce(string_agg(h,'' order by h collate "C"),''),'UTF8')),'hex') as digest
+ from (select encode(sha256(convert_to(to_jsonb(t)::text,'UTF8')),'hex') as h from wm_endpoint.admin_recheck_round as t) d
+ union all
+ select false as counter,'wm_endpoint.admin_recheck_event' as resource,count(*) as n,
+   encode(sha256(convert_to(coalesce(string_agg(h,'' order by h collate "C"),''),'UTF8')),'hex') as digest
+ from (select encode(sha256(convert_to(to_jsonb(t)::text,'UTF8')),'hex') as h from wm_endpoint.admin_recheck_event as t) d
+ union all
+ select false as counter,'wm_access.admin_assignment_designation' as resource,count(*) as n,
+   encode(sha256(convert_to(coalesce(string_agg(h,'' order by h collate "C"),''),'UTF8')),'hex') as digest
+ from (select encode(sha256(convert_to(to_jsonb(t)::text,'UTF8')),'hex') as h from wm_access.admin_assignment_designation as t) d
+ union all
+ select false as counter,'wm_access.admin_assignment_log' as resource,count(*) as n,
+   encode(sha256(convert_to(coalesce(string_agg(h,'' order by h collate "C"),''),'UTF8')),'hex') as digest
+ from (select encode(sha256(convert_to(to_jsonb(t)::text,'UTF8')),'hex') as h from wm_access.admin_assignment_log as t) d
+ union all
+ select false as counter,'wm_access.assignment_designation' as resource,count(*) as n,
+   encode(sha256(convert_to(coalesce(string_agg(h,'' order by h collate "C"),''),'UTF8')),'hex') as digest
+ from (select encode(sha256(convert_to(to_jsonb(t)::text,'UTF8')),'hex') as h from wm_access.assignment_designation as t) d
+ union all
+ select false as counter,'wm_access.assignment_review_log' as resource,count(*) as n,
+   encode(sha256(convert_to(coalesce(string_agg(h,'' order by h collate "C"),''),'UTF8')),'hex') as digest
+ from (select encode(sha256(convert_to(to_jsonb(t)::text,'UTF8')),'hex') as h from wm_access.assignment_review_log as t) d
+ union all
+ select false as counter,'wm_access.close_reviewer' as resource,count(*) as n,
+   encode(sha256(convert_to(coalesce(string_agg(h,'' order by h collate "C"),''),'UTF8')),'hex') as digest
+ from (select encode(sha256(convert_to(to_jsonb(t)::text,'UTF8')),'hex') as h from wm_access.close_reviewer as t) d
+ union all
+ select false as counter,'wm_endpoint.job_closure' as resource,count(*) as n,
+   encode(sha256(convert_to(coalesce(string_agg(h,'' order by h collate "C"),''),'UTF8')),'hex') as digest
+ from (select encode(sha256(convert_to(to_jsonb(t)::text,'UTF8')),'hex') as h from wm_endpoint.job_closure as t) d
+ union all
+ select false as counter,'public.yello_qa_booked_payments' as resource,count(*) as n,
+   encode(sha256(convert_to(coalesce(string_agg(h,'' order by h collate "C"),''),'UTF8')),'hex') as digest
+ from (select encode(sha256(convert_to(to_jsonb(t)::text,'UTF8')),'hex') as h from public.yello_qa_booked_payments as t) d
+ union all
+ select false as counter,'public.yello_rep_leads' as resource,count(*) as n,
+   encode(sha256(convert_to(coalesce(string_agg(h,'' order by h collate "C"),''),'UTF8')),'hex') as digest
+ from (select encode(sha256(convert_to(to_jsonb(t)::text,'UTF8')),'hex') as h from public.yello_rep_leads as t) d
+ union all
+ select false as counter,'public.yello_rep_memberships' as resource,count(*) as n,
+   encode(sha256(convert_to(coalesce(string_agg(h,'' order by h collate "C"),''),'UTF8')),'hex') as digest
+ from (select encode(sha256(convert_to(to_jsonb(t)::text,'UTF8')),'hex') as h from public.yello_rep_memberships as t) d
+ union all
+ select false as counter,'sales_intake.contract_continuity' as resource,count(*) as n,
+   encode(sha256(convert_to(coalesce(string_agg(h,'' order by h collate "C"),''),'UTF8')),'hex') as digest
+ from (select encode(sha256(convert_to(to_jsonb(t)::text,'UTF8')),'hex') as h from sales_intake.contract_continuity as t) d
+ union all
+ select false as counter,'sales_intake.assignment' as resource,count(*) as n,
+   encode(sha256(convert_to(coalesce(string_agg(h,'' order by h collate "C"),''),'UTF8')),'hex') as digest
+ from (select encode(sha256(convert_to(to_jsonb(t)::text,'UTF8')),'hex') as h from sales_intake.assignment as t) d
+ union all
+ select false as counter,'sales_intake.contract_stage' as resource,count(*) as n,
+   encode(sha256(convert_to(coalesce(string_agg(h,'' order by h collate "C"),''),'UTF8')),'hex') as digest
+ from (select encode(sha256(convert_to(to_jsonb(t)::text,'UTF8')),'hex') as h from sales_intake.contract_stage as t) d
+ union all
+ select false as counter,'sales_intake.decision' as resource,count(*) as n,
+   encode(sha256(convert_to(coalesce(string_agg(h,'' order by h collate "C"),''),'UTF8')),'hex') as digest
+ from (select encode(sha256(convert_to(to_jsonb(t)::text,'UTF8')),'hex') as h from sales_intake.decision as t) d
+ union all
+ select false as counter,'sales_intake.declaration' as resource,count(*) as n,
+   encode(sha256(convert_to(coalesce(string_agg(h,'' order by h collate "C"),''),'UTF8')),'hex') as digest
+ from (select encode(sha256(convert_to(to_jsonb(t)::text,'UTF8')),'hex') as h from sales_intake.declaration as t) d
+ union all
+ select false as counter,'sales_intake.lead_created' as resource,count(*) as n,
+   encode(sha256(convert_to(coalesce(string_agg(h,'' order by h collate "C"),''),'UTF8')),'hex') as digest
+ from (select encode(sha256(convert_to(to_jsonb(t)::text,'UTF8')),'hex') as h from sales_intake.lead_created as t) d
+ union all
+ select false as counter,'sales_intake.lead_form_trial' as resource,count(*) as n,
+   encode(sha256(convert_to(coalesce(string_agg(h,'' order by h collate "C"),''),'UTF8')),'hex') as digest
+ from (select encode(sha256(convert_to(to_jsonb(t)::text,'UTF8')),'hex') as h from sales_intake.lead_form_trial as t) d
+ union all
+ select false as counter,'sales_intake.lead_profile' as resource,count(*) as n,
+   encode(sha256(convert_to(coalesce(string_agg(h,'' order by h collate "C"),''),'UTF8')),'hex') as digest
+ from (select encode(sha256(convert_to(to_jsonb(t)::text,'UTF8')),'hex') as h from sales_intake.lead_profile as t) d
+ union all
+ select false as counter,'sales_intake.management_scope' as resource,count(*) as n,
+   encode(sha256(convert_to(coalesce(string_agg(h,'' order by h collate "C"),''),'UTF8')),'hex') as digest
+ from (select encode(sha256(convert_to(to_jsonb(t)::text,'UTF8')),'hex') as h from sales_intake.management_scope as t) d
+ union all
+ select false as counter,'sales_intake.pdf_attestation' as resource,count(*) as n,
+   encode(sha256(convert_to(coalesce(string_agg(h,'' order by h collate "C"),''),'UTF8')),'hex') as digest
+ from (select encode(sha256(convert_to(to_jsonb(t)::text,'UTF8')),'hex') as h from sales_intake.pdf_attestation as t) d
+ union all
+ select false as counter,'sales_intake.pdf_candidate' as resource,count(*) as n,
+   encode(sha256(convert_to(coalesce(string_agg(h,'' order by h collate "C"),''),'UTF8')),'hex') as digest
+ from (select encode(sha256(convert_to(to_jsonb(t)::text,'UTF8')),'hex') as h from sales_intake.pdf_candidate as t) d
+ union all
+ select false as counter,'sales_intake.qa_monday_preflight' as resource,count(*) as n,
+   encode(sha256(convert_to(coalesce(string_agg(h,'' order by h collate "C"),''),'UTF8')),'hex') as digest
+ from (select encode(sha256(convert_to(to_jsonb(t)::text,'UTF8')),'hex') as h from sales_intake.qa_monday_preflight as t) d
+ union all
+ select false as counter,'sales_intake.receipt' as resource,count(*) as n,
+   encode(sha256(convert_to(coalesce(string_agg(h,'' order by h collate "C"),''),'UTF8')),'hex') as digest
+ from (select encode(sha256(convert_to(to_jsonb(t)::text,'UTF8')),'hex') as h from sales_intake.receipt as t) d
+ union all
+ select false as counter,'sales_intake.rep_contract' as resource,count(*) as n,
+   encode(sha256(convert_to(coalesce(string_agg(h,'' order by h collate "C"),''),'UTF8')),'hex') as digest
+ from (select encode(sha256(convert_to(to_jsonb(t)::text,'UTF8')),'hex') as h from sales_intake.rep_contract as t) d
+ union all
+ select false as counter,'sales_intake.rep_verification' as resource,count(*) as n,
+   encode(sha256(convert_to(coalesce(string_agg(h,'' order by h collate "C"),''),'UTF8')),'hex') as digest
+ from (select encode(sha256(convert_to(to_jsonb(t)::text,'UTF8')),'hex') as h from sales_intake.rep_verification as t) d
+ union all
+ select false as counter,'sales_intake.review_assignment_log' as resource,count(*) as n,
+   encode(sha256(convert_to(coalesce(string_agg(h,'' order by h collate "C"),''),'UTF8')),'hex') as digest
+ from (select encode(sha256(convert_to(to_jsonb(t)::text,'UTF8')),'hex') as h from sales_intake.review_assignment_log as t) d
+ union all
+ select false as counter,'sales_intake.review_designation' as resource,count(*) as n,
+   encode(sha256(convert_to(coalesce(string_agg(h,'' order by h collate "C"),''),'UTF8')),'hex') as digest
+ from (select encode(sha256(convert_to(to_jsonb(t)::text,'UTF8')),'hex') as h from sales_intake.review_designation as t) d
+ union all
+ select false as counter,'sales_intake.sale' as resource,count(*) as n,
+   encode(sha256(convert_to(coalesce(string_agg(h,'' order by h collate "C"),''),'UTF8')),'hex') as digest
+ from (select encode(sha256(convert_to(to_jsonb(t)::text,'UTF8')),'hex') as h from sales_intake.sale as t) d
+ union all
+ select false as counter,'sales_intake.signed_submission' as resource,count(*) as n,
+   encode(sha256(convert_to(coalesce(string_agg(h,'' order by h collate "C"),''),'UTF8')),'hex') as digest
+ from (select encode(sha256(convert_to(to_jsonb(t)::text,'UTF8')),'hex') as h from sales_intake.signed_submission as t) d
+ union all
+ select false as counter,'sales_intake.staff_deal_activity' as resource,count(*) as n,
+   encode(sha256(convert_to(coalesce(string_agg(h,'' order by h collate "C"),''),'UTF8')),'hex') as digest
+ from (select encode(sha256(convert_to(to_jsonb(t)::text,'UTF8')),'hex') as h from sales_intake.staff_deal_activity as t) d
+ union all
+ select false as counter,'sales_intake.staff_lead_origin' as resource,count(*) as n,
+   encode(sha256(convert_to(coalesce(string_agg(h,'' order by h collate "C"),''),'UTF8')),'hex') as digest
+ from (select encode(sha256(convert_to(to_jsonb(t)::text,'UTF8')),'hex') as h from sales_intake.staff_lead_origin as t) d
+ union all
+ select false as counter,'sales_intake.staff_lead_scope' as resource,count(*) as n,
+   encode(sha256(convert_to(coalesce(string_agg(h,'' order by h collate "C"),''),'UTF8')),'hex') as digest
+ from (select encode(sha256(convert_to(to_jsonb(t)::text,'UTF8')),'hex') as h from sales_intake.staff_lead_scope as t) d
+ union all
+ select false as counter,'sales_intake.staff_numbering' as resource,count(*) as n,
+   encode(sha256(convert_to(coalesce(string_agg(h,'' order by h collate "C"),''),'UTF8')),'hex') as digest
+ from (select encode(sha256(convert_to(to_jsonb(t)::text,'UTF8')),'hex') as h from sales_intake.staff_numbering as t) d
+ union all
+ select false as counter,'sales_intake.staff_qualified_deal' as resource,count(*) as n,
+   encode(sha256(convert_to(coalesce(string_agg(h,'' order by h collate "C"),''),'UTF8')),'hex') as digest
+ from (select encode(sha256(convert_to(to_jsonb(t)::text,'UTF8')),'hex') as h from sales_intake.staff_qualified_deal as t) d
+ union all
+ select false as counter,'sales_intake.support_review' as resource,count(*) as n,
+   encode(sha256(convert_to(coalesce(string_agg(h,'' order by h collate "C"),''),'UTF8')),'hex') as digest
+ from (select encode(sha256(convert_to(to_jsonb(t)::text,'UTF8')),'hex') as h from sales_intake.support_review as t) d
+ union all
+ select false as counter,'wm_access.accounts_retirement' as resource,count(*) as n,
+   encode(sha256(convert_to(coalesce(string_agg(h,'' order by h collate "C"),''),'UTF8')),'hex') as digest
+ from (select encode(sha256(convert_to(to_jsonb(t)::text,'UTF8')),'hex') as h from wm_access.accounts_retirement as t) d
+ union all
+ select false as counter,'wm_access.accounts_scope' as resource,count(*) as n,
+   encode(sha256(convert_to(coalesce(string_agg(h,'' order by h collate "C"),''),'UTF8')),'hex') as digest
+ from (select encode(sha256(convert_to(to_jsonb(t)::text,'UTF8')),'hex') as h from wm_access.accounts_scope as t) d
+ union all
+ select false as counter,'wm_access.finance_assignment' as resource,count(*) as n,
+   encode(sha256(convert_to(coalesce(string_agg(h,'' order by h collate "C"),''),'UTF8')),'hex') as digest
+ from (select encode(sha256(convert_to(to_jsonb(t)::text,'UTF8')),'hex') as h from wm_access.finance_assignment as t) d
+ union all
+ select false as counter,'wm_access.funds_authority' as resource,count(*) as n,
+   encode(sha256(convert_to(coalesce(string_agg(h,'' order by h collate "C"),''),'UTF8')),'hex') as digest
+ from (select encode(sha256(convert_to(to_jsonb(t)::text,'UTF8')),'hex') as h from wm_access.funds_authority as t) d
+ union all
+ select false as counter,'wm_access.funds_retirement' as resource,count(*) as n,
+   encode(sha256(convert_to(coalesce(string_agg(h,'' order by h collate "C"),''),'UTF8')),'hex') as digest
+ from (select encode(sha256(convert_to(to_jsonb(t)::text,'UTF8')),'hex') as h from wm_access.funds_retirement as t) d
+ union all
+ select false as counter,'wm_access.grid_confirmation_end' as resource,count(*) as n,
+   encode(sha256(convert_to(coalesce(string_agg(h,'' order by h collate "C"),''),'UTF8')),'hex') as digest
+ from (select encode(sha256(convert_to(to_jsonb(t)::text,'UTF8')),'hex') as h from wm_access.grid_confirmation_end as t) d
+ union all
+ select false as counter,'wm_access.grid_confirmation_scope' as resource,count(*) as n,
+   encode(sha256(convert_to(coalesce(string_agg(h,'' order by h collate "C"),''),'UTF8')),'hex') as digest
+ from (select encode(sha256(convert_to(to_jsonb(t)::text,'UTF8')),'hex') as h from wm_access.grid_confirmation_scope as t) d
+ union all
+ select false as counter,'wm_access.lead_assignment' as resource,count(*) as n,
+   encode(sha256(convert_to(coalesce(string_agg(h,'' order by h collate "C"),''),'UTF8')),'hex') as digest
+ from (select encode(sha256(convert_to(to_jsonb(t)::text,'UTF8')),'hex') as h from wm_access.lead_assignment as t) d
+ union all
+ select false as counter,'wm_access.ledger_authority' as resource,count(*) as n,
+   encode(sha256(convert_to(coalesce(string_agg(h,'' order by h collate "C"),''),'UTF8')),'hex') as digest
+ from (select encode(sha256(convert_to(to_jsonb(t)::text,'UTF8')),'hex') as h from wm_access.ledger_authority as t) d
+ union all
+ select false as counter,'wm_access.meter_end' as resource,count(*) as n,
+   encode(sha256(convert_to(coalesce(string_agg(h,'' order by h collate "C"),''),'UTF8')),'hex') as digest
+ from (select encode(sha256(convert_to(to_jsonb(t)::text,'UTF8')),'hex') as h from wm_access.meter_end as t) d
+ union all
+ select false as counter,'wm_access.meter_scope' as resource,count(*) as n,
+   encode(sha256(convert_to(coalesce(string_agg(h,'' order by h collate "C"),''),'UTF8')),'hex') as digest
+ from (select encode(sha256(convert_to(to_jsonb(t)::text,'UTF8')),'hex') as h from wm_access.meter_scope as t) d
+ union all
+ select false as counter,'wm_access.payment' as resource,count(*) as n,
+   encode(sha256(convert_to(coalesce(string_agg(h,'' order by h collate "C"),''),'UTF8')),'hex') as digest
+ from (select encode(sha256(convert_to(to_jsonb(t)::text,'UTF8')),'hex') as h from wm_access.payment as t) d
+ union all
+ select false as counter,'wm_access.record' as resource,count(*) as n,
+   encode(sha256(convert_to(coalesce(string_agg(h,'' order by h collate "C"),''),'UTF8')),'hex') as digest
+ from (select encode(sha256(convert_to(to_jsonb(t)::text,'UTF8')),'hex') as h from wm_access.record as t) d
+ union all
+ select false as counter,'wm_access.reviewer' as resource,count(*) as n,
+   encode(sha256(convert_to(coalesce(string_agg(h,'' order by h collate "C"),''),'UTF8')),'hex') as digest
+ from (select encode(sha256(convert_to(to_jsonb(t)::text,'UTF8')),'hex') as h from wm_access.reviewer as t) d
+ union all
+ select false as counter,'wm_endpoint.accounts_event' as resource,count(*) as n,
+   encode(sha256(convert_to(coalesce(string_agg(h,'' order by h collate "C"),''),'UTF8')),'hex') as digest
+ from (select encode(sha256(convert_to(to_jsonb(t)::text,'UTF8')),'hex') as h from wm_endpoint.accounts_event as t) d
+ union all
+ select false as counter,'wm_endpoint.activity' as resource,count(*) as n,
+   encode(sha256(convert_to(coalesce(string_agg(h,'' order by h collate "C"),''),'UTF8')),'hex') as digest
+ from (select encode(sha256(convert_to(to_jsonb(t)::text,'UTF8')),'hex') as h from wm_endpoint.activity as t) d
+ union all
+ select false as counter,'wm_endpoint.admin_correction_event' as resource,count(*) as n,
+   encode(sha256(convert_to(coalesce(string_agg(h,'' order by h collate "C"),''),'UTF8')),'hex') as digest
+ from (select encode(sha256(convert_to(to_jsonb(t)::text,'UTF8')),'hex') as h from wm_endpoint.admin_correction_event as t) d
+ union all
+ select false as counter,'wm_endpoint.admin_correction_origin' as resource,count(*) as n,
+   encode(sha256(convert_to(coalesce(string_agg(h,'' order by h collate "C"),''),'UTF8')),'hex') as digest
+ from (select encode(sha256(convert_to(to_jsonb(t)::text,'UTF8')),'hex') as h from wm_endpoint.admin_correction_origin as t) d
+ union all
+ select false as counter,'wm_endpoint.admin_final_revocation' as resource,count(*) as n,
+   encode(sha256(convert_to(coalesce(string_agg(h,'' order by h collate "C"),''),'UTF8')),'hex') as digest
+ from (select encode(sha256(convert_to(to_jsonb(t)::text,'UTF8')),'hex') as h from wm_endpoint.admin_final_revocation as t) d
+ union all
+ select false as counter,'wm_endpoint.admin_final_scope' as resource,count(*) as n,
+   encode(sha256(convert_to(coalesce(string_agg(h,'' order by h collate "C"),''),'UTF8')),'hex') as digest
+ from (select encode(sha256(convert_to(to_jsonb(t)::text,'UTF8')),'hex') as h from wm_endpoint.admin_final_scope as t) d
+ union all
+ select false as counter,'wm_endpoint.admin_order_event' as resource,count(*) as n,
+   encode(sha256(convert_to(coalesce(string_agg(h,'' order by h collate "C"),''),'UTF8')),'hex') as digest
+ from (select encode(sha256(convert_to(to_jsonb(t)::text,'UTF8')),'hex') as h from wm_endpoint.admin_order_event as t) d
+ union all
+ select false as counter,'wm_endpoint.admin_order_revocation' as resource,count(*) as n,
+   encode(sha256(convert_to(coalesce(string_agg(h,'' order by h collate "C"),''),'UTF8')),'hex') as digest
+ from (select encode(sha256(convert_to(to_jsonb(t)::text,'UTF8')),'hex') as h from wm_endpoint.admin_order_revocation as t) d
+ union all
+ select false as counter,'wm_endpoint.admin_order_scope' as resource,count(*) as n,
+   encode(sha256(convert_to(coalesce(string_agg(h,'' order by h collate "C"),''),'UTF8')),'hex') as digest
+ from (select encode(sha256(convert_to(to_jsonb(t)::text,'UTF8')),'hex') as h from wm_endpoint.admin_order_scope as t) d
+ union all
+ select false as counter,'wm_endpoint.amendment_correction' as resource,count(*) as n,
+   encode(sha256(convert_to(coalesce(string_agg(h,'' order by h collate "C"),''),'UTF8')),'hex') as digest
+ from (select encode(sha256(convert_to(to_jsonb(t)::text,'UTF8')),'hex') as h from wm_endpoint.amendment_correction as t) d
+ union all
+ select false as counter,'wm_endpoint.amendment_document' as resource,count(*) as n,
+   encode(sha256(convert_to(coalesce(string_agg(h,'' order by h collate "C"),''),'UTF8')),'hex') as digest
+ from (select encode(sha256(convert_to(to_jsonb(t)::text,'UTF8')),'hex') as h from wm_endpoint.amendment_document as t) d
+ union all
+ select false as counter,'wm_endpoint.amendment_evidence' as resource,count(*) as n,
+   encode(sha256(convert_to(coalesce(string_agg(h,'' order by h collate "C"),''),'UTF8')),'hex') as digest
+ from (select encode(sha256(convert_to(to_jsonb(t)::text,'UTF8')),'hex') as h from wm_endpoint.amendment_evidence as t) d
+ union all
+ select false as counter,'wm_endpoint.amendment_receipt' as resource,count(*) as n,
+   encode(sha256(convert_to(coalesce(string_agg(h,'' order by h collate "C"),''),'UTF8')),'hex') as digest
+ from (select encode(sha256(convert_to(to_jsonb(t)::text,'UTF8')),'hex') as h from wm_endpoint.amendment_receipt as t) d
+ union all
+ select false as counter,'wm_endpoint.amendment_resolution' as resource,count(*) as n,
+   encode(sha256(convert_to(coalesce(string_agg(h,'' order by h collate "C"),''),'UTF8')),'hex') as digest
+ from (select encode(sha256(convert_to(to_jsonb(t)::text,'UTF8')),'hex') as h from wm_endpoint.amendment_resolution as t) d
+ union all
+ select false as counter,'wm_endpoint.amendment_response' as resource,count(*) as n,
+   encode(sha256(convert_to(coalesce(string_agg(h,'' order by h collate "C"),''),'UTF8')),'hex') as digest
+ from (select encode(sha256(convert_to(to_jsonb(t)::text,'UTF8')),'hex') as h from wm_endpoint.amendment_response as t) d
+ union all
+ select false as counter,'wm_endpoint.amendment_revocation' as resource,count(*) as n,
+   encode(sha256(convert_to(coalesce(string_agg(h,'' order by h collate "C"),''),'UTF8')),'hex') as digest
+ from (select encode(sha256(convert_to(to_jsonb(t)::text,'UTF8')),'hex') as h from wm_endpoint.amendment_revocation as t) d
+ union all
+ select false as counter,'wm_endpoint.amendment_scope' as resource,count(*) as n,
+   encode(sha256(convert_to(coalesce(string_agg(h,'' order by h collate "C"),''),'UTF8')),'hex') as digest
+ from (select encode(sha256(convert_to(to_jsonb(t)::text,'UTF8')),'hex') as h from wm_endpoint.amendment_scope as t) d
+ union all
+ select false as counter,'wm_endpoint.amendment_step' as resource,count(*) as n,
+   encode(sha256(convert_to(coalesce(string_agg(h,'' order by h collate "C"),''),'UTF8')),'hex') as digest
+ from (select encode(sha256(convert_to(to_jsonb(t)::text,'UTF8')),'hex') as h from wm_endpoint.amendment_step as t) d
+ union all
+ select false as counter,'wm_endpoint.amendment_view' as resource,count(*) as n,
+   encode(sha256(convert_to(coalesce(string_agg(h,'' order by h collate "C"),''),'UTF8')),'hex') as digest
+ from (select encode(sha256(convert_to(to_jsonb(t)::text,'UTF8')),'hex') as h from wm_endpoint.amendment_view as t) d
+ union all
+ select false as counter,'wm_endpoint.booking_message' as resource,count(*) as n,
+   encode(sha256(convert_to(coalesce(string_agg(h,'' order by h collate "C"),''),'UTF8')),'hex') as digest
+ from (select encode(sha256(convert_to(to_jsonb(t)::text,'UTF8')),'hex') as h from wm_endpoint.booking_message as t) d
+ union all
+ select false as counter,'wm_endpoint.bridge_authority' as resource,count(*) as n,
+   encode(sha256(convert_to(coalesce(string_agg(h,'' order by h collate "C"),''),'UTF8')),'hex') as digest
+ from (select encode(sha256(convert_to(to_jsonb(t)::text,'UTF8')),'hex') as h from wm_endpoint.bridge_authority as t) d
+ union all
+ select false as counter,'wm_endpoint.bridge_confirmation' as resource,count(*) as n,
+   encode(sha256(convert_to(coalesce(string_agg(h,'' order by h collate "C"),''),'UTF8')),'hex') as digest
+ from (select encode(sha256(convert_to(to_jsonb(t)::text,'UTF8')),'hex') as h from wm_endpoint.bridge_confirmation as t) d
+ union all
+ select false as counter,'wm_endpoint.bridge_evidence' as resource,count(*) as n,
+   encode(sha256(convert_to(coalesce(string_agg(h,'' order by h collate "C"),''),'UTF8')),'hex') as digest
+ from (select encode(sha256(convert_to(to_jsonb(t)::text,'UTF8')),'hex') as h from wm_endpoint.bridge_evidence as t) d
+ union all
+ select false as counter,'wm_endpoint.bridge_revision' as resource,count(*) as n,
+   encode(sha256(convert_to(coalesce(string_agg(h,'' order by h collate "C"),''),'UTF8')),'hex') as digest
+ from (select encode(sha256(convert_to(to_jsonb(t)::text,'UTF8')),'hex') as h from wm_endpoint.bridge_revision as t) d
+ union all
+ select false as counter,'wm_endpoint.bridge_source' as resource,count(*) as n,
+   encode(sha256(convert_to(coalesce(string_agg(h,'' order by h collate "C"),''),'UTF8')),'hex') as digest
+ from (select encode(sha256(convert_to(to_jsonb(t)::text,'UTF8')),'hex') as h from wm_endpoint.bridge_source as t) d
+ union all
+ select false as counter,'wm_endpoint.crew_line' as resource,count(*) as n,
+   encode(sha256(convert_to(coalesce(string_agg(h,'' order by h collate "C"),''),'UTF8')),'hex') as digest
+ from (select encode(sha256(convert_to(to_jsonb(t)::text,'UTF8')),'hex') as h from wm_endpoint.crew_line as t) d
+ union all
+ select false as counter,'wm_endpoint.crew_selection' as resource,count(*) as n,
+   encode(sha256(convert_to(coalesce(string_agg(h,'' order by h collate "C"),''),'UTF8')),'hex') as digest
+ from (select encode(sha256(convert_to(to_jsonb(t)::text,'UTF8')),'hex') as h from wm_endpoint.crew_selection as t) d
+ union all
+ select false as counter,'wm_endpoint.field_event' as resource,count(*) as n,
+   encode(sha256(convert_to(coalesce(string_agg(h,'' order by h collate "C"),''),'UTF8')),'hex') as digest
+ from (select encode(sha256(convert_to(to_jsonb(t)::text,'UTF8')),'hex') as h from wm_endpoint.field_event as t) d
+ union all
+ select false as counter,'wm_endpoint.field_revocation' as resource,count(*) as n,
+   encode(sha256(convert_to(coalesce(string_agg(h,'' order by h collate "C"),''),'UTF8')),'hex') as digest
+ from (select encode(sha256(convert_to(to_jsonb(t)::text,'UTF8')),'hex') as h from wm_endpoint.field_revocation as t) d
+ union all
+ select false as counter,'wm_endpoint.field_worker_identity' as resource,count(*) as n,
+   encode(sha256(convert_to(coalesce(string_agg(h,'' order by h collate "C"),''),'UTF8')),'hex') as digest
+ from (select encode(sha256(convert_to(to_jsonb(t)::text,'UTF8')),'hex') as h from wm_endpoint.field_worker_identity as t) d
+ union all
+ select false as counter,'wm_access.field_assignment_log' as resource,count(*) as n,
+   encode(sha256(convert_to(coalesce(string_agg(h,'' order by h collate "C"),''),'UTF8')),'hex') as digest
+ from (select encode(sha256(convert_to(to_jsonb(t)::text,'UTF8')),'hex') as h from wm_access.field_assignment_log as t) d
+ union all
+ select false as counter,'wm_endpoint.field_scope' as resource,count(*) as n,
+   encode(sha256(convert_to(coalesce(string_agg(h,'' order by h collate "C"),''),'UTF8')),'hex') as digest
+ from (select encode(sha256(convert_to(to_jsonb(t)::text,'UTF8')),'hex') as h from wm_endpoint.field_scope as t) d
+ union all
+ select false as counter,'wm_endpoint.funds_event' as resource,count(*) as n,
+   encode(sha256(convert_to(coalesce(string_agg(h,'' order by h collate "C"),''),'UTF8')),'hex') as digest
+ from (select encode(sha256(convert_to(to_jsonb(t)::text,'UTF8')),'hex') as h from wm_endpoint.funds_event as t) d
+ union all
+ select false as counter,'wm_endpoint.grid_confirmation' as resource,count(*) as n,
+   encode(sha256(convert_to(coalesce(string_agg(h,'' order by h collate "C"),''),'UTF8')),'hex') as digest
+ from (select encode(sha256(convert_to(to_jsonb(t)::text,'UTF8')),'hex') as h from wm_endpoint.grid_confirmation as t) d
+ union all
+ select false as counter,'wm_endpoint.instruction_electrician' as resource,count(*) as n,
+   encode(sha256(convert_to(coalesce(string_agg(h,'' order by h collate "C"),''),'UTF8')),'hex') as digest
+ from (select encode(sha256(convert_to(to_jsonb(t)::text,'UTF8')),'hex') as h from wm_endpoint.instruction_electrician as t) d
+ union all
+ select false as counter,'wm_endpoint.instruction_revocation' as resource,count(*) as n,
+   encode(sha256(convert_to(coalesce(string_agg(h,'' order by h collate "C"),''),'UTF8')),'hex') as digest
+ from (select encode(sha256(convert_to(to_jsonb(t)::text,'UTF8')),'hex') as h from wm_endpoint.instruction_revocation as t) d
+ union all
+ select false as counter,'wm_endpoint.instruction_scope' as resource,count(*) as n,
+   encode(sha256(convert_to(coalesce(string_agg(h,'' order by h collate "C"),''),'UTF8')),'hex') as digest
+ from (select encode(sha256(convert_to(to_jsonb(t)::text,'UTF8')),'hex') as h from wm_endpoint.instruction_scope as t) d
+ union all
+ select false as counter,'wm_endpoint.invoice_delivery' as resource,count(*) as n,
+   encode(sha256(convert_to(coalesce(string_agg(h,'' order by h collate "C"),''),'UTF8')),'hex') as digest
+ from (select encode(sha256(convert_to(to_jsonb(t)::text,'UTF8')),'hex') as h from wm_endpoint.invoice_delivery as t) d
+ union all
+ select false as counter,'wm_endpoint.invoice_message' as resource,count(*) as n,
+   encode(sha256(convert_to(coalesce(string_agg(h,'' order by h collate "C"),''),'UTF8')),'hex') as digest
+ from (select encode(sha256(convert_to(to_jsonb(t)::text,'UTF8')),'hex') as h from wm_endpoint.invoice_message as t) d
+ union all
+ select false as counter,'wm_endpoint.job_fact' as resource,count(*) as n,
+   encode(sha256(convert_to(coalesce(string_agg(h,'' order by h collate "C"),''),'UTF8')),'hex') as digest
+ from (select encode(sha256(convert_to(to_jsonb(t)::text,'UTF8')),'hex') as h from wm_endpoint.job_fact as t) d
+ union all
+ select false as counter,'wm_endpoint.member' as resource,count(*) as n,
+   encode(sha256(convert_to(coalesce(string_agg(h,'' order by h collate "C"),''),'UTF8')),'hex') as digest
+ from (select encode(sha256(convert_to(to_jsonb(t)::text,'UTF8')),'hex') as h from wm_endpoint.member as t) d
+ union all
+ select false as counter,'wm_endpoint.meter_event' as resource,count(*) as n,
+   encode(sha256(convert_to(coalesce(string_agg(h,'' order by h collate "C"),''),'UTF8')),'hex') as digest
+ from (select encode(sha256(convert_to(to_jsonb(t)::text,'UTF8')),'hex') as h from wm_endpoint.meter_event as t) d
+ union all
+ select false as counter,'wm_endpoint.readiness' as resource,count(*) as n,
+   encode(sha256(convert_to(coalesce(string_agg(h,'' order by h collate "C"),''),'UTF8')),'hex') as digest
+ from (select encode(sha256(convert_to(to_jsonb(t)::text,'UTF8')),'hex') as h from wm_endpoint.readiness as t) d
+ union all
+ select false as counter,'wm_endpoint.receipt' as resource,count(*) as n,
+   encode(sha256(convert_to(coalesce(string_agg(h,'' order by h collate "C"),''),'UTF8')),'hex') as digest
+ from (select encode(sha256(convert_to(to_jsonb(t)::text,'UTF8')),'hex') as h from wm_endpoint.receipt as t) d
+ union all
+ select false as counter,'wm_endpoint.record_grant_store' as resource,count(*) as n,
+   encode(sha256(convert_to(coalesce(string_agg(h,'' order by h collate "C"),''),'UTF8')),'hex') as digest
+ from (select encode(sha256(convert_to(to_jsonb(t)::text,'UTF8')),'hex') as h from wm_endpoint.record_grant_store as t) d
+ union all
+ select false as counter,'wm_endpoint.root' as resource,count(*) as n,
+   encode(sha256(convert_to(coalesce(string_agg(h,'' order by h collate "C"),''),'UTF8')),'hex') as digest
+ from (select encode(sha256(convert_to(to_jsonb(t)::text,'UTF8')),'hex') as h from wm_endpoint.root as t) d
+ union all
+ select false as counter,'wm_endpoint.roster_crew' as resource,count(*) as n,
+   encode(sha256(convert_to(coalesce(string_agg(h,'' order by h collate "C"),''),'UTF8')),'hex') as digest
+ from (select encode(sha256(convert_to(to_jsonb(t)::text,'UTF8')),'hex') as h from wm_endpoint.roster_crew as t) d
+ union all
+ select false as counter,'wm_endpoint.roster_day' as resource,count(*) as n,
+   encode(sha256(convert_to(coalesce(string_agg(h,'' order by h collate "C"),''),'UTF8')),'hex') as digest
+ from (select encode(sha256(convert_to(to_jsonb(t)::text,'UTF8')),'hex') as h from wm_endpoint.roster_day as t) d
+ union all
+ select false as counter,'wm_endpoint.roster_job' as resource,count(*) as n,
+   encode(sha256(convert_to(coalesce(string_agg(h,'' order by h collate "C"),''),'UTF8')),'hex') as digest
+ from (select encode(sha256(convert_to(to_jsonb(t)::text,'UTF8')),'hex') as h from wm_endpoint.roster_job as t) d
+ union all
+ select false as counter,'wm_endpoint.roster_manager' as resource,count(*) as n,
+   encode(sha256(convert_to(coalesce(string_agg(h,'' order by h collate "C"),''),'UTF8')),'hex') as digest
+ from (select encode(sha256(convert_to(to_jsonb(t)::text,'UTF8')),'hex') as h from wm_endpoint.roster_manager as t) d
+ union all
+ select false as counter,'wm_endpoint.sales_exception_event' as resource,count(*) as n,
+   encode(sha256(convert_to(coalesce(string_agg(h,'' order by h collate "C"),''),'UTF8')),'hex') as digest
+ from (select encode(sha256(convert_to(to_jsonb(t)::text,'UTF8')),'hex') as h from wm_endpoint.sales_exception_event as t) d
+ union all
+ select false as counter,'wm_endpoint.signed_order' as resource,count(*) as n,
+   encode(sha256(convert_to(coalesce(string_agg(h,'' order by h collate "C"),''),'UTF8')),'hex') as digest
+ from (select encode(sha256(convert_to(to_jsonb(t)::text,'UTF8')),'hex') as h from wm_endpoint.signed_order as t) d
+ union all
+ select false as counter,'wm_endpoint.staff_accounts_revocation' as resource,count(*) as n,
+   encode(sha256(convert_to(coalesce(string_agg(h,'' order by h collate "C"),''),'UTF8')),'hex') as digest
+ from (select encode(sha256(convert_to(to_jsonb(t)::text,'UTF8')),'hex') as h from wm_endpoint.staff_accounts_revocation as t) d
+ union all
+ select false as counter,'wm_endpoint.staff_accounts_scope' as resource,count(*) as n,
+   encode(sha256(convert_to(coalesce(string_agg(h,'' order by h collate "C"),''),'UTF8')),'hex') as digest
+ from (select encode(sha256(convert_to(to_jsonb(t)::text,'UTF8')),'hex') as h from wm_endpoint.staff_accounts_scope as t) d
+ union all
+ select false as counter,'wm_endpoint.staff_bridge_input' as resource,count(*) as n,
+   encode(sha256(convert_to(coalesce(string_agg(h,'' order by h collate "C"),''),'UTF8')),'hex') as digest
+ from (select encode(sha256(convert_to(to_jsonb(t)::text,'UTF8')),'hex') as h from wm_endpoint.staff_bridge_input as t) d
+ union all
+ select false as counter,'wm_endpoint.staff_final_revocation' as resource,count(*) as n,
+   encode(sha256(convert_to(coalesce(string_agg(h,'' order by h collate "C"),''),'UTF8')),'hex') as digest
+ from (select encode(sha256(convert_to(to_jsonb(t)::text,'UTF8')),'hex') as h from wm_endpoint.staff_final_revocation as t) d
+ union all
+ select false as counter,'wm_endpoint.staff_final_scope' as resource,count(*) as n,
+   encode(sha256(convert_to(coalesce(string_agg(h,'' order by h collate "C"),''),'UTF8')),'hex') as digest
+ from (select encode(sha256(convert_to(to_jsonb(t)::text,'UTF8')),'hex') as h from wm_endpoint.staff_final_scope as t) d
+ union all
+ select false as counter,'wm_endpoint.staff_grid_event' as resource,count(*) as n,
+   encode(sha256(convert_to(coalesce(string_agg(h,'' order by h collate "C"),''),'UTF8')),'hex') as digest
+ from (select encode(sha256(convert_to(to_jsonb(t)::text,'UTF8')),'hex') as h from wm_endpoint.staff_grid_event as t) d
+ union all
+ select false as counter,'wm_endpoint.staff_grid_file' as resource,count(*) as n,
+   encode(sha256(convert_to(coalesce(string_agg(h,'' order by h collate "C"),''),'UTF8')),'hex') as digest
+ from (select encode(sha256(convert_to(to_jsonb(t)::text,'UTF8')),'hex') as h from wm_endpoint.staff_grid_file as t) d
+ union all
+ select false as counter,'wm_endpoint.staff_grid_revocation' as resource,count(*) as n,
+   encode(sha256(convert_to(coalesce(string_agg(h,'' order by h collate "C"),''),'UTF8')),'hex') as digest
+ from (select encode(sha256(convert_to(to_jsonb(t)::text,'UTF8')),'hex') as h from wm_endpoint.staff_grid_revocation as t) d
+ union all
+ select false as counter,'wm_endpoint.staff_grid_scope' as resource,count(*) as n,
+   encode(sha256(convert_to(coalesce(string_agg(h,'' order by h collate "C"),''),'UTF8')),'hex') as digest
+ from (select encode(sha256(convert_to(to_jsonb(t)::text,'UTF8')),'hex') as h from wm_endpoint.staff_grid_scope as t) d
+ union all
+ select false as counter,'wm_endpoint.staff_stc_event' as resource,count(*) as n,
+   encode(sha256(convert_to(coalesce(string_agg(h,'' order by h collate "C"),''),'UTF8')),'hex') as digest
+ from (select encode(sha256(convert_to(to_jsonb(t)::text,'UTF8')),'hex') as h from wm_endpoint.staff_stc_event as t) d
+ union all
+ select false as counter,'wm_endpoint.staff_stc_file' as resource,count(*) as n,
+   encode(sha256(convert_to(coalesce(string_agg(h,'' order by h collate "C"),''),'UTF8')),'hex') as digest
+ from (select encode(sha256(convert_to(to_jsonb(t)::text,'UTF8')),'hex') as h from wm_endpoint.staff_stc_file as t) d
+ union all
+ select false as counter,'wm_endpoint.staff_stc_revocation' as resource,count(*) as n,
+   encode(sha256(convert_to(coalesce(string_agg(h,'' order by h collate "C"),''),'UTF8')),'hex') as digest
+ from (select encode(sha256(convert_to(to_jsonb(t)::text,'UTF8')),'hex') as h from wm_endpoint.staff_stc_revocation as t) d
+ union all
+ select false as counter,'wm_endpoint.staff_stc_scope' as resource,count(*) as n,
+   encode(sha256(convert_to(coalesce(string_agg(h,'' order by h collate "C"),''),'UTF8')),'hex') as digest
+ from (select encode(sha256(convert_to(to_jsonb(t)::text,'UTF8')),'hex') as h from wm_endpoint.staff_stc_scope as t) d
+ union all
+ select false as counter,'wm_endpoint.staff_systems_event' as resource,count(*) as n,
+   encode(sha256(convert_to(coalesce(string_agg(h,'' order by h collate "C"),''),'UTF8')),'hex') as digest
+ from (select encode(sha256(convert_to(to_jsonb(t)::text,'UTF8')),'hex') as h from wm_endpoint.staff_systems_event as t) d
+ union all
+ select false as counter,'wm_endpoint.stock_action' as resource,count(*) as n,
+   encode(sha256(convert_to(coalesce(string_agg(h,'' order by h collate "C"),''),'UTF8')),'hex') as digest
+ from (select encode(sha256(convert_to(to_jsonb(t)::text,'UTF8')),'hex') as h from wm_endpoint.stock_action as t) d
+ union all
+ select false as counter,'wm_endpoint.stock_line' as resource,count(*) as n,
+   encode(sha256(convert_to(coalesce(string_agg(h,'' order by h collate "C"),''),'UTF8')),'hex') as digest
+ from (select encode(sha256(convert_to(to_jsonb(t)::text,'UTF8')),'hex') as h from wm_endpoint.stock_line as t) d
+ union all
+ select false as counter,'wm_endpoint.stock_product' as resource,count(*) as n,
+   encode(sha256(convert_to(coalesce(string_agg(h,'' order by h collate "C"),''),'UTF8')),'hex') as digest
+ from (select encode(sha256(convert_to(to_jsonb(t)::text,'UTF8')),'hex') as h from wm_endpoint.stock_product as t) d
+ union all
+ select false as counter,'wm_endpoint.stock_reservation' as resource,count(*) as n,
+   encode(sha256(convert_to(coalesce(string_agg(h,'' order by h collate "C"),''),'UTF8')),'hex') as digest
+ from (select encode(sha256(convert_to(to_jsonb(t)::text,'UTF8')),'hex') as h from wm_endpoint.stock_reservation as t) d
+ union all
+ select false as counter,'wm_endpoint.stock_result' as resource,count(*) as n,
+   encode(sha256(convert_to(coalesce(string_agg(h,'' order by h collate "C"),''),'UTF8')),'hex') as digest
+ from (select encode(sha256(convert_to(to_jsonb(t)::text,'UTF8')),'hex') as h from wm_endpoint.stock_result as t) d
+ union all
+ select false as counter,'wm_endpoint.stock_revocation' as resource,count(*) as n,
+   encode(sha256(convert_to(coalesce(string_agg(h,'' order by h collate "C"),''),'UTF8')),'hex') as digest
+ from (select encode(sha256(convert_to(to_jsonb(t)::text,'UTF8')),'hex') as h from wm_endpoint.stock_revocation as t) d
+ union all
+ select false as counter,'wm_endpoint.stock_scope' as resource,count(*) as n,
+   encode(sha256(convert_to(coalesce(string_agg(h,'' order by h collate "C"),''),'UTF8')),'hex') as digest
+ from (select encode(sha256(convert_to(to_jsonb(t)::text,'UTF8')),'hex') as h from wm_endpoint.stock_scope as t) d
+ union all
+ select false as counter,'wm_endpoint.submission' as resource,count(*) as n,
+   encode(sha256(convert_to(coalesce(string_agg(h,'' order by h collate "C"),''),'UTF8')),'hex') as digest
+ from (select encode(sha256(convert_to(to_jsonb(t)::text,'UTF8')),'hex') as h from wm_endpoint.submission as t) d
+ union all
+ select false as counter,'wm_endpoint.systems_packet' as resource,count(*) as n,
+   encode(sha256(convert_to(coalesce(string_agg(h,'' order by h collate "C"),''),'UTF8')),'hex') as digest
+ from (select encode(sha256(convert_to(to_jsonb(t)::text,'UTF8')),'hex') as h from wm_endpoint.systems_packet as t) d
+ union all
+ select false as counter,'wm_endpoint.schedule_event' as resource,count(*) as n,
+   encode(sha256(convert_to(coalesce(string_agg(h,'' order by h collate "C"),''),'UTF8')),'hex') as digest
+ from (select encode(sha256(convert_to(to_jsonb(t)::text,'UTF8')),'hex') as h from wm_endpoint.schedule_event as t) d
+ union all
+ select false as counter,'wm_endpoint.schedule_worker' as resource,count(*) as n,
+   encode(sha256(convert_to(coalesce(string_agg(h,'' order by h collate "C"),''),'UTF8')),'hex') as digest
+ from (select encode(sha256(convert_to(to_jsonb(t)::text,'UTF8')),'hex') as h from wm_endpoint.schedule_worker as t) d
+ union all
+ select false as counter,'wm_endpoint.visit_event' as resource,count(*) as n,
+   encode(sha256(convert_to(coalesce(string_agg(h,'' order by h collate "C"),''),'UTF8')),'hex') as digest
+ from (select encode(sha256(convert_to(to_jsonb(t)::text,'UTF8')),'hex') as h from wm_endpoint.visit_event as t) d
+ union all
+ select false as counter,'wm_endpoint.visit_scope' as resource,count(*) as n,
+   encode(sha256(convert_to(coalesce(string_agg(h,'' order by h collate "C"),''),'UTF8')),'hex') as digest
+ from (select encode(sha256(convert_to(to_jsonb(t)::text,'UTF8')),'hex') as h from wm_endpoint.visit_scope as t) d
+ union all
+ select false as counter,'yello_rep_private.allocator_grants' as resource,count(*) as n,
+   encode(sha256(convert_to(coalesce(string_agg(h,'' order by h collate "C"),''),'UTF8')),'hex') as digest
+ from (select encode(sha256(convert_to(to_jsonb(t)::text,'UTF8')),'hex') as h from yello_rep_private.allocator_grants as t) d
+ union all
+ select false as counter,'yello_rep_private.first_allocations' as resource,count(*) as n,
+   encode(sha256(convert_to(coalesce(string_agg(h,'' order by h collate "C"),''),'UTF8')),'hex') as digest
+ from (select encode(sha256(convert_to(to_jsonb(t)::text,'UTF8')),'hex') as h from yello_rep_private.first_allocations as t) d
+ union all
+ select true,'sales_intake.lead_number',1::bigint,
+   encode(sha256(convert_to(jsonb_build_array(last_value,is_called)::text,'UTF8')),'hex')
+ from sales_intake.lead_number
+ union all
+ select true,'wm_access.grant_version',1::bigint,
+   encode(sha256(convert_to(jsonb_build_array(last_value,is_called)::text,'UTF8')),'hex')
+ from wm_access.grant_version
+ union all
+ select true,'wm_endpoint.amendment_step_journal_no_seq',1::bigint,
+   encode(sha256(convert_to(jsonb_build_array(last_value,is_called)::text,'UTF8')),'hex')
+ from wm_endpoint.amendment_step_journal_no_seq
+)
+select 'staff-field-access-v1' as format, count(*)::integer as resources,
+ encode(sha256(convert_to('staff-field-access-v1'||string_agg(jsonb_build_array(resource,n,digest)::text,
+   '' order by resource collate "C") filter(where not counter),'UTF8')),'hex') as state_sha256,
+ encode(sha256(convert_to('staff-replacement-counters-v1'||string_agg(jsonb_build_array(resource,digest)::text,
+   '' order by resource collate "C") filter(where counter),'UTF8')),'hex') as counters_sha256
+from ledger;
+rollback;

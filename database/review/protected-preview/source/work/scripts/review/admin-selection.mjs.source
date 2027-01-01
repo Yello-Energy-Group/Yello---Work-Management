@@ -1,0 +1,440 @@
+// Server-only candidate. Never serialize the returned workflow input or pass
+// through a browser-chosen event, source, provider or assignment.
+import {isDeepStrictEqual as same} from 'node:util';
+import {privateAdminStore} from './preview-admin-private-store.mjs';
+import {assignedGrid} from './staff-grid.mjs';
+import {assignedStc} from './staff-stc.mjs';
+import {assignedAccounts} from './staff-accounts.mjs';
+import {assignedAssessment} from './assigned-assessment.mjs';
+import {projectSignedRow} from './preview-bridge-intake.mjs';
+const uuid=v=>typeof v==='string'&&/^[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(v);
+const valid=v=>Number.isSafeInteger(v)&&v>Date.now();
+const ensure=ok=>{if(!ok)throw Error('Admin selection unavailable');};
+const query='select wm_access.wm_admin_order($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14) as result';
+function correctionState(result,eventId,revision,items){
+ const {verified,sequence,history,openCount}=result;
+ ensure(result.event===eventId&&result.revision===revision&&typeof verified==='boolean'&&
+   Array.isArray(history)&&sequence===history.length);
+ const open=new Set();
+ const events=history.map(({sequence,item,operation,note,at},i)=>{
+   ensure(sequence===i+1&&items.includes(item)&&typeof note==='string'&&note.trim()&&
+     [...note].length<=1500&&typeof at==='string'&&Number.isFinite(Date.parse(at))&&
+     operation===(open.has(item)?'resolve':'raise'));
+   if(operation==='raise')open.add(item);else open.delete(item);
+   return {sequence,item,operation,note,at};
+ });
+ ensure(verified?openCount===open.size:openCount===null&&sequence===0);
+ return {verified,sequence,openCount,history:events};
+}
+export function bindAdminSelection({enabled=false,rpc,verify,unseal,exchange,db,admin,updateAdmin,prepareAction,gridProof,sealAssessment,verifyAssignment,checkerOnly}){
+ if(enabled!==true)return null;
+ return async function run(native,route,body=null){
+  try{
+   const {id:root,version:{p_sv:sv,p_ov:ov}}=route;
+   ensure(route.area==='admin'&&route.intake===true&&uuid(root)&&Number.isSafeInteger(sv)&&sv>0&&sv<=2147483647&&ov===1);
+   ensure(typeof native==='string'&&/^[a-f0-9]{64}$/.test(native));
+   const action=structuredClone(body);
+   let pinned,until=Infinity;
+   const observe=t=>{ensure(valid(t));until=Math.min(until,t);ensure(valid(until));};
+   async function confirm(limited=false){
+     const answer=await rpc('read',[native,'native-active-read',null]);
+     const b=answer?.binding;
+     ensure(answer?.status==='ok'&&b?.id===native&&b.role==='management'&&uuid(b.userId)&&uuid(b.providerId)&&
+        typeof b.grantVersion==='string'&&/^[1-9][0-9]{0,18}$/.test(b.grantVersion));
+     observe(b.expiresAt);observe(b.providerExpiresAt);if(b.authExpiresAt!==null)observe(b.authExpiresAt);
+     const token=unseal(b.token,native),claims=verify(token);
+     ensure(claims.sub===b.userId&&claims.session_id===b.providerId&&claims.exp*1000===b.providerExpiresAt);
+     const identity=await exchange('/rest/v1/rpc/wm_identity',{method:'POST',
+       headers:{Authorization:'Bearer '+token,'Content-Type':'application/json'},body:'{}'},true);
+     ensure(identity?.ok&&identity.body?.actor===b.userId&&identity.body.role==='management'&&typeof identity.body.finance==='boolean');
+     observe(identity.body.expiresAt);
+     const current={binding:b,finance:identity.body.finance};
+     if(pinned)ensure(same(pinned.binding,b)&&pinned.finance===current.finance);
+     else pinned=structuredClone(current);
+     if(!limited)await intake(b);
+     return {nativeSessionId:native,actor:b.userId,providerSessionId:b.providerId,role:'management',until};
+   }
+   async function intake(b){
+     const source=await rpc('intake',[native,b.userId,b.providerId,root,sv,ov]);
+     ensure(source?.nativeSessionId===native&&source.actorId===b.userId&&source.providerSessionId===b.providerId&&
+       source.root===root&&Array.isArray(source.records)&&source.records.length===1);
+     observe(source.until);
+     const [row]=source.records;
+     ensure(row.id===root&&row.sourceVersion===sv&&row.orderVersion===ov&&row.releaseCurrent===false&&
+       row.jobStatus==='New Order'&&typeof row.saleId==='string'&&row.saleId.trim()&&
+       !/^(HIST-TEST-|QA-MONDAY-)/i.test(row.saleId)&&typeof row.clientId==='string'&&row.clientId.trim()&&
+       Array.isArray(row.signed?.outstanding)&&row.signed.kind===(row.signed.outstanding.length?'Management Approval Submission':'Approved Submission'));
+     if(pinned.row)ensure(same(pinned.row,row));else pinned.row=structuredClone(row);
+   }
+   const who=await confirm(true);
+   return await db.transaction(async tx=>{
+     const lookup=()=>tx.staffStc([native,who.actor,who.providerSessionId,root,null,null,'assignment',
+       null,null,JSON.stringify({sourceVersion:sv,orderVersion:ov})]);
+     const limited=await lookup();
+     if(limited!==null){
+       ensure(limited&&Object.keys(limited).sort().join(',')===
+         'adminApprovedAt,electrician,eventId,gridApprovalDate,gridApprovalNumber,instructionId,orderVersion,other,revision,scopeId,sourceId,sourceVersion,until');
+       const {scopeId,eventId,sourceId,instructionId,revision,electrician,other}=limited;
+       const {adminApprovedAt,gridApprovalDate,gridApprovalNumber}=limited;
+       ensure(Number.isSafeInteger(adminApprovedAt)&&adminApprovedAt>0&&adminApprovedAt<=Date.now()
+         &&typeof gridApprovalDate==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(gridApprovalDate)
+         &&Number.isFinite(Date.parse(gridApprovalDate))&&new Date(gridApprovalDate).toISOString().slice(0,10)===gridApprovalDate
+         &&gridApprovalDate<=new Intl.DateTimeFormat('sv-SE',{timeZone:'Australia/Sydney',year:'numeric',month:'2-digit',day:'2-digit'}).format()
+         &&typeof gridApprovalNumber==='string'&&gridApprovalNumber===gridApprovalNumber.trim()
+         &&/^[a-z0-9][a-z0-9 ./_-]{0,79}$/i.test(gridApprovalNumber));
+       ensure([scopeId,eventId,sourceId,instructionId].every(v=>typeof v==='string'&&uuid(v))
+         &&limited.sourceVersion===sv&&limited.orderVersion===ov&&Number.isSafeInteger(revision)&&revision>0
+         &&['Matthew','Shane','Scott','Other'].includes(electrician)
+         &&(electrician==='Other'?typeof other==='string'&&other.trim()===other&&other.length>0&&other.length<=100
+           &&!/[\u0000-\u001f\u007f-\u009f]/.test(other):other===''));
+       observe(limited.until);
+       verifyAssignment(who.actor,who.providerSessionId,eventId,sourceId,scopeId,instructionId);
+       const scoped=[native,who.actor,who.providerSessionId,root,eventId];
+       const input={eventId,sourceId,sourceVersion:sv,revision,independent:true,checker:{electrician,other},instructionId,
+         approvalEvidence:{adminApprovedAt,gridApprovalDate,gridApprovalNumber}};
+       const validateState=s=>ensure(s&&s.correction===null&&s.sequence>=0&&s.sequence<=3
+         &&(s.sequence===0||(s.electrician===electrician&&s.other===other))
+         &&Boolean(s.proof)===(s.sequence>=2)&&Boolean(s.lockedAt)===(s.sequence===3));
+       if(action){
+         ensure(action.revision===revision&&(action.operation==='staffStcFile'||action.operation==='staffStc'));
+         const prior=await tx.staffStc([...scoped,revision,'read',null,null,null]);
+         validateState(prior);
+         if(action.operation==='staffStcFile')ensure(prior.proof&&action.id===prior.proof.id);
+         else{
+           const step=action.id===prior.lastId&&action.step==='electrician'&&prior.sequence===2?0:prior.sequence-(action.id===prior.lastId?1:0);
+           ensure(step>=0&&step<3&&action.step===['electrician','createSTC','lockElectrician'][step]);
+           if(step===0)ensure(action.payload.electrician===electrician&&action.payload.other===other&&
+             Object.keys(action.payload).sort().join(',')==='electrician,other');
+         }
+       }
+       await assignedStc(tx,scoped,input,action,scopeId,sealAssessment);
+       validateState(input.staffStc);
+       await confirm(true);
+       ensure(same(limited,await lookup())&&valid(until));
+       return {input,until,actor:who.actor,provider:who.providerSessionId,assignment:scopeId};
+     }
+     ensure(!checkerOnly?.());
+     await intake(pinned.binding);
+     const {rows}=await tx.query(query,[native,who.actor,who.providerSessionId,root,null,'resolve',sv,null,null,null,null,null,null,false]);
+     const selection=rows[0]?.result,o=selection?.order;
+     ensure(rows.length===1&&uuid(selection?.scopeId)&&uuid(o?.event_id)&&uuid(o.source_id)&&o.root_id===root&&
+       o.source_version===sv&&o.order_version===ov&&o.sale_id===pinned.row.saleId&&o.client_id===pinned.row.clientId);
+     const eventId=o.event_id;
+     ensure(typeof selection.recheck==='boolean');
+     const {independent}=selection;
+     ensure(typeof independent==='boolean'&&!(independent&&selection.recheck));
+     if(independent)ensure(!action||action.operation==='staffStcFile'||
+       (action.operation==='staffStc'&&action.step==='lockElectrician'));
+     const fresh=selection.recheck;
+     if(fresh)ensure(!action||['review','confirmOrderCheck','staffApprove'].includes(action.operation));
+     // Resolve the assignment under the same root lock as every Admin action.
+     verifyAssignment(who.actor,who.providerSessionId,eventId,o.source_id,selection.scopeId);
+     let signedSource,holdState;
+     const placing=action?.operation==='replacementHold';
+     if(placing)ensure(Object.keys(action).sort().join(',')==='confirmed,operation,revision'&&
+       action.confirmed==='yes'&&Number.isSafeInteger(action.revision)&&action.revision>=0);
+     async function holdStatus(revision,operation){
+       const r=await tx.replacementHold([native,who.actor,who.providerSessionId,root,eventId,revision,selection.scopeId,operation]);
+       if(r===null){ensure(operation==='read'&&!placing);return null;}
+       ensure(Object.keys(r).sort().join(',')==='at,event,held,revision,scope,until'&&
+         r.scope===selection.scopeId&&r.event===eventId&&r.revision===revision&&typeof r.held==='boolean'&&
+         (r.held?typeof r.at==='string'&&Number.isFinite(Date.parse(r.at))&&new Date(r.at).toISOString()===r.at:r.at===null));
+       observe(r.until);
+       return r;
+     }
+     // One root lock spans resolution, scope verification and all Admin actions.
+     const scopedTx={query:async(sql,args)=>{
+       ensure(sql===query&&same(args.slice(0,5),[native,who.actor,who.providerSessionId,root,eventId]));
+       const response=await tx.query(sql,args);
+       const item=response.rows[0]?.result;
+       ensure(response.rows.length===1&&item?.scopeId===selection.scopeId&&
+         Object.entries(o).every(([k,v])=>item.order[k]===v)&&same(item.order.snapshot,pinned.row.signed));
+       if(args[5]==='open'){
+         holdState=await holdStatus(item.revision,'read');
+         if(holdState?.held)ensure(action==null||placing||['staffGridFile','staffStcFile'].includes(action.operation));
+       }
+       signedSource=item.order;
+       return response;
+     }};
+     let initial=true;
+     const verifySession=async(_,session,key)=>{
+       ensure(session===native&&key.root===root&&key.eventId===eventId&&valid(until));
+       if(initial){initial=false;return who;}
+       return confirm();
+     };
+     const args=[native,who.actor,who.providerSessionId,root,eventId];
+     const list=revision=>tx.corrections([...args,revision,null,'list',null,null,false]);
+     // A complete raise/resolve cycle changes the page proof even when the order revision is unchanged.
+     const prepare=async (input,a)=>{
+       if(a.operation==='confirmOrderCheck'&&a.confirmed===true){
+         input.corrections=correctionState(await list(input.revision),eventId,input.revision,
+           admin.adminOrderChecks(input.record).map(c=>c.id));
+         const c=input.corrections;
+         ensure(a.correctionSequence===(c.verified?c.sequence:undefined)&&
+           c.history.findLast(e=>e.item===a.item)?.operation!=='raise');
+       }
+       return prepareAction(input,a,selection.scopeId);
+     };
+     const store=privateAdminStore({contractDepositCents:pinned.row.contractDepositCents,db:{transaction:fn=>fn(scopedTx)},verifySession,prepareAction:prepare,admin,updateAdmin});
+     const decision=action?.operation==='exception'?action:null;
+     const issue=action?.operation==='correction'?action:null;
+     ensure(!['approve','accountsConfirm','accountsWithdraw','gridFile','gridSimulation'].includes(action?.operation));
+     const approval=action?.operation==='staffApprove'?action:null;
+     const price=['accountsConfirm','accountsWithdraw'].includes(action?.operation)?action:null;
+     const grid=['gridFile','gridSimulation'].includes(action?.operation)?action:null;
+     const staff=['staffGrid','staffGridFile'].includes(action?.operation)?action:null;
+     const stc=['staffStc','staffStcFile'].includes(action?.operation)?action:null;
+     const accounts=['staffAccountsConfirm','staffAccountsWithdraw'].includes(action?.operation)?action:null;
+     const step=action?.operation==='amendmentStep'?action:null;
+     const input=await store(native,{root,eventId},decision||issue||approval||price||grid||staff||stc||accounts||step||placing?null:action);
+     ensure(holdState!==undefined);
+     if(placing){
+       ensure(holdState&&action.revision===input.revision&&holdState.revision===input.revision);
+       // No new operation on replay. Same confirmed request, exact locked
+       // event, scope and revision. Re-read the original timestamp below.
+       const saved=holdState.held?holdState:await holdStatus(input.revision,'hold');
+       holdState=await holdStatus(input.revision,'read');
+       ensure(saved.held&&same(saved,holdState));
+     }
+     ensure(!action||placing||step||Boolean(price||grid||staff||stc||accounts)===Boolean(input.record.adminWork?.approval));
+     if(step)ensure(Object.keys(step).sort().join(',')==='assessment,operation,revision'&&
+       step.revision===input.revision&&step.assessment&&typeof step.assessment==='object');
+     const items=admin.adminOrderChecks(input.record).map(c=>c.id);
+     let resultHistory;
+     if(issue){
+       ensure(Object.keys(issue).sort().join(',')==='action,confirmed,item,note,operation,revision,sequence'&&
+         issue.confirmed===true&&issue.revision===input.revision&&input.record.adminWork?.review&&
+         items.includes(issue.item)&&['raise','resolve'].includes(issue.action)&&
+         Number.isSafeInteger(issue.sequence)&&issue.sequence>=0&&
+         typeof issue.note==='string'&&issue.note.trim()&&[...issue.note].length<=1500);
+       resultHistory=await tx.corrections([...args,input.revision,issue.sequence,issue.action,issue.item,issue.note.trim(),true]);
+     }else resultHistory=await list(input.revision);
+     input.corrections=correctionState(resultHistory,eventId,input.revision,items);
+     if(issue){
+       const c=input.corrections,last=c.history.at(-1);
+       ensure(c.verified&&c.sequence===issue.sequence+1&&last?.operation===issue.action&&
+         last.item===issue.item&&last.note===issue.note.trim());
+     }
+     if(decision){
+       ensure(Object.keys(decision).sort().join(',')==='index,operation,revision,sequence,verify'&&
+         decision.revision===input.revision&&Number.isSafeInteger(decision.index)&&decision.index>=0&&
+         decision.index<input.snapshot.outstanding.length&&Number.isSafeInteger(decision.sequence)&&
+         decision.sequence>=0&&typeof decision.verify==='boolean');
+     }
+     const result=await tx.exceptions([native,who.actor,who.providerSessionId,root,eventId,input.revision,
+       decision?.index??null,decision?.sequence??null,decision?(decision.verify?'verify':'withdraw'):'list']);
+     ensure(result.items.length===input.snapshot.outstanding.length&&result.items.every((d,i)=>
+       d.item===input.snapshot.outstanding[i]&&Number.isSafeInteger(d.sequence)&&d.sequence>=0&&
+       typeof d.verified==='boolean'&&typeof d.available==='boolean'&&
+       (d.check===null||admin.adminOrderChecks(input.record).some(c=>c.id===d.check))));
+     if(decision){
+       const d=result.items[decision.index];
+       ensure(d.sequence===decision.sequence+1&&d.verified===decision.verify);
+     }
+     input.exceptions=result.items.map(({item,sequence,verified,available,check})=>({item,sequence,verified,available,check}));
+     const c=input.corrections,previous=input.record.adminWork?.approval;
+     const resolved=input.snapshot.kind==='Management Approval Submission'&&
+       Number.isSafeInteger(signedSource?.exceptionDepositCents)&&input.exceptions.length>0&&
+       input.exceptions.every(d=>d.verified&&(d.available||Boolean(previous))&&d.sequence>0);
+     const ready=(resolved||(input.snapshot.kind==='Approved Submission'&&!input.exceptions.length))&&
+       c.verified&&c.openCount===0&&input.record.adminWork?.review&&items.length===6&&
+       admin.adminOrderChecks(input.record).every(item=>admin.savedOrderCheck(input.record,item));
+     input.finalApproval={available:false,approved:false,at:null};
+     // Later Sales revisions require the staff RPC's proven chain of returns.
+     // An unassigned correction must never fall through to a trial approval.
+     const assigned=ready?await tx.staffFinal?.([...args,input.revision,null,false]):null;
+     if(ready&&assigned!=null){
+       const decide=tx.staffFinal;
+       const readFinal=revision=>decide([...args,revision,null,false]);
+       let state=assigned;
+       ensure(state.sequence===c.sequence&&state.approved===Boolean(previous)&&
+         (!previous||previous.at===new Date(state.at).toISOString()));
+       if(approval){
+         const shape=resolved?'confirmed,exceptionSequences,operation,revision,sequence':'confirmed,operation,revision,sequence';
+         ensure(Object.keys(approval).sort().join(',')===shape&&
+           (!resolved||same(approval.exceptionSequences,input.exceptions.map(d=>d.sequence)))&&
+           approval.confirmed==='yes'&&approval.revision===input.revision&&approval.sequence===c.sequence&&
+           approval.operation==='staffApprove'&&state.available&&!state.approved&&valid(until));
+         const saved=await decide([...args,input.revision,c.sequence,true]);
+         // Replay the committed shape inside the same transaction. Any discrepancy rolls it back.
+         const reopened=await store(native,{root,eventId});
+         ensure(reopened.revision===input.revision+1&&reopened.record.adminWork?.approval?.actor===who.actor&&
+           same(c,correctionState(await list(reopened.revision),eventId,reopened.revision,items)));
+         state=await readFinal(reopened.revision);
+         ensure(same(saved,state)&&state.approved&&!state.available&&
+           reopened.record.adminWork.approval.at===new Date(state.at).toISOString());
+         Object.assign(input,reopened);
+       }
+       input.finalApproval={available:state.available,approved:state.approved,at:state.at,staff:true};
+     }else ensure(!approval&&!previous);
+     const finish=async()=>{
+       ensure(valid(until));
+       // Only the server-resolved original staff order can request progress.
+       // A separate amendment assignment is required even for a final approver.
+       if(!fresh&&!independent&&tx.amendmentProgress&&input.corrections.verified&&input.snapshot.kind==='Approved Submission'&&
+          !input.exceptions.length&&!input.accounts&&!input.grid&&
+          (input.finalApproval.staff||!input.finalApproval.available&&!input.finalApproval.approved)&&
+          ![o.sale_id,o.client_id].some(id=>/^(QA-|HIST-TEST-|(YEG|PL)-9000[0-9]{3}$)/i.test(id.trim()))){
+         const a=await tx.amendmentProgress([...args,input.revision]);
+         if(a!==null){
+           ensure(a.scope===selection.scopeId&&a.event===eventId&&a.adminRevision===input.revision);
+           observe(a.until);
+           const {revision,answered,finalized,proposed,stage}=a;
+           ensure(Number.isSafeInteger(revision)&&revision>=0&&Number.isInteger(answered)&&answered>=0&&answered<=45&&
+             typeof finalized==='boolean'&&(!finalized||answered===45)&&Number.isInteger(proposed)&&proposed>=0&&proposed<=2&&
+             ['assessment','proposed','uploaded','prepared'].includes(stage)&&
+             (stage==='assessment'?proposed===0:finalized&&proposed>0)&&
+             revision>=answered+Number(finalized)+proposed+Number(answered>0));
+           input.amendment={revision,answered,finalized,proposed,stage};
+           if(stage==='assessment'&&!finalized&&tx.amendmentStep&&sealAssessment){
+             const result=await assignedAssessment({tx,args,scope:selection.scopeId,staffGrid:input.staffGrid,staffStc:input.staffStc,
+               original:projectSignedRow(signedSource,pinned.row.contractDepositCents),
+               revision:input.revision,corrections:c,progress:a,seal:sealAssessment,action:step?.assessment});
+             if(result){
+               input.assessment={binding:result.binding,revision:result.revision,items:result.items};
+               if(result.otherDocumentReview)input.otherDocumentReview=result.otherDocumentReview;
+               input.amendment.revision=result.revision;
+               input.amendment.answered=result.answered;
+             }
+           }
+         }
+       }
+       if(step){ensure(input.assessment);await confirm();}
+       if(placing)await confirm();
+       if(holdState&&!fresh&&!independent)input.replacementHold={held:holdState.held,at:holdState.at};
+       ensure(valid(until));
+       return {input,until,actor:who.actor,provider:who.providerSessionId,assignment:selection.scopeId};
+     };
+     if(independent){
+       ensure(!placing&&!holdState?.held&&input.snapshot.kind==='Approved Submission'&&
+         input.exceptions.length===0&&c.verified&&c.sequence===0&&!c.openCount&&
+         input.revision===8&&input.finalApproval.staff&&input.finalApproval.approved&&!input.finalApproval.available);
+       await assignedGrid(tx,args,input,null);
+       ensure(input.staffGrid?.stage===6);
+       await assignedStc(tx,args,input,stc,selection.scopeId,sealAssessment);
+       ensure(input.staffStc?.proof&&input.staffStc.correction===null&&
+          ((input.staffStc.sequence===2&&!input.staffStc.lockedAt)||(input.staffStc.sequence===3&&input.staffStc.lockedAt)));
+       input.independent=true;
+       await confirm();
+       return finish();
+     }
+     if(fresh){
+       input.recheck=true;
+       ensure(input.snapshot.kind==='Approved Submission'&&input.exceptions.length===0&&
+         c.verified&&c.sequence===0&&!c.openCount&&!holdState?.held);
+       await confirm();
+       return finish();
+     }
+     if(resolved&&input.finalApproval.staff){
+       // Recheck each department's own assignment. Never fall back to trial actions.
+       ensure(!price&&!grid&&!step);
+       if(input.finalApproval.approved){
+         await assignedGrid(tx,args,input,staff);
+         if(input.staffGrid?.stage===6)await assignedStc(tx,args,input,stc,selection.scopeId,sealAssessment);
+         else ensure(!stc);
+         await assignedAccounts(tx,args,input,accounts);
+         const permits=()=>tx.inventoryPermit([...args,input.revision]);
+         if(await permits()){
+           const lines=equipmentLines(input,signedSource);
+           ensure(await permits());
+           input.equipment=lines;
+         }
+       }else ensure(!staff&&!accounts&&!stc);
+       await confirm();
+       return finish();
+     }
+     if(input.finalApproval.staff){
+       ensure(!price&&!grid);
+       if(input.finalApproval.approved)await assignedGrid(tx,args,input,staff);
+       else ensure(!staff);
+       if(input.staffGrid?.stage===6)await assignedStc(tx,args,input,stc,selection.scopeId,sealAssessment);
+       else ensure(!stc);
+       if(input.finalApproval.approved)await assignedAccounts(tx,args,input,accounts);
+       else ensure(!accounts);
+       if(approval||staff||stc||accounts)await confirm();
+       return finish();
+     }
+     ensure(!staff&&!stc&&!accounts&&!price&&!grid);
+     if(decision||issue)await confirm();
+     return finish();
+   });
+  }catch{throw Error('Admin selection unavailable');}
+ };
+}
+
+// Private caller verifies this order's live inventory permit. This pure projection
+// returns only signed requirements, never the flag map, receipt, identity or SKU.
+function equipmentLines(input,signedSource){
+ const requireLine=ok=>{if(!ok)throw Error('Signed equipment unavailable');};
+ const uuid=v=>typeof v==='string'&&/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(v);
+ const missing=new Set(['','not given','not supplied','optional · not supplied','not selected','not used',
+   'awaiting','select yes or no','no instructions recorded','unknown','n/a','not applicable','unavailable','-','—']);
+ const text=(v,max)=>typeof v==='string'&&v.trim()===v&&v.length<=max&&
+   !missing.has(v.toLowerCase())&&!/[\x00-\x1f\x7f]/.test(v);
+ const record=input?.record,source=signedSource,s=source?.snapshot,flags=source?.exceptionVerifiedItems;
+ requireLine(record&&s&&flags&&[source.root_id,source.event_id,source.source_id,source.receipt_id].every(uuid)&&
+   input.eventId===source.event_id&&input.sourceId===source.source_id&&input.sourceVersion===source.source_version&&
+   Number.isSafeInteger(input.sourceVersion)&&input.sourceVersion>0&&source.order_version===1&&
+   record.fields?.['Sale ID']===source.sale_id&&text(source.sale_id,128)&&record.fields['Client ID']===source.client_id&&
+   input.clientId===source.client_id&&text(source.client_id,128)&&
+   record.fields['Sale Submission Path']===s.kind&&s.kind==='Management Approval Submission'&&
+   input.snapshot?.kind===s.kind&&input.finalApproval?.staff===true&&input.finalApproval.approved===true&&
+   record.adminWork?.version===1&&uuid(record.adminWork.approval?.actor)&&input.corrections?.verified===true&&
+   input.corrections.openCount===0&&Array.isArray(s.outstanding)&&s.outstanding.length>0&&
+   Array.isArray(input.snapshot.outstanding)&&Array.isArray(input.exceptions)&&
+   s.outstanding.length===input.snapshot.outstanding.length&&s.outstanding.length===input.exceptions.length);
+ for(const [i,label] of s.outstanding.entries()){
+   const d=input.exceptions[i];
+   requireLine(typeof label==='string'&&label.trim()&&label===input.snapshot.outstanding[i]&&d?.item===label&&
+     d.verified===true&&Number.isSafeInteger(d.sequence)&&d.sequence>0);
+ }
+ requireLine(Array.isArray(input.documents)&&typeof source.contract_sha256==='string'&&
+   /^[a-f0-9]{64}$/.test(source.contract_sha256)&&Array.isArray(record.contracts)&&record.contracts.length===1&&
+   Array.isArray(record.saleSubmissions)&&record.saleSubmissions.length===1&&
+   record.saleSubmissions[0].version===input.sourceVersion&&flags['System type and all signed product rows']===true);
+ const docs=input.documents.filter(d=>d.id===input.sourceId);
+ requireLine(docs.length===1&&docs[0].eventId===input.eventId&&docs[0].sha256===source.contract_sha256);
+ const contract=record.contracts[0],system=s.systemType;
+ requireLine(contract.version===1&&[contract.extras,s.extras,input.snapshot.extras].every(a=>Array.isArray(a)&&!a.length)&&
+   system===contract.systemType&&system===input.snapshot.systemType&&
+   ['PV Only','Battery Only','Cabinet Only','EV Only','PV + Battery','PV + EV','Battery + EV',
+     'Cabinet + PV','Cabinet + EV','PV + Battery + EV','Cabinet + PV + EV'].includes(system)&&
+   Array.isArray(s.products)&&s.products.length>0&&Array.isArray(input.snapshot.products)&&
+   input.snapshot.products.length===s.products.length&&Array.isArray(contract.products)&&contract.products.length===s.products.length);
+ // Match signedProductRequirements aliases and projectSignedRow's quantity keys.
+ // Unnumbered inverters are deliberately unsupported. Do not infer unit counts from capacity.
+ const aliases=new Map([['Battery','Battery'],['Battery storage','Battery'],['Panels','Panels'],['Panel','Panels'],
+   ['Solar panel','Panels'],['Racking Kits','Racking'],['Racking','Racking'],['Inverter 1','Inverter 1'],
+   ['Inverter 2','Inverter 2'],['EV Charger','EV Charger'],['Cabinet','Cabinet']]);
+ const quantities=new Map([['Panel','No Of Panels'],['Battery','No Of Battery'],['Cabinet','No Of Cabinet'],
+   ['Racking Kits','No Of Racking Kits']]);
+ const checks=new Map([['Panels','Panel quantity, size, model and brand if sold'],
+   ['Battery','Battery quantity, size, model and brand if sold'],
+   ['Inverter 1','Each inverter size, type, quantity, brand, model and phase if sold'],
+   ['Inverter 2','Each inverter size, type, quantity, brand, model and phase if sold'],
+   ['Racking','Racking system, rail and kit quantities and brand if sold'],
+   ['EV Charger','EV charger size, quantity, model and brand if sold'],
+   ['Cabinet','Cabinet size, quantity, model and brand if sold']]);
+ const seen=new Set(),result=[];
+ for(const [index,p] of s.products.entries()){
+   const raw=input.snapshot.products[index],line=contract.products[index],fields=line?.fields;
+   const group=aliases.get(p?.group),quantityKey=quantities.get(p?.group)??'Quantity';
+   requireLine(group&&flags[checks.get(group)]===true&&raw?.group===p.group&&line?.group===p.group&&
+     fields&&fields.Name===p.name&&raw.name===p.name&&text(p.name,256)&&
+     Number.isSafeInteger(p.quantity)&&p.quantity>0&&p.quantity<=2147483647&&
+     raw.quantity===p.quantity&&fields[quantityKey]===p.quantity&&
+     Object.keys(fields).filter(k=>k==='Quantity'||k.startsWith('No Of ')).length===1&&
+     raw.capacity===p.capacity&&fields.Capacity===(p.capacity??undefined));
+   const capacity=p.capacity??null;
+   if(group!=='Racking'||capacity!==null){
+     requireLine(text(capacity,128));
+     if(group!=='Racking')requireLine(/^[0-9]+([.][0-9]+)? *(W|kW|Wh|kWh|VA|kVA|Ah)$/i.test(capacity)&&/[1-9]/.test(capacity));
+   }
+   seen.add(group);
+   result.push({index,group,name:p.name,capacity,quantity:p.quantity});
+ }
+ for(const [part,group] of [['PV','Panels'],['Battery','Battery'],['Cabinet','Cabinet'],['EV','EV Charger']])
+   requireLine(system.includes(part)===seen.has(group));
+ requireLine(seen.has('Panels')||(!seen.has('Inverter 1')&&!seen.has('Inverter 2')&&!seen.has('Racking')));
+ return result;
+}

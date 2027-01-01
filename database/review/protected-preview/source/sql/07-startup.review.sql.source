@@ -1,0 +1,57 @@
+-- Restricted Work login only. Require one true result.
+begin read only;
+set local search_path=pg_catalog,pg_temp;
+set local statement_timeout='10s';
+with expected(signature,body_hash,reader_role) as (values
+  ('wm_access.wm_access_intake(text,uuid,uuid,uuid,int4,int4)','0ddf88cbdb8178eb3dd4b64f5feaf54a5bcd0f979e493db34cdbb586e646b69d','wm_preview_app'),
+  ('wm_access.wm_access_accounts(text,uuid,uuid,text)','f3e6df44e6cbfb88ac785e7ce6e0ae64cdca84aefbe46676d1fa51bc477fd98b','wm_preview_app'),
+  ('wm_access.wm_roster(text,uuid,uuid,uuid,int4,uuid,int4,text,text,jsonb,text,text)','fcc4f4c4a06bed9e1e1323ecad99870f708ceb906d637d32d31268474a450d1f','wm_preview_app'),
+  ('wm_access.wm_project_visits(text,uuid,uuid,uuid,int4,text,uuid,int4,text,text,text,text,text)','fb9a7c443dc0f95c0ef5d7a076c5533c1c4eb4d6db9039d8a65dc43cc52459b8','wm_preview_app'),
+  ('wm_access.wm_access_open(text,uuid,uuid,timestamptz,timestamptz,timestamptz,text)','0cbca23798df017df4a3c033f329aabdbe5a2ab54c58992ba6ee863b3c577a9b','wm_preview_app'),
+  ('wm_access.wm_access_read(text,text,text)','7460de186475830f910fef17b2ed76f359d7c81cc9ca9eaaf5dc18272de81e70','wm_preview_app'),
+  ('public.wm_records(text,uuid,integer,integer,jsonb)','ef3c262a4249bcb6bc4ed84035b9e4432b717770f0ade9ebe123a33c7bdab694','authenticated')
+)
+select session_user='wm_preview_app' and current_user='wm_preview_app'
+  and current_setting('transaction_read_only')='on'
+  and (exists(select from pg_catalog.pg_proc fn
+ join pg_catalog.pg_namespace ns on ns.oid=fn.pronamespace
+ where ns.nspname='wm_endpoint' and fn.proname='project_schedule'
+ and fn.proowner='postgres'::regrole and fn.prokind='f' and not fn.proretset and fn.provolatile='v'
+ and fn.prosecdef=false and fn.proacl is not null
+ and encode(sha256(convert_to(fn.prosrc,'UTF8')),'hex')='4e5a60ca3b3702a54c3775824690bb5409ef612ee82db5ed2a65f0882145a866'
+ and encode(sha256(convert_to(pg_get_functiondef(fn.oid),'UTF8')),'hex')='997ffce0ed205948de5f298d43abd4c8dacda98b46af70b0a73fc0fe9c74b924'
+ and encode(sha256(convert_to(fn.proacl::text,'UTF8')),'hex')='c027e95beca64045f15d2075c66162eeeeb192e6756be61c73f91c7ce14dd4f3'
+ and has_function_privilege('wm_preview_app',fn.oid,'EXECUTE')=false
+ and not exists(select from aclexplode(fn.proacl) access_row where access_row.grantee<>fn.proowner
+  ))
+ and exists(select from pg_catalog.pg_proc fn
+ join pg_catalog.pg_namespace ns on ns.oid=fn.pronamespace
+ where ns.nspname='wm_access' and fn.proname='wm_project_visits'
+ and fn.proowner='postgres'::regrole and fn.prokind='f' and not fn.proretset and fn.provolatile='v'
+ and fn.prosecdef=true and fn.proacl is not null
+ and encode(sha256(convert_to(fn.prosrc,'UTF8')),'hex')='fb9a7c443dc0f95c0ef5d7a076c5533c1c4eb4d6db9039d8a65dc43cc52459b8'
+ and encode(sha256(convert_to(pg_get_functiondef(fn.oid),'UTF8')),'hex')='43fa9c8d58448623cd160a22d9b6b27174c9c383863344fdb9b634460b9f4c3c'
+ and encode(sha256(convert_to(fn.proacl::text,'UTF8')),'hex')='e04134b2ccf871bf64d0cc539f0052c39d07121be1e1684fba9de68535e3560c'
+ and has_function_privilege('wm_preview_app',fn.oid,'EXECUTE')=true
+ and not exists(select from aclexplode(fn.proacl) access_row where access_row.grantee<>fn.proowner
+  and (access_row.grantee<>'wm_preview_app'::regrole or access_row.is_grantable or access_row.grantor<>fn.proowner))))
+  and count(*)=7 and has_schema_privilege('wm_preview_app','wm_access','usage') and bool_and(coalesce(
+    p.proowner='postgres'::regrole and p.prosecdef and p.prorettype=case when signature='wm_access.wm_access_open(text,uuid,uuid,timestamptz,timestamptz,timestamptz,text)' then 'text'::regtype else 'jsonb'::regtype end
+    and (signature not in ('wm_access.wm_access_intake(text,uuid,uuid,uuid,int4,int4)','wm_access.wm_access_accounts(text,uuid,uuid,text)') or p.provolatile='s') and not p.proretset and p.prolang=(select oid from pg_language where lanname=case when signature='wm_access.wm_access_open(text,uuid,uuid,timestamptz,timestamptz,timestamptz,text)' or signature in ('wm_access.wm_access_intake(text,uuid,uuid,uuid,int4,int4)','wm_access.wm_access_accounts(text,uuid,uuid,text)') then 'sql' else 'plpgsql' end)
+    and p.proconfig=array[case when reader_role='wm_preview_app'
+      then 'search_path=pg_catalog, pg_temp' else 'search_path=""' end]
+    and encode(sha256(convert_to(p.prosrc,'UTF8')),'hex')=body_hash
+    and has_function_privilege(reader_role,p.oid,'EXECUTE')
+    and has_function_privilege('wm_preview_app',p.oid,'EXECUTE')=(reader_role='wm_preview_app')
+    and not has_function_privilege('anon',p.oid,'EXECUTE')
+    and not has_function_privilege('wm_preview_worker',p.oid,'EXECUTE')
+    and (reader_role='authenticated' or (
+      not has_function_privilege('authenticated',p.oid,'EXECUTE')
+      and not has_function_privilege('service_role',p.oid,'EXECUTE')))
+    and p.proacl is not null and not exists (
+      select from aclexplode(p.proacl) a where a.grantee<>p.proowner
+        and (a.is_grantable or a.grantor<>p.proowner or
+          (a.grantee<>reader_role::regrole and
+            (reader_role<>'authenticated' or a.grantee<>'service_role'::regrole))))
+  ,false)) as ready from expected join pg_proc p on p.oid=to_regprocedure(signature);
+rollback;

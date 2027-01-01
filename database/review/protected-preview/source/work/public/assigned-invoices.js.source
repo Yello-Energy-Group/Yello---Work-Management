@@ -1,0 +1,340 @@
+import {CRM_TIME_ZONE,formatCrmDate} from './crm-standards.js';
+import {inputDate} from './grid-model.js';
+import {escapePaymentHtml as esc,paymentMoney as money,paymentInput as input,paymentButton as button,paymentField as field} from './payment-display.js';
+
+const base='#payment-management';
+const assignedTab='assigned-invoices';
+const recordUrl=(tab,id)=>`${base}/${tab}/${encodeURIComponent(id)}`;
+const assignedUrl=`${base}/${assignedTab}`;
+const assignedApi='/api/assigned-invoices';
+
+const dueMonthFormat=new Intl.DateTimeFormat('en-AU',{timeZone:CRM_TIME_ZONE,month:'long',year:'numeric'});
+
+function recordedDueDate(value){
+  if(typeof value!=='string')return null;
+  const match=/^(\d{4}-\d{2}-\d{2})(?:[T ](?:[01]\d|2[0-3]):[0-5]\d(?::[0-5]\d(?:\.\d+)?)?(?:Z|[+-]\d{2}:\d{2}))?$/.exec(value);
+  if(!match||match[0]!==value||match[1].startsWith('0000')||new Date(`${match[1]}T00:00:00Z`).toJSON()?.slice(0,10)!==match[1])return null;
+  const date=value.replace(' ','T');
+  return Number.isFinite(Date.parse(date))?date:null;
+}
+
+const invoiceFields=[
+  ['Client Name',r=>r.name||'—'],
+  ['Sale ID',r=>r.saleId],
+  ['Booking Date',r=>formatCrmDate(r.bookedDate,'—')],
+  ['Completion Date',r=>formatCrmDate(r.completedDate,'—')],
+  ['Invoice No',r=>r.amounts.invoiceNo||'—'],
+  ['Due Date',r=>formatCrmDate(recordedDueDate(r.amounts.dueDate),'—')],
+  ['Invoice Amount',r=>money(Number.isSafeInteger(r.totalInvoice)?r.totalInvoice:null)],
+  ['Recorded Paid',r=>money(Number.isSafeInteger(r.paid)?r.paid:null)],
+];
+
+const orderFields=[invoiceFields[0],['Status',r=>r.register||'—'],invoiceFields[1],
+  ['Accepted',r=>formatCrmDate(r.createdOn,'—')],...invoiceFields.slice(2)];
+const note='<p>Client Ready includes booked and completed installations. Completion Date appears after Projects verifies the handover. Payment needs separate evidence.</p>';
+
+  const stcClock=new Intl.DateTimeFormat('en-AU',{timeZone:'Australia/Sydney',hourCycle:'h23',
+    year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit'});
+  function stcLocal(ms){
+    const p=Object.fromEntries(stcClock.formatToParts(ms).map(part=>[part.type,part.value]));
+    return p.year+'-'+p.month+'-'+p.day+'T'+p.hour+':'+p.minute;
+  }
+  function stcInstant(local){
+    if(typeof local!=='string'||!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(local))return null;
+    const utc=Date.parse(local+':00.000Z');
+    if(!Number.isFinite(utc))return null;
+    // Round-trip both Sydney offsets. No match means a gap, two mean a repeated hour.
+    const times=[10,11].map(hours=>utc-hours*3600000).filter(ms=>stcLocal(ms)===local);
+    return times.length===1&&times[0]<=Date.now()?new Date(times[0]).toISOString():null;
+  }
+
+
+function invoiceMessages(panel,id,log,session,segments){
+  if(log.sale!==id||!Array.isArray(log.history)||!log.binding)throw Error();
+  const host=panel.querySelector('.pm-workspace'),form=document.createElement('form');
+  const line=text=>{const p=document.createElement('p');p.textContent=text;host.append(p);};
+  line('Invoice messages · Check the original before recording a send. This does not send anything, verify delivery or change a balance.');
+  for(const h of log.history)line([h.invoice,'Revision '+h.version,h.document,h.issuedOn,h.channel,h.sender,h.recipient,
+    stcLocal(Date.parse(h.sentAt)).replace('T',' ')+' Sydney',h.reference,h.delivery?'Delivery verified · '+stcLocal(Date.parse(h.delivery.deliveredAt)).replace('T',' ')+' Sydney · '+h.delivery.deliveryRef:'Delivery unverified'].join(' · '));
+  const email=log.history.find(h=>h.version===log.history.at(-1)?.version&&h.channel==='email');
+  if(email&&!email.delivery){
+    const verify=document.createElement('form');
+    verify.innerHTML='<label>Provider delivery reference <input required maxlength="160" name="ref"></label><label>Delivered (Sydney) <input required type="datetime-local" name="time"></label><label class="pm-check"><input type="checkbox" name="checkedProof" required> I checked the separate delivery evidence for this invoice email</label><button type="submit">Record verified delivery</button><p role="status"></p>';
+    const f=verify.elements,status=verify.querySelector('p'),button=verify.querySelector('button');
+    verify.oninput=e=>{if(e.target!==f.checkedProof)f.checkedProof.checked=false;};
+    verify.onsubmit=async event=>{
+      event.preventDefault();if(button.disabled||!f.checkedProof.checked||!verify.isConnected||!canSubmitInvoice(panel))return;
+      const deliveredAt=stcInstant(f.time.value),deliveryRef=f.ref.value.trim();
+      if(!deliveredAt||deliveredAt<email.sentAt||!deliveryRef){status.textContent='Check the separate proof and delivery time.';return;}
+      button.disabled=true;
+      try{
+        const entry={binding:log.binding,version:email.version,messageRef:email.reference,deliveryRef,deliveredAt,confirmed:true};
+        const response=await fetch(assignedApi+'/'+encodeURIComponent(id),{method:'POST',headers:{'X-WM-Invoice-Log':'1'},
+          body:new URLSearchParams({entry:JSON.stringify(entry)})});
+        if(!response.ok||(await response.json()).saved!==true)throw Error();
+        if(verify.isConnected)await mountAssignedInvoices(panel,session,segments);
+      }catch{status.textContent='Reopen this invoice and check the saved delivery record. Do not resend.';}
+    };
+    line('Verify delivery for '+email.invoice+' · Revision '+email.version+' · Email '+email.reference);
+    host.append(verify);
+  }
+  const inputs={};
+  for(const [name,title,type,max] of [['invoice','Issued invoice number','text',80],['document','Original invoice document reference','text',160],
+    ['issuedOn','Issue date','date'],['channel','Channel','select'],['recipient','Original recipient matching Email 1 or Contact 1','text',254],
+    ['sender','Sending account','text',100],['sentAt','Sent (Sydney)','datetime-local'],['reference','Original message reference','text',160],
+    ['replacement','This replaces the previously recorded invoice document','checkbox'],
+    ['confirmed','I checked the issued invoice and original sent message','checkbox']]){
+    if(name==='replacement'&&!log.history.length)continue;
+    const label=document.createElement('label'),control=document.createElement(type==='select'?'select':'input');
+    label.textContent=title+' ';
+    if(type==='select')control.append(new Option('Choose channel',''),new Option('Email','email'),new Option('SMS','sms'));
+    else control.type=type;
+    control.required=name!=='replacement';control.autocomplete='off';if(max)control.maxLength=max;
+    if(type==='checkbox')label.className='pm-check';
+    inputs[name]=control;label.append(control);form.append(label);
+  }
+  form.oninput=e=>{if(e.target!==inputs.confirmed)inputs.confirmed.checked=false;};
+  const submit=document.createElement('button'),status=document.createElement('p');
+  submit.type='submit';submit.textContent='Save message record';status.setAttribute('role','status');
+  form.append(submit,status);host.append(form);
+  form.onsubmit=async event=>{
+    event.preventDefault();if(!form.isConnected||submit.disabled||!inputs.confirmed.checked||!canSubmitInvoice(panel))return;
+    const entry={binding:log.binding,replacement:false};
+    for(const [name,control] of Object.entries(inputs))entry[name]=control.type==='checkbox'?control.checked:control.value.trim();
+    entry.sentAt=stcInstant(entry.sentAt);
+    if(!entry.sentAt){status.textContent='Check the Sydney send time.';return;}
+    submit.disabled=true;
+    try{
+      const r=await fetch(assignedApi+'/'+encodeURIComponent(id),{method:'POST',headers:{'X-WM-Invoice-Log':'1'},
+        body:new URLSearchParams({entry:JSON.stringify(entry)})});
+      if(!r.ok||(await r.json()).saved!==true)throw Error();
+      if(form.isConnected)await mountAssignedInvoices(panel,session,segments);
+    }catch{status.textContent='Reopen the order and check the original document and message before recording again. Do not resend.';}
+  };
+}
+function receiptPanel(panel,sale,state,session,segments){
+ const host=panel.querySelector('.pm-workspace'),doc=state.document,summary=state.summary;
+ const section=document.createElement('section');
+ section.className='pm-card pm-form';host.append(section);
+ const add=(parent,tag,value)=>{const el=document.createElement(tag);el.textContent=value;parent.append(el);return el;};
+ const line=t=>add(section,'p',t);
+ const dollars=new Intl.NumberFormat('en-AU',{style:'currency',currency:'AUD'});
+ const money=v=>dollars.format(v/100);
+ const settled=summary?.settledOn;
+ add(section,'h3',state.purpose==='early'?'Early bank receipts':'Accounts receipts');
+ if(doc)line('Invoice '+doc.number+' · Revision '+doc.version+' · '+doc.reference+' · Issued '+doc.issuedOn);
+ else line('Record only money verified in the bank. Receipts stay unapplied until Accounts matches them to an issued invoice.');
+ if(!state.receipts.length)line('No verified receipts recorded.');
+ if(summary){
+   line('Invoice '+money(summary.total)+' · Applied '+money(summary.paid));
+   for(const [who,amount] of [['Customer',summary.customerBalance],['Lender',summary.lenderBalance]])
+     line(who+(amount<0?' credit ':' balance ')+money(Math.abs(amount)));
+   if(settled)line('Settlement confirmed · '+settled);
+ }else if(doc)line('Balances unavailable until Accounts reconciles the current invoice and all receipts.');
+ const cents=value=>{
+   if(!/^(?:0|[1-9]\d{0,9})(?:\.\d{1,2})?$/.test(value))throw Error();
+   const [whole,part='']=value.split('.');
+   return Number(whole)*100+Number(part.padEnd(2,'0'));
+ };
+ function action(title,op,fields,attestation,extra={}){
+   const form=document.createElement('form');section.append(form);
+   add(form,'h4',title);
+   const controls={};
+   for(const [key,label,type] of fields){
+     const input=add(add(form,'label',label+' '),type==='choice'?'select':'input','');
+     if(type==='choice')input.append(new Option('Choose source',''),new Option('Customer remittance','customer'),new Option('Lender payout','lender'));
+     else input.type=type==='date'?'date':'text';
+     if(type==='money')input.inputMode='decimal';
+     input.maxLength=160;input.required=true;input.autocomplete='off';
+     controls[key]=input;
+   }
+   const checked=add(add(form,'label',attestation+' '),'input','');
+   checked.parentElement.className='pm-check';
+   checked.type='checkbox';checked.required=true;
+   form.oninput=e=>{if(e.target!==checked)checked.checked=false;};
+   const save=add(form,'button',title);save.type='submit';
+   const status=add(form,'p','');status.setAttribute('role','status');
+   form.onsubmit=async event=>{
+     event.preventDefault();
+     if(!form.isConnected||save.disabled||!checked.checked||!canSubmitInvoice(panel))return;
+     const entry={binding:state.binding,operation:op,request:crypto.randomUUID(),confirmed:true,...extra};
+     try{
+       for(const [key,,type] of fields){
+         const v=controls[key].value.trim();if(!v)throw Error();
+         entry[key]=type==='money'?cents(v):v;
+       }
+       if(op==='receipt'&&!entry.amount)throw Error();
+       if(op==='reconcile'&&(!entry.total||entry.total!==entry.customer+entry.lender||
+         entry.received!==state.receipts.reduce((sum,r)=>sum+r.amount,0)))throw Error();
+     }catch{status.textContent='Check the source evidence, amounts and totals. Enter dollars with up to two decimal places.';return;}
+     for(const button of host.querySelectorAll('button'))button.disabled=true;
+     try{
+       const response=await fetch(assignedApi+'/'+encodeURIComponent(sale),{method:'POST',headers:{'X-WM-Funds':'1'},
+         body:new URLSearchParams({entry:JSON.stringify(entry)})});
+       if(!response.ok||(await response.json()).saved!==true)throw Error();
+       if(form.isConnected)await mountAssignedInvoices(panel,session,segments);
+     }catch{status.textContent='Save unconfirmed. Reopen the order and check the original bank reference before trying again.';}
+   };
+ }
+ for(const r of state.receipts){
+   const label=r.kind==='customer'?'Customer':'Lender';
+   line([label,money(r.amount),r.date,r.reference,r.applied?'Applied to revision '+doc.version:
+     r.priorVersion?'Previous revision '+r.priorVersion+' · Recheck required':'Unapplied'].join(' · '));
+   if(doc&&!r.applied&&!settled)action('Apply '+money(r.amount)+' to revision '+doc.version,'apply',[],
+     'I checked this receipt against the current invoice and payer.',{receipt:r.id,version:doc.version});
+ }
+ if(settled)return;
+ const early=state.purpose==='early';
+ action('Record verified bank receipt','receipt',[
+   ...(early?[]:[['kind','Payer','choice']]),['date','Received on (Sydney)','date'],['amount','Amount received (AUD)','money'],
+   ['reference','Unique bank transaction reference','text']],
+   'I verified the funds received against the original bank transaction.',early?{kind:'customer'}:{});
+ if(!doc||state.receipts.some(r=>!r.applied))return;
+ action('Reconcile invoice','reconcile',[
+   ['total','Original invoice total (AUD)','money'],['customer','Customer share (AUD)','money'],['lender','Lender share (AUD)','money'],
+   ['received','Verified total received (AUD)','money'],['reference','Reconciliation reference','text']],
+   'I checked the current invoice, payer split and complete set of receipts against the original records.',{version:doc.version});
+ if(summary?.canSettle)action('Confirm settlement','settle',[
+   ['date','Payment completed on (Sydney)','date'],['reference','Settlement evidence reference','text']],
+   'I verified settlement for both shares of this invoice.',{version:doc.version});
+}
+
+const invoiceWindows=new WeakMap();
+function requestWindow(){
+  const mono=performance.now(),wall=Date.now();
+  return response=>{
+    const raw=response.headers.get('X-WM-Display-Ms');
+    if(!/^[1-9][0-9]{0,15}$/.test(raw)||!Number.isSafeInteger(Number(raw)))throw Error();
+    return ()=>Number(raw)-Math.max(0,performance.now()-mono,Date.now()-wall);
+  };
+}
+function canSubmitInvoice(panel){
+  return invoiceWindows.get(panel)?.active()===true;
+}
+function guardInvoice(panel,path,data,remaining,alert){
+  const workspace=panel.firstElementChild,expected=JSON.stringify(data);
+  const hold=document.createElement('p');
+  hold.textContent='Checking assigned invoice access…';
+  let timer,checking=false,paused=false,generation=0;
+  const current=()=>invoiceWindows.get(panel)===entry&&panel.firstElementChild===(paused?hold:workspace)&&panel.isConnected;
+  const listeners=[[window,'blur',pause],[window,'focus',resume],[window,'pagehide',pause],
+    [window,'pageshow',resume],[document,'visibilitychange',visible]];
+  function dispose(){
+    clearTimeout(timer);
+    for(const [target,event,handler] of listeners)target.removeEventListener(event,handler);
+    if(invoiceWindows.get(panel)===entry)invoiceWindows.delete(panel);
+  }
+  function close(){
+    if(current())alert('Reopen Assigned Invoices to check current access.');
+    dispose();
+  }
+  function live(){
+    if(!current()){dispose();return false;}
+    if(!(remaining()>0)){close();return false;}
+    return true;
+  }
+  function arm(){
+    clearTimeout(timer);
+    if(live())timer=setTimeout(arm,Math.max(1,Math.min(2147483647,Math.ceil(remaining()))));
+  }
+  function pause(){
+    if(!live())return;
+    generation++;
+    checking=false;paused=true;
+    panel.replaceChildren(hold);
+  }
+  function visible(){if(document.hidden)pause();else resume();}
+  async function resume(){
+    if(!live()||checking||!paused||document.hidden)return;
+    const token=generation;
+    checking=true;
+    try{
+      const started=requestWindow();
+      const response=await fetch(path,{cache:'no-store'});
+      if(!response.ok)throw Error();
+      const refreshed=started(response),fresh=await response.json();
+      if(token!==generation||!live())return;
+      if(JSON.stringify(fresh)!==expected||!(refreshed()>0))throw Error();
+      // Never extend the original window, even on a matching replacement.
+      if(refreshed()<remaining())remaining=refreshed;
+      if(document.hidden){pause();return;}
+      checking=false;paused=false;
+      panel.replaceChildren(workspace);
+      arm();
+    }catch{if(token===generation)close();}
+  }
+  const entry={dispose,active:()=>live()&&!document.hidden&&!paused};
+  invoiceWindows.set(panel,entry);
+  for(const [target,event,handler] of listeners)target.addEventListener(event,handler);
+  if(document.hidden)pause();
+  arm();
+}
+export async function mountAssignedInvoices(panel,financeSession,segments){
+  invoiceWindows.get(panel)?.dispose();
+  const alert=message=>{panel.innerHTML=`<p class="mg-error" role="alert">${message}</p>`;};
+  if(!financeSession){alert('Assigned Invoices requires an active Finance assignment.');return;}
+  const [id]=segments;
+  if(segments.length>1||id===''){alert('Assigned invoice not found.');return;}
+  panel.innerHTML='<div class="mg-loading" role="status">Loading assigned invoices…</div>';
+  const pending=panel.firstElementChild;let painted;
+  try{
+    const path=id?assignedApi+'/'+encodeURIComponent(id):assignedApi,started=requestWindow();
+    const response=await fetch(path);
+    if(!pending.isConnected)return;
+    if(response.status===401){alert('Sign in to view assigned invoices.');return;}
+    if(response.status===403){alert('Assigned Invoices requires an active Finance assignment.');return;}
+    if(response.status===404&&id){alert('Assigned invoice not found.');return;}
+    if(!response.ok)throw Error();
+    const remaining=started(response),data=await response.json();
+    if(!pending.isConnected)return;
+    if(!(remaining()>0))throw Error();
+    painted=true;
+    if(id){
+      const r=data.record;
+      if(r?.snapshot!==true||r.saleId!==id)throw Error();
+      panel.innerHTML=`<div class="pm-workspace"><div><a class="sales-button" href="${assignedUrl}">Assigned Invoices</a></div><h2>${r.register?"Assigned order":"Assigned Invoice"}</h2>${r.register?note:""}<div class="pm-card pm-form">${(r.register?orderFields:invoiceFields).map(([label,value])=>field(label,value(r))).join('')}</div></div>`;
+      if(data.log)invoiceMessages(panel,id,data.log,financeSession,segments);
+      if(data.funds)receiptPanel(panel,id,data.funds,financeSession,segments);
+    }else{
+      if(data.readOnly!==true||!Array.isArray(data.records))throw Error();
+      assignedRegister(panel,data.records);
+    }
+    guardInvoice(panel,path,data,remaining,alert);
+  }catch{if(pending.isConnected||painted)alert('Assigned invoices are temporarily unavailable.');}
+}
+
+function assignedRegister(panel,records){
+  const intake=records.some(r=>r.register);
+  const columns=intake?orderFields:invoiceFields;
+  const months=new Map();
+  const invoices=records.map(record=>{
+    const date=recordedDueDate(record.amounts.dueDate);
+    if(!date)return {record,dueMonth:'missing'};
+    const [year,month]=(date.length===10?date:inputDate(date)).split('-');
+    const period=Number(year)*12+Number(month);
+    if(!months.has(period))months.set(period,dueMonthFormat.format(new Date(date)));
+    return {record,dueMonth:String(period)};
+  });
+  const dueOptions=[...months].sort(([a],[b])=>b-a).map(([period,label])=>`<option value="${period}">${label}</option>`).join('');
+  panel.innerHTML=`<div class="pm-workspace"><h2>Assigned Invoices</h2>${intake?note:""}
+    <form class="mg-register-tools" aria-label="Search assigned invoices">${button('Submit',true)}<button class="sales-button" type="reset">Clear</button>${input('Client Name, Sale ID or Invoice No','query','search')}
+    <label>Invoice due month<select name="dueMonth"><option value="">All months</option>${dueOptions}<option value="missing">No due date recorded</option></select></label></form>
+    <p class="pm-count" role="status"></p><div class="grid-register-scroll pm-scroll" role="region" tabindex="0" aria-label="Assigned invoices"><table class="grid-register pm-table"><thead><tr>${columns.map(([label])=>`<th scope="col">${label}</th>`).join('')}</tr></thead><tbody></tbody></table></div></div>`;
+  const form=panel.querySelector('form'),count=panel.querySelector('.pm-count'),body=panel.querySelector('tbody');
+  function render(query='',month=''){
+    const term=query.trim().toLowerCase();
+    const rows=invoices.filter(({record,dueMonth})=>(!month||month===dueMonth)&&
+      [record.name,record.saleId,record.amounts.invoiceNo].some(value=>String(value??'').toLowerCase().includes(term))).map(row=>row.record);
+    count.textContent=`${rows.length} of ${records.length} assigned ${intake?"records":"invoices"}`;
+    body.innerHTML=rows.length?rows.map(r=>`<tr>${columns.map(([,value],column)=>column===0?
+      `<td><a href="${recordUrl(assignedTab,r.saleId)}">${esc(value(r))}</a></td>`:`<td>${esc(value(r))}</td>`).join('')}</tr>`).join(''):
+      `<tr><td colspan="${columns.length}">No matching ${intake?"records":"invoices"}.</td></tr>`;
+  }
+  form.addEventListener('submit',event=>{
+    event.preventDefault();
+    const data=new FormData(form);
+    render(data.get('query'),data.get('dueMonth'));
+  });
+  form.addEventListener('reset',()=>render());
+  render();
+}

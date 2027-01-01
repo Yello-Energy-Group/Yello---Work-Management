@@ -1,0 +1,11 @@
+import {restrictedReservation} from './driver.mjs';
+import {accountsStock} from '../private/stock/accounts.mjs';
+export function reserve(client,key){
+ return (cmd,workUntil)=>restrictedReservation({key,accountsStock,transaction:fn=>client.begin(async sql=>{
+   await sql.unsafe('set transaction isolation level read committed, read write');
+   const result=await fn({query:async(text,args=[])=>({rows:Array.from(await sql.unsafe(text,args))})});
+   if(Buffer.byteLength(JSON.stringify(result))>65536)throw Error('Reservation response too large');
+   if(!Number.isSafeInteger(workUntil)||workUntil<=Date.now())throw Error('Work proof expired');
+   return result;
+ })})(cmd);
+}

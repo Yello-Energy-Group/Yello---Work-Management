@@ -1,0 +1,40 @@
+// Unbound. Only the Work server can supply the original validated session binding.
+// Use a dedicated private connection with no base schema access.
+const boundary="select current_user=session_user and current_user='wm_reserve_runner'\n and rolcanlogin and rolvaliduntil>clock_timestamp()\n and not (rolsuper or rolbypassrls or rolcreatedb or rolcreaterole or rolreplication or rolinherit)\n and not exists(select from pg_auth_members where member=r.oid)\n and not exists(select from pg_namespace n where n.nspname in ('wm_access','wm_endpoint','sales_intake','auth','wm_stock')\n   and has_schema_privilege(current_user,n.oid,'usage'))\n and has_schema_privilege(current_user,'wm_reserve','usage')\n and not has_schema_privilege(current_user,'wm_reserve','create') as allowed from pg_roles r where rolname=current_user";
+import {managedReservation} from './command.mjs';
+const need=v=>{if(!v)throw Error('Reservation unavailable')};
+export function restrictedReservation({transaction,key,accountsStock}={}){
+ if(typeof transaction!=='function'||typeof accountsStock!=='function'||!Buffer.isBuffer(key)||key.length!==32)return null;
+ return async function run({native,actor,provider,version,until,root,sv,action}){
+  try{
+   need(typeof native==='string'&&/^[0-9a-f]{64}$/.test(native)&&[root,actor,provider].every(v=>
+    typeof v==='string'&&/^[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(v))&&
+    Number.isSafeInteger(sv)&&sv>0&&Number.isSafeInteger(until)&&until>Date.now()&&
+    typeof version==='string'&&/^[1-9]\d{0,18}$/.test(version)&&['requirements','confirm'].includes(action?.operation));
+   const command=structuredClone(action);
+   const context=JSON.stringify({native,actor,provider,version,until,root,sv,op:command.operation,id:command.id,skus:command.skus});
+   return await transaction(async connection=>{
+    const query=(text,params=[])=>connection.query(text,params);
+    await query("set local search_path=pg_catalog,pg_temp");
+    await query("set local lock_timeout='2s'");
+    await query("set local statement_timeout='8s'");
+    need((await query(boundary)).rows[0]?.allowed===true);
+    await query("select set_config('wm.reserve',$1,true) is not null",[context]);
+    const tx={query:(text,args=[])=>query(text.replace(/\b(?:wm_endpoint|wm_access|auth|sales_intake)\./g,'wm_reserve.')
+      .replaceAll("encode(sha256(f.body),'hex')","f.calculated_digest")
+      .replaceAll("encode(sha256(body),'hex')","calculated_digest"),args)};
+    const authenticate=async(active,session)=>{
+     need(active===tx&&session===native&&until>Date.now());
+     const {rows}=await query('select actor,provider,grant_version::text from wm_reserve.context()');
+     need(rows.length===1&&rows[0].actor===actor&&rows[0].provider===provider&&rows[0].grant_version===version);
+     return {nativeSessionId:native,actor,providerSessionId:provider,grantVersion:version,until};
+    };
+    const save=managedReservation({key,db:{transaction:fn=>fn(tx)},accountsStock,authenticate});
+    const result=await save(native,root,sv,command);
+    await authenticate(tx,native);
+    need(result.until>Date.now());
+    return result;
+   });
+  }catch{throw Error('Reservation unavailable')}
+ };
+}

@@ -1,0 +1,45 @@
+import {boundedTransport} from './hosted-access-runtime.mjs';
+import {createAdminTransport,createDatabaseRpc,databaseConfig} from './hosted-access-db.mjs';
+import {createCombinedProvider} from './hosted-combined-provider.mjs';
+import {gridAssignmentService} from './review/grid-assignment.mjs';
+import {adminAssignmentService} from './review/admin-assignment.mjs';
+
+// Only the isolated preview launcher supplies this validated configuration.
+export async function loadHostedProvider(config,settings,{stockCommand=null,managedCommand=null,syncCommand=null,directCommand=null}={}){
+  if(config?.isolatedPreview!==true||(stockCommand!==null&&typeof stockCommand!=='function')||settings?.WORK_CRM_PROTECTED_READS!=='enabled')
+    throw Error('The protected Work Management provider is unavailable.');
+  const transport=boundedTransport(config.supabaseUrl,globalThis.fetch,8000);
+  const auth=(path,options,readJson)=>transport(path,{...options,
+    headers:{...options.headers,apikey:config.publishableKey}},readJson);
+  const projectPlanning=settings.WORK_CRM_PROJECT_PLANNING==='enabled';
+  const intake=settings.WORK_CRM_ACCOUNTS_INTAKE;
+  if(![undefined,'enabled','disabled'].includes(intake)||(intake==='enabled'&&!projectPlanning))throw Error('Invalid Accounts intake configuration.');
+  const rpc=createDatabaseRpc(databaseConfig(settings,config.projectRef,false),{projectPlanning:true});
+  await rpc('readiness',[]);
+  const archiveTrial=false;
+  const adminTransport=settings.WORK_CRM_ADMIN_REVIEW==='enabled'
+    ?createAdminTransport(databaseConfig(settings,config.projectRef,false),{enabled:true}):null;
+  const projectDb=projectPlanning?createAdminTransport(databaseConfig(settings,config.projectRef,false),{enabled:true}).db:null;
+  const gridDb=settings.WORK_CRM_GRID_CONFIRMATIONS==='enabled'
+    ?createAdminTransport(databaseConfig(settings,config.projectRef,false),{enabled:true}).db:null;
+  const meterDb=settings.WORK_CRM_METER_EVIDENCE==='enabled'
+    ?(gridDb??createAdminTransport(databaseConfig(settings,config.projectRef,false),{enabled:true}).db):null;
+  if(managedCommand!==null&&(!adminTransport||typeof managedCommand!=='function'))throw Error('Reservation unavailable');
+  const assignmentDb=settings.WORK_CRM_GRID_ACCESS==='enabled'
+    ?(adminTransport?.db??createAdminTransport(databaseConfig(settings,config.projectRef,false),{enabled:true}).db):null;
+  const close=settings.WORK_CRM_JOB_CLOSURE==='enabled'
+    ?(adminTransport?.db??createAdminTransport(databaseConfig(settings,config.projectRef,false),{enabled:true}).db).closure:null;
+  if(syncCommand!==null&&(!adminTransport||settings.WORK_CRM_SYSTEMS_REVIEW!=='enabled'||
+    settings.WORK_CRM_PROJECTS_SUBMIT!=='enabled'||typeof syncCommand!=='function'))throw Error('Systems sync unavailable');
+  if(directCommand!==null&&(!adminTransport||settings.WORK_CRM_SYSTEMS_REVIEW!=='enabled'||
+    settings.WORK_CRM_PROJECTS_SUBMIT!=='enabled'||typeof directCommand!=='function'))throw Error('Direct evidence unavailable');
+  const issueAdmin=settings.WORK_CRM_ADMIN_ACCESS==='enabled'
+    ?(adminTransport?.db??createAdminTransport(databaseConfig(settings,config.projectRef,false),{enabled:true}).db).adminAccess:null;
+  const provider=createCombinedProvider({auth,rpc,adminAssignmentService:issueAdmin?deps=>adminAssignmentService({...deps,db:Object.freeze({adminAccess:issueAdmin})}):null,syncCommand,directCommand,closureDb:close?Object.freeze({transaction:close}):null,gridAssignmentService:assignmentDb?deps=>gridAssignmentService({...deps,db:Object.freeze({gridAccess:assignmentDb.gridAccess})}):null,managedCommand,projectDb,gridDb,meterDb,fieldWork:settings.WORK_CRM_FIELD_WORK==='enabled',stockCommand,key:config.sessionKey,assignedInvoices:true,funds:settings.WORK_CRM_FUNDS==='enabled',invoiceLog:settings.WORK_CRM_INVOICE_LOG==='enabled',accounts:intake==='enabled',archiveTrial,adminTransport,
+    systemsReview:!!adminTransport&&settings.WORK_CRM_SYSTEMS_REVIEW==='enabled',
+    projectsSubmit:!!adminTransport&&settings.WORK_CRM_PROJECTS_SUBMIT==='enabled',
+    jobInstructions:!!adminTransport&&settings.WORK_CRM_JOB_INSTRUCTION==='enabled'});
+  if(!Object.hasOwn(provider,'nativeAccess')||provider.nativeAccess?.version!=='wm-native-active-v1'||
+    provider.nativeAccess.archiveReads!==archiveTrial)throw Error('Incomplete protected Work Management provider.');
+  return provider;
+}

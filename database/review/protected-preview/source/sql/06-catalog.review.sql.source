@@ -1,0 +1,1032 @@
+-- Read metadata only after verifying the new project and installing the reviewed roles and schemas.
+-- Any error or missing result blocks that capability. Compare Sales hashes independently before sign-off.
+begin read only;
+set local search_path=pg_catalog,pg_temp;
+set local statement_timeout='10s';
+select 'Numbering' as area,'single_private_issuer' as routine,coalesce((
+ select p.proowner='postgres'::regrole and not p.prosecdef and p.provolatile='v'
+   and p.prorettype='int8'::regtype and not p.proretset and p.prokind='f'
+   and p.prolang=(select oid from pg_language where lanname='plpgsql')
+   and p.proconfig=array['search_path=pg_catalog, pg_temp']
+   and encode(sha256(convert_to(p.prosrc,'UTF8')),'hex')='8607cdc98196ebc1d9374d589965bef72f450e5b77f43cfc8e1fe3ca8ef92617'
+   and p.proacl is not null and not exists(select from aclexplode(p.proacl) a where a.grantee<>p.proowner)
+   and not exists(select from pg_roles r where r.rolname in ('anon','authenticated','service_role','wm_preview_app','wm_preview_worker')
+   and (has_function_privilege(r.oid,p.oid,'EXECUTE')
+     or has_sequence_privilege(r.oid,'sales_intake.lead_number','USAGE,UPDATE')
+     or exists(select from pg_class c where c.relnamespace='sales_intake'::regnamespace
+       and c.relname in ('staff_numbering','staff_lead_origin','lead_profile')
+       and (has_table_privilege(r.oid,c.oid,'INSERT,UPDATE,DELETE,TRUNCATE')
+         or has_any_column_privilege(r.oid,c.oid,'INSERT,UPDATE')))))
+ from pg_proc p join pg_namespace n on n.oid=p.pronamespace
+ where n.nspname='sales_intake' and p.proname='next_staff_number' and p.pronargs=0),false) as matches,
+ null::text as review_body_sha256
+union all
+select 'Numbering','no_other_sales_entry',not exists(
+ select from pg_proc p where p.pronamespace='public'::regnamespace and left(p.proname,6)='yello_'
+   and p.proname not in ('yello_sales_prototype_session','yello_assigned_submissions','yello_signed_intake','yello_sales_owner','yello_manual_pdf','yello_upload_contract','yello_staff_lead_form','yello_staff_qualified_deal','yello_staff_begin_contract','yello_staff_allocate','yello_staff_deal_activity')
+   and exists(select from pg_roles r where r.rolname in ('anon','authenticated','service_role','wm_preview_app','wm_preview_worker')
+     and has_function_privilege(r.oid,p.oid,'EXECUTE'))),null::text
+union all
+select 'Sales' as area,'yello_sales_prototype_session' as routine,
+  coalesce((select p.prosecdef and not p.proretset and p.prorettype='jsonb'::regtype
+   and p.proowner='postgres'::regrole and p.prokind='f'
+   and p.prolang=(select oid from pg_language where lanname='sql')
+   and coalesce(array_to_string(p.proargnames,','),'')=''
+   
+   and p.proconfig=array['search_path=""']
+   and has_schema_privilege('authenticated','public','USAGE')
+   and has_function_privilege('authenticated',p.oid,'EXECUTE')
+   and not has_function_privilege('anon',p.oid,'EXECUTE')
+   and p.proacl is not null and not exists(select from aclexplode(p.proacl) a
+     where a.grantee<>p.proowner and (a.grantee<>'authenticated'::regrole or a.is_grantable or a.grantor<>p.proowner))
+   from pg_proc p where p.oid=to_regprocedure('public.yello_sales_prototype_session()')),false)
+   and (select count(*)=1 from pg_proc where pronamespace='public'::regnamespace and proname='yello_sales_prototype_session') as matches,
+  (select encode(sha256(convert_to(prosrc,'UTF8')),'hex') from pg_proc where oid=to_regprocedure('public.yello_sales_prototype_session()')) as review_body_sha256
+union all
+select 'Sales' as area,'yello_assigned_submissions' as routine,
+  coalesce((select p.prosecdef and not p.proretset and p.prorettype='jsonb'::regtype
+   and p.proowner='postgres'::regrole and p.prokind='f'
+   and p.prolang=(select oid from pg_language where lanname='plpgsql')
+   and coalesce(array_to_string(p.proargnames,','),'')=''
+   
+   and p.proconfig=array['search_path=pg_catalog, pg_temp']
+   and has_schema_privilege('authenticated','public','USAGE')
+   and has_function_privilege('authenticated',p.oid,'EXECUTE')
+   and not has_function_privilege('anon',p.oid,'EXECUTE')
+   and p.proacl is not null and not exists(select from aclexplode(p.proacl) a
+     where a.grantee<>p.proowner and (a.grantee<>'authenticated'::regrole or a.is_grantable or a.grantor<>p.proowner))
+   from pg_proc p where p.oid=to_regprocedure('public.yello_assigned_submissions()')),false)
+   and (select count(*)=1 from pg_proc where pronamespace='public'::regnamespace and proname='yello_assigned_submissions') as matches,
+  (select encode(sha256(convert_to(prosrc,'UTF8')),'hex') from pg_proc where oid=to_regprocedure('public.yello_assigned_submissions()')) as review_body_sha256
+union all
+select 'Sales' as area,'yello_signed_intake' as routine,
+  coalesce((select p.prosecdef and not p.proretset and p.prorettype='jsonb'::regtype
+   and p.proowner='postgres'::regrole and p.prokind='f'
+   and p.prolang=(select oid from pg_language where lanname='plpgsql')
+   and coalesce(array_to_string(p.proargnames,','),'')='p_mode,p_lead,p_client,p_id'
+   
+   and p.proconfig=array['search_path=""']
+   and has_schema_privilege('authenticated','public','USAGE')
+   and has_function_privilege('authenticated',p.oid,'EXECUTE')
+   and not has_function_privilege('anon',p.oid,'EXECUTE')
+   and p.proacl is not null and not exists(select from aclexplode(p.proacl) a
+     where a.grantee<>p.proowner and (a.grantee<>'authenticated'::regrole or a.is_grantable or a.grantor<>p.proowner))
+   from pg_proc p where p.oid=to_regprocedure('public.yello_signed_intake(text,text,text,uuid)')),false)
+   and (select count(*)=1 from pg_proc where pronamespace='public'::regnamespace and proname='yello_signed_intake') as matches,
+  (select encode(sha256(convert_to(prosrc,'UTF8')),'hex') from pg_proc where oid=to_regprocedure('public.yello_signed_intake(text,text,text,uuid)')) as review_body_sha256
+union all
+select 'Sales' as area,'yello_sales_owner' as routine,
+  coalesce((select p.prosecdef and not p.proretset and p.prorettype='jsonb'::regtype
+   and p.proowner='postgres'::regrole and p.prokind='f'
+   and p.prolang=(select oid from pg_language where lanname='plpgsql')
+   and coalesce(array_to_string(p.proargnames,','),'')='mode,entry,version_no,choice,expected'
+   
+   and p.proconfig=array['search_path=""']
+   and has_schema_privilege('authenticated','public','USAGE')
+   and has_function_privilege('authenticated',p.oid,'EXECUTE')
+   and not has_function_privilege('anon',p.oid,'EXECUTE')
+   and p.proacl is not null and not exists(select from aclexplode(p.proacl) a
+     where a.grantee<>p.proowner and (a.grantee<>'authenticated'::regrole or a.is_grantable or a.grantor<>p.proowner))
+   from pg_proc p where p.oid=to_regprocedure('public.yello_sales_owner(text,uuid,int4,uuid,int4)')),false)
+   and (select count(*)=1 from pg_proc where pronamespace='public'::regnamespace and proname='yello_sales_owner') as matches,
+  (select encode(sha256(convert_to(prosrc,'UTF8')),'hex') from pg_proc where oid=to_regprocedure('public.yello_sales_owner(text,uuid,int4,uuid,int4)')) as review_body_sha256
+union all
+select 'Sales' as area,'yello_manual_pdf' as routine,
+  coalesce((select p.prosecdef and not p.proretset and p.prorettype='jsonb'::regtype
+   and p.proowner='postgres'::regrole and p.prokind='f'
+   and p.prolang=(select oid from pg_language where lanname='plpgsql')
+   and coalesce(array_to_string(p.proargnames,','),'')='p_lead,p_client,p_review'
+   
+   and p.proconfig=array['search_path=""']
+   and has_schema_privilege('authenticated','public','USAGE')
+   and has_function_privilege('authenticated',p.oid,'EXECUTE')
+   and not has_function_privilege('anon',p.oid,'EXECUTE')
+   and p.proacl is not null and not exists(select from aclexplode(p.proacl) a
+     where a.grantee<>p.proowner and (a.grantee<>'authenticated'::regrole or a.is_grantable or a.grantor<>p.proowner))
+   from pg_proc p where p.oid=to_regprocedure('public.yello_manual_pdf(text,text,jsonb)')),false)
+   and (select count(*)=1 from pg_proc where pronamespace='public'::regnamespace and proname='yello_manual_pdf') as matches,
+  (select encode(sha256(convert_to(prosrc,'UTF8')),'hex') from pg_proc where oid=to_regprocedure('public.yello_manual_pdf(text,text,jsonb)')) as review_body_sha256
+union all
+select 'Sales' as area,'yello_upload_contract' as routine,
+  coalesce((select p.prosecdef and not p.proretset and p.prorettype='jsonb'::regtype
+   and p.proowner='postgres'::regrole and p.prokind='f'
+   and p.prolang=(select oid from pg_language where lanname='plpgsql')
+   and coalesce(array_to_string(p.proargnames,','),'')='p_sale,p_lead,p_client,p_pdf,p_fields,p_review,p_revision'
+   
+   and p.proconfig=array['search_path=""']
+   and has_schema_privilege('authenticated','public','USAGE')
+   and has_function_privilege('authenticated',p.oid,'EXECUTE')
+   and not has_function_privilege('anon',p.oid,'EXECUTE')
+   and p.proacl is not null and not exists(select from aclexplode(p.proacl) a
+     where a.grantee<>p.proowner and (a.grantee<>'authenticated'::regrole or a.is_grantable or a.grantor<>p.proowner))
+   from pg_proc p where p.oid=to_regprocedure('public.yello_upload_contract(text,text,text,text,jsonb,jsonb,int4)')),false)
+   and (select count(*)=1 from pg_proc where pronamespace='public'::regnamespace and proname='yello_upload_contract') as matches,
+  (select encode(sha256(convert_to(prosrc,'UTF8')),'hex') from pg_proc where oid=to_regprocedure('public.yello_upload_contract(text,text,text,text,jsonb,jsonb,int4)')) as review_body_sha256
+union all
+select 'Sales' as area,'yello_staff_lead_form' as routine,
+  coalesce((select p.prosecdef and not p.proretset and p.prorettype='jsonb'::regtype
+   and p.proowner='postgres'::regrole and p.prokind='f'
+   and p.prolang=(select oid from pg_language where lanname='plpgsql')
+   and coalesce(array_to_string(p.proargnames,','),'')='p_request,p_form,p_lead'
+   and encode(sha256(convert_to(p.prosrc,'UTF8')),'hex')='3732db196b929a68778ee98995f8b47f3e62940cee54053aa0cfabcb2913bf5a'
+   and p.proconfig=array['search_path=pg_catalog, pg_temp']
+   and has_schema_privilege('authenticated','public','USAGE')
+   and has_function_privilege('authenticated',p.oid,'EXECUTE')
+   and not has_function_privilege('anon',p.oid,'EXECUTE')
+   and p.proacl is not null and not exists(select from aclexplode(p.proacl) a
+     where a.grantee<>p.proowner and (a.grantee<>'authenticated'::regrole or a.is_grantable or a.grantor<>p.proowner))
+   from pg_proc p where p.oid=to_regprocedure('public.yello_staff_lead_form(uuid,jsonb,text)')),false)
+   and (select count(*)=1 from pg_proc where pronamespace='public'::regnamespace and proname='yello_staff_lead_form') as matches,
+  (select encode(sha256(convert_to(prosrc,'UTF8')),'hex') from pg_proc where oid=to_regprocedure('public.yello_staff_lead_form(uuid,jsonb,text)')) as review_body_sha256
+union all
+select 'Sales' as area,'yello_staff_qualified_deal' as routine,
+  coalesce((select p.prosecdef and not p.proretset and p.prorettype='jsonb'::regtype
+   and p.proowner='postgres'::regrole and p.prokind='f'
+   and p.prolang=(select oid from pg_language where lanname='plpgsql')
+   and coalesce(array_to_string(p.proargnames,','),'')='p_action,p_lead,p_previous,p_request'
+   
+   and p.proconfig=array['search_path=pg_catalog, pg_temp']
+   and has_schema_privilege('authenticated','public','USAGE')
+   and has_function_privilege('authenticated',p.oid,'EXECUTE')
+   and not has_function_privilege('anon',p.oid,'EXECUTE')
+   and p.proacl is not null and not exists(select from aclexplode(p.proacl) a
+     where a.grantee<>p.proowner and (a.grantee<>'authenticated'::regrole or a.is_grantable or a.grantor<>p.proowner))
+   from pg_proc p where p.oid=to_regprocedure('public.yello_staff_qualified_deal(text,text,text,uuid)')),false)
+   and (select count(*)=1 from pg_proc where pronamespace='public'::regnamespace and proname='yello_staff_qualified_deal') as matches,
+  (select encode(sha256(convert_to(prosrc,'UTF8')),'hex') from pg_proc where oid=to_regprocedure('public.yello_staff_qualified_deal(text,text,text,uuid)')) as review_body_sha256
+union all
+select 'Sales' as area,'yello_staff_begin_contract' as routine,
+  coalesce((select p.prosecdef and not p.proretset and p.prorettype='jsonb'::regtype
+   and p.proowner='postgres'::regrole and p.prokind='f'
+   and p.prolang=(select oid from pg_language where lanname='plpgsql')
+   and coalesce(array_to_string(p.proargnames,','),'')='p_lead'
+   
+   and p.proconfig=array['search_path=pg_catalog, pg_temp']
+   and has_schema_privilege('authenticated','public','USAGE')
+   and has_function_privilege('authenticated',p.oid,'EXECUTE')
+   and not has_function_privilege('anon',p.oid,'EXECUTE')
+   and p.proacl is not null and not exists(select from aclexplode(p.proacl) a
+     where a.grantee<>p.proowner and (a.grantee<>'authenticated'::regrole or a.is_grantable or a.grantor<>p.proowner))
+   from pg_proc p where p.oid=to_regprocedure('public.yello_staff_begin_contract(text)')),false)
+   and (select count(*)=1 from pg_proc where pronamespace='public'::regnamespace and proname='yello_staff_begin_contract') as matches,
+  (select encode(sha256(convert_to(prosrc,'UTF8')),'hex') from pg_proc where oid=to_regprocedure('public.yello_staff_begin_contract(text)')) as review_body_sha256
+union all
+select 'Sales' as area,'yello_staff_allocate' as routine,
+  coalesce((select p.prosecdef and not p.proretset and p.prorettype='jsonb'::regtype
+   and p.proowner='postgres'::regrole and p.prokind='f'
+   and p.prolang=(select oid from pg_language where lanname='plpgsql')
+   and coalesce(array_to_string(p.proargnames,','),'')='p_request,p_form,p_rep,p_note'
+   and encode(sha256(convert_to(p.prosrc,'UTF8')),'hex')='860f66d87a311e8c7a084399d138e267fb328960886a303c4e79bf7acb692d12'
+   and p.proconfig=array['search_path=pg_catalog, pg_temp']
+   and has_schema_privilege('authenticated','public','USAGE')
+   and has_function_privilege('authenticated',p.oid,'EXECUTE')
+   and not has_function_privilege('anon',p.oid,'EXECUTE')
+   and p.proacl is not null and not exists(select from aclexplode(p.proacl) a
+     where a.grantee<>p.proowner and (a.grantee<>'authenticated'::regrole or a.is_grantable or a.grantor<>p.proowner))
+   from pg_proc p where p.oid=to_regprocedure('public.yello_staff_allocate(uuid,jsonb,uuid,text)')),false)
+   and (select count(*)=1 from pg_proc where pronamespace='public'::regnamespace and proname='yello_staff_allocate') as matches,
+  (select encode(sha256(convert_to(prosrc,'UTF8')),'hex') from pg_proc where oid=to_regprocedure('public.yello_staff_allocate(uuid,jsonb,uuid,text)')) as review_body_sha256
+union all
+select 'Sales' as area,'yello_staff_deal_activity' as routine,
+  coalesce((select p.prosecdef and not p.proretset and p.prorettype='jsonb'::regtype
+   and p.proowner='postgres'::regrole and p.prokind='f'
+   and p.prolang=(select oid from pg_language where lanname='plpgsql')
+   and coalesce(array_to_string(p.proargnames,','),'')='p_lead,p_deal,p_before,p_request,p_entry'
+   
+   and p.proconfig=array['search_path=pg_catalog, pg_temp']
+   and has_schema_privilege('authenticated','public','USAGE')
+   and has_function_privilege('authenticated',p.oid,'EXECUTE')
+   and not has_function_privilege('anon',p.oid,'EXECUTE')
+   and p.proacl is not null and not exists(select from aclexplode(p.proacl) a
+     where a.grantee<>p.proowner and (a.grantee<>'authenticated'::regrole or a.is_grantable or a.grantor<>p.proowner))
+   from pg_proc p where p.oid=to_regprocedure('public.yello_staff_deal_activity(text,text,int4,uuid,jsonb)')),false)
+   and (select count(*)=1 from pg_proc where pronamespace='public'::regnamespace and proname='yello_staff_deal_activity') as matches,
+  (select encode(sha256(convert_to(prosrc,'UTF8')),'hex') from pg_proc where oid=to_regprocedure('public.yello_staff_deal_activity(text,text,int4,uuid,jsonb)')) as review_body_sha256
+union all
+select 'Trial must be closed','yello_rep_lead_form',not exists(select from pg_proc p where
+    p.pronamespace='public'::regnamespace and p.proname='yello_rep_lead_form' and
+    (has_function_privilege('wm_preview_app',p.oid,'EXECUTE') or has_function_privilege('anon',p.oid,'EXECUTE')
+     or has_function_privilege('authenticated',p.oid,'EXECUTE'))),null::text
+union all
+select 'Trial must be closed','yello_qa_begin_contract',not exists(select from pg_proc p where
+    p.pronamespace='public'::regnamespace and p.proname='yello_qa_begin_contract' and
+    (has_function_privilege('wm_preview_app',p.oid,'EXECUTE') or has_function_privilege('anon',p.oid,'EXECUTE')
+     or has_function_privilege('authenticated',p.oid,'EXECUTE'))),null::text
+union all
+select 'Trial must be closed','yello_qa_qualified_deal',not exists(select from pg_proc p where
+    p.pronamespace='public'::regnamespace and p.proname='yello_qa_qualified_deal' and
+    (has_function_privilege('wm_preview_app',p.oid,'EXECUTE') or has_function_privilege('anon',p.oid,'EXECUTE')
+     or has_function_privilege('authenticated',p.oid,'EXECUTE'))),null::text
+union all
+select 'Work','wm_meter_evidence',has_schema_privilege('wm_preview_app','wm_access','USAGE') and
+   exists(select from pg_proc p where p.oid=to_regprocedure('wm_access.wm_meter_evidence(text,uuid,uuid,uuid,text,text,jsonb)')
+       and p.proowner='postgres'::regrole and p.prosecdef and p.provolatile='v'
+       and p.prolang=(select oid from pg_language where lanname='plpgsql')
+       and p.prorettype='jsonb'::regtype and not p.proretset
+       and p.proconfig=array['search_path=pg_catalog, pg_temp']
+     and encode(sha256(convert_to(p.prosrc,'UTF8')),'hex') in ('6b2a1eb4e0c611ab7a4df5ffb7185e79ff8b53e6d1c8c02198b1ac9592cec444')
+       and has_function_privilege('wm_preview_app',p.oid,'EXECUTE')
+       and p.proacl is not null and not exists(select from aclexplode(p.proacl) a where a.grantee<>p.proowner
+          and (a.grantee<>'wm_preview_app'::regrole or a.is_grantable or a.grantor<>p.proowner))),null::text
+union all
+select 'Work','wm_grid_confirm',has_schema_privilege('wm_preview_app','wm_access','USAGE') and
+   exists(select from pg_proc p where p.oid=to_regprocedure('wm_access.wm_grid_confirm(text,uuid,uuid,uuid,text,text)')
+       and p.proowner='postgres'::regrole and p.prosecdef and p.provolatile='v'
+       and p.prolang=(select oid from pg_language where lanname='plpgsql')
+       and p.prorettype='jsonb'::regtype and not p.proretset
+       and p.proconfig=array['search_path=pg_catalog, pg_temp']
+     and encode(sha256(convert_to(p.prosrc,'UTF8')),'hex') in ('7b91774d9a46d84f36836a8c897a89c0e0700f2714d2f64207d8e34a8b1ec6ba')
+       and has_function_privilege('wm_preview_app',p.oid,'EXECUTE')
+       and p.proacl is not null and not exists(select from aclexplode(p.proacl) a where a.grantee<>p.proowner
+          and (a.grantee<>'wm_preview_app'::regrole or a.is_grantable or a.grantor<>p.proowner))),null::text
+union all
+select 'Work','wm_field',has_schema_privilege('wm_preview_app','wm_access','USAGE') and
+   exists(select from pg_proc p where p.oid=to_regprocedure('wm_access.wm_field(text,uuid,uuid,uuid,text,jsonb,text)')
+       and p.proowner='postgres'::regrole and p.prosecdef and p.provolatile='v'
+       and p.prolang=(select oid from pg_language where lanname='plpgsql')
+       and p.prorettype='jsonb'::regtype and not p.proretset
+       and p.proconfig=array['search_path=pg_catalog, pg_temp']
+     and encode(sha256(convert_to(p.prosrc,'UTF8')),'hex') in ('3e423c5084b63a8d74c030a61eb65194f780b702ac03a48e7a8dfccaef4fc4fa')
+       and has_function_privilege('wm_preview_app',p.oid,'EXECUTE')
+       and p.proacl is not null and not exists(select from aclexplode(p.proacl) a where a.grantee<>p.proowner
+          and (a.grantee<>'wm_preview_app'::regrole or a.is_grantable or a.grantor<>p.proowner))),null::text
+union all
+select 'Work','wm_booking_log',has_schema_privilege('wm_preview_app','wm_access','USAGE') and
+   exists(select from pg_proc p where p.oid=to_regprocedure('wm_access.wm_booking_log(text,uuid,uuid,uuid,int4,text,jsonb)')
+       and p.proowner='postgres'::regrole and p.prosecdef and p.provolatile='v'
+       and p.prolang=(select oid from pg_language where lanname='plpgsql')
+       and p.prorettype='jsonb'::regtype and not p.proretset
+       and p.proconfig=array['search_path=pg_catalog, pg_temp']
+     and encode(sha256(convert_to(p.prosrc,'UTF8')),'hex') in ('afe92517c1ff56bb161daca6d62d781d146235cb42c831633e4223003f4d8812')
+       and has_function_privilege('wm_preview_app',p.oid,'EXECUTE')
+       and p.proacl is not null and not exists(select from aclexplode(p.proacl) a where a.grantee<>p.proowner
+          and (a.grantee<>'wm_preview_app'::regrole or a.is_grantable or a.grantor<>p.proowner))),null::text
+union all
+select 'Work','wm_systems_document',has_schema_privilege('wm_preview_app','wm_access','USAGE') and
+   exists(select from pg_proc p where p.oid=to_regprocedure('wm_access.wm_systems_document(text,uuid,uuid,uuid,int4,uuid,int8,int4)')
+       and p.proowner='postgres'::regrole and p.prosecdef and p.provolatile='v'
+       and p.prolang=(select oid from pg_language where lanname='plpgsql')
+       and p.prorettype='jsonb'::regtype and not p.proretset
+       and p.proconfig=array['search_path=pg_catalog, pg_temp']
+     and encode(sha256(convert_to(p.prosrc,'UTF8')),'hex') in ('e2ed46caf3e1b8ab8cf8b3dd0459d3aa2bf961ef979c42e9602d253a4235dd8c')
+       and has_function_privilege('wm_preview_app',p.oid,'EXECUTE')
+       and p.proacl is not null and not exists(select from aclexplode(p.proacl) a where a.grantee<>p.proowner
+          and (a.grantee<>'wm_preview_app'::regrole or a.is_grantable or a.grantor<>p.proowner))),null::text
+union all
+select 'Work','wm_roster',has_schema_privilege('wm_preview_app','wm_access','USAGE') and
+   exists(select from pg_proc p where p.oid=to_regprocedure('wm_access.wm_roster(text,uuid,uuid,uuid,int4,uuid,int4,text,text,jsonb,text,text)')
+       and p.proowner='postgres'::regrole and p.prosecdef and p.provolatile='v'
+       and p.prolang=(select oid from pg_language where lanname='plpgsql')
+       and p.prorettype='jsonb'::regtype and not p.proretset
+       and p.proconfig=array['search_path=pg_catalog, pg_temp']
+     and encode(sha256(convert_to(p.prosrc,'UTF8')),'hex') in ('fcc4f4c4a06bed9e1e1323ecad99870f708ceb906d637d32d31268474a450d1f')
+       and has_function_privilege('wm_preview_app',p.oid,'EXECUTE')
+       and p.proacl is not null and not exists(select from aclexplode(p.proacl) a where a.grantee<>p.proowner
+          and (a.grantee<>'wm_preview_app'::regrole or a.is_grantable or a.grantor<>p.proowner))),null::text
+union all
+select 'Work','wm_project_visits',has_schema_privilege('wm_preview_app','wm_access','USAGE') and
+   exists(select from pg_proc p where p.oid=to_regprocedure('wm_access.wm_project_visits(text,uuid,uuid,uuid,int4,text,uuid,int4,text,text,text,text,text)')
+       and p.proowner='postgres'::regrole and p.prosecdef and p.provolatile='v'
+       and p.prolang=(select oid from pg_language where lanname='plpgsql')
+       and p.prorettype='jsonb'::regtype and not p.proretset
+       and p.proconfig=array['search_path=pg_catalog, pg_temp']
+     and encode(sha256(convert_to(p.prosrc,'UTF8')),'hex') in ('fb9a7c443dc0f95c0ef5d7a076c5533c1c4eb4d6db9039d8a65dc43cc52459b8')
+       and has_function_privilege('wm_preview_app',p.oid,'EXECUTE')
+       and p.proacl is not null and not exists(select from aclexplode(p.proacl) a where a.grantee<>p.proowner
+          and (a.grantee<>'wm_preview_app'::regrole or a.is_grantable or a.grantor<>p.proowner))),null::text
+union all
+select 'Work','wm_staff_rechecks',has_schema_privilege('wm_preview_app','wm_access','USAGE') and
+   exists(select from pg_proc p where p.oid=to_regprocedure('wm_access.wm_staff_rechecks(text,uuid,uuid,uuid,int4)')
+       and p.proowner='postgres'::regrole and p.prosecdef and p.provolatile='v'
+       and p.prolang=(select oid from pg_language where lanname='plpgsql')
+       and p.prorettype='jsonb'::regtype and not p.proretset
+       and p.proconfig=array['search_path=pg_catalog, pg_temp']
+     and encode(sha256(convert_to(p.prosrc,'UTF8')),'hex') in ('f20fe91a3fef72f5e441e4521ad3e71cec0df6ee4e9ea78851168f0ca5501e0d')
+       and has_function_privilege('wm_preview_app',p.oid,'EXECUTE')
+       and p.proacl is not null and not exists(select from aclexplode(p.proacl) a where a.grantee<>p.proowner
+          and (a.grantee<>'wm_preview_app'::regrole or a.is_grantable or a.grantor<>p.proowner))),null::text
+union all
+select 'Work','wm_staff_projects',has_schema_privilege('wm_preview_app','wm_access','USAGE') and
+   exists(select from pg_proc p where p.oid=to_regprocedure('wm_access.wm_staff_projects(text,uuid,uuid,uuid,int4,int4,int8,text,uuid,bool)')
+       and p.proowner='postgres'::regrole and p.prosecdef and p.provolatile='v'
+       and p.prolang=(select oid from pg_language where lanname='plpgsql')
+       and p.prorettype='jsonb'::regtype and not p.proretset
+       and p.proconfig=array['search_path=pg_catalog, pg_temp']
+     and encode(sha256(convert_to(p.prosrc,'UTF8')),'hex') in ('84f738d91a2dffdb38049ddd738605776f656c2226b4d9eab7ba75b7766d5777')
+       and has_function_privilege('wm_preview_app',p.oid,'EXECUTE')
+       and p.proacl is not null and not exists(select from aclexplode(p.proacl) a where a.grantee<>p.proowner
+          and (a.grantee<>'wm_preview_app'::regrole or a.is_grantable or a.grantor<>p.proowner))),null::text
+union all
+select 'Work','wm_staff_systems',has_schema_privilege('wm_preview_app','wm_access','USAGE') and
+   exists(select from pg_proc p where p.oid=to_regprocedure('wm_access.wm_staff_systems(text,uuid,uuid,uuid,int4,int8,uuid,text,text)')
+       and p.proowner='postgres'::regrole and p.prosecdef and p.provolatile='v'
+       and p.prolang=(select oid from pg_language where lanname='plpgsql')
+       and p.prorettype='jsonb'::regtype and not p.proretset
+       and p.proconfig=array['search_path=pg_catalog, pg_temp']
+     and encode(sha256(convert_to(p.prosrc,'UTF8')),'hex') in ('46774404011c259204848468fa2bb2054b6400aa31e5af6e25da7147d2481e13')
+       and has_function_privilege('wm_preview_app',p.oid,'EXECUTE')
+       and p.proacl is not null and not exists(select from aclexplode(p.proacl) a where a.grantee<>p.proowner
+          and (a.grantee<>'wm_preview_app'::regrole or a.is_grantable or a.grantor<>p.proowner))),null::text
+union all
+select 'Work','wm_save_job_electrician',has_schema_privilege('wm_preview_app','wm_access','USAGE') and
+   exists(select from pg_proc p where p.oid=to_regprocedure('wm_access.wm_save_job_electrician(text,uuid,uuid,uuid,int4,uuid,uuid,text,text)')
+       and p.proowner='postgres'::regrole and p.prosecdef and p.provolatile='v'
+       and p.prolang=(select oid from pg_language where lanname='plpgsql')
+       and p.prorettype='jsonb'::regtype and not p.proretset
+       and p.proconfig=array['search_path=pg_catalog, pg_temp']
+     and encode(sha256(convert_to(p.prosrc,'UTF8')),'hex') in ('9c2fa3854fb070b9c4ab93dd634f9c4c88c89732762d3f9fe16c1bb37d44dd50')
+       and has_function_privilege('wm_preview_app',p.oid,'EXECUTE')
+       and p.proacl is not null and not exists(select from aclexplode(p.proacl) a where a.grantee<>p.proowner
+          and (a.grantee<>'wm_preview_app'::regrole or a.is_grantable or a.grantor<>p.proowner))),null::text
+union all
+select 'Work','wm_amendment_step',has_schema_privilege('wm_preview_app','wm_access','USAGE') and
+   exists(select from pg_proc p where p.oid=to_regprocedure('wm_access.wm_amendment_step(text,uuid,uuid,uuid,uuid,int4,uuid,int4,text,jsonb)')
+       and p.proowner='postgres'::regrole and p.prosecdef and p.provolatile='v'
+       and p.prolang=(select oid from pg_language where lanname='plpgsql')
+       and p.prorettype='jsonb'::regtype and not p.proretset
+       and p.proconfig=array['search_path=pg_catalog, pg_temp']
+     and encode(sha256(convert_to(p.prosrc,'UTF8')),'hex') in ('fc7f53f61beb1573c6afa189e84ae9b8a2c93ab275c414cbe7277712865422fe')
+       and has_function_privilege('wm_preview_app',p.oid,'EXECUTE')
+       and p.proacl is not null and not exists(select from aclexplode(p.proacl) a where a.grantee<>p.proowner
+          and (a.grantee<>'wm_preview_app'::regrole or a.is_grantable or a.grantor<>p.proowner))),null::text
+union all
+select 'Work','wm_amendment_progress',has_schema_privilege('wm_preview_app','wm_access','USAGE') and
+   exists(select from pg_proc p where p.oid=to_regprocedure('wm_access.wm_amendment_progress(text,uuid,uuid,uuid,uuid,int4)')
+       and p.proowner='postgres'::regrole and p.prosecdef and p.provolatile='v'
+       and p.prolang=(select oid from pg_language where lanname='plpgsql')
+       and p.prorettype='jsonb'::regtype and not p.proretset
+       and p.proconfig=array['search_path=pg_catalog, pg_temp']
+     and encode(sha256(convert_to(p.prosrc,'UTF8')),'hex') in ('b72bd3f2f901eac68db9814260b553b407f101e88fa483e54c750204dabd13d2')
+       and has_function_privilege('wm_preview_app',p.oid,'EXECUTE')
+       and p.proacl is not null and not exists(select from aclexplode(p.proacl) a where a.grantee<>p.proowner
+          and (a.grantee<>'wm_preview_app'::regrole or a.is_grantable or a.grantor<>p.proowner))),null::text
+union all
+select 'Work','wm_staff_accounts',has_schema_privilege('wm_preview_app','wm_access','USAGE') and
+   exists(select from pg_proc p where p.oid=to_regprocedure('wm_access.wm_staff_accounts(text,uuid,uuid,uuid,uuid,int4,text,text,uuid,uuid,text)')
+       and p.proowner='postgres'::regrole and p.prosecdef and p.provolatile='v'
+       and p.prolang=(select oid from pg_language where lanname='plpgsql')
+       and p.prorettype='jsonb'::regtype and not p.proretset
+       and p.proconfig=array['search_path=pg_catalog, pg_temp']
+     and encode(sha256(convert_to(p.prosrc,'UTF8')),'hex') in ('c2f8e72074b72963903b59188f1d26394dc5dd305f10f66f69b3b351ea8afed3')
+       and has_function_privilege('wm_preview_app',p.oid,'EXECUTE')
+       and p.proacl is not null and not exists(select from aclexplode(p.proacl) a where a.grantee<>p.proowner
+          and (a.grantee<>'wm_preview_app'::regrole or a.is_grantable or a.grantor<>p.proowner))),null::text
+union all
+select 'Work','wm_staff_stc',has_schema_privilege('wm_preview_app','wm_access','USAGE') and
+   exists(select from pg_proc p where p.oid=to_regprocedure('wm_access.wm_staff_stc(text,uuid,uuid,uuid,uuid,int4,text,text,uuid,jsonb)')
+       and p.proowner='postgres'::regrole and p.prosecdef and p.provolatile='v'
+       and p.prolang=(select oid from pg_language where lanname='plpgsql')
+       and p.prorettype='jsonb'::regtype and not p.proretset
+       and p.proconfig=array['search_path=pg_catalog, pg_temp']
+     and encode(sha256(convert_to(p.prosrc,'UTF8')),'hex') in ('f8c5d15a0aa1a77813b8d3523388d523d3201d8b223ba6807c203bfa19466472')
+       and has_function_privilege('wm_preview_app',p.oid,'EXECUTE')
+       and p.proacl is not null and not exists(select from aclexplode(p.proacl) a where a.grantee<>p.proowner
+          and (a.grantee<>'wm_preview_app'::regrole or a.is_grantable or a.grantor<>p.proowner))),null::text
+union all
+select 'Work','wm_staff_final',has_schema_privilege('wm_preview_app','wm_access','USAGE') and
+   exists(select from pg_proc p where p.oid=to_regprocedure('wm_access.wm_staff_final(text,uuid,uuid,uuid,uuid,int4,int4,bool)')
+       and p.proowner='postgres'::regrole and p.prosecdef and p.provolatile='v'
+       and p.prolang=(select oid from pg_language where lanname='plpgsql')
+       and p.prorettype='jsonb'::regtype and not p.proretset
+       and p.proconfig=array['search_path=pg_catalog, pg_temp']
+     and encode(sha256(convert_to(p.prosrc,'UTF8')),'hex') in ('4f9e0ff8314b9f520e8bc123fe3b6a2702f70ce6b2fab5b63d42a21072035d29')
+       and has_function_privilege('wm_preview_app',p.oid,'EXECUTE')
+       and p.proacl is not null and not exists(select from aclexplode(p.proacl) a where a.grantee<>p.proowner
+          and (a.grantee<>'wm_preview_app'::regrole or a.is_grantable or a.grantor<>p.proowner))),null::text
+union all
+select 'Work','wm_staff_grid',has_schema_privilege('wm_preview_app','wm_access','USAGE') and
+   exists(select from pg_proc p where p.oid=to_regprocedure('wm_access.wm_staff_grid(text,uuid,uuid,uuid,uuid,int4,text,text,uuid,jsonb)')
+       and p.proowner='postgres'::regrole and p.prosecdef and p.provolatile='v'
+       and p.prolang=(select oid from pg_language where lanname='plpgsql')
+       and p.prorettype='jsonb'::regtype and not p.proretset
+       and p.proconfig=array['search_path=pg_catalog, pg_temp']
+     and encode(sha256(convert_to(p.prosrc,'UTF8')),'hex') in ('2d2b1e4d56b9a895be9ea5caa87704cc7c4c2a74da0b1ede916484b2f20380c1')
+       and has_function_privilege('wm_preview_app',p.oid,'EXECUTE')
+       and p.proacl is not null and not exists(select from aclexplode(p.proacl) a where a.grantee<>p.proowner
+          and (a.grantee<>'wm_preview_app'::regrole or a.is_grantable or a.grantor<>p.proowner))),null::text
+union all
+select 'Trial must be closed','wm_qa_grid',not exists(select from pg_proc p where
+    p.pronamespace='wm_access'::regnamespace and p.proname='wm_qa_grid' and
+    (has_function_privilege('wm_preview_app',p.oid,'EXECUTE') or has_function_privilege('anon',p.oid,'EXECUTE')
+     or has_function_privilege('authenticated',p.oid,'EXECUTE'))),null::text
+union all
+select 'Trial must be closed','wm_qa_accounts',not exists(select from pg_proc p where
+    p.pronamespace='wm_access'::regnamespace and p.proname='wm_qa_accounts' and
+    (has_function_privilege('wm_preview_app',p.oid,'EXECUTE') or has_function_privilege('anon',p.oid,'EXECUTE')
+     or has_function_privilege('authenticated',p.oid,'EXECUTE'))),null::text
+union all
+select 'Trial must be closed','wm_admin_final',not exists(select from pg_proc p where
+    p.pronamespace='wm_access'::regnamespace and p.proname='wm_admin_final' and
+    (has_function_privilege('wm_preview_app',p.oid,'EXECUTE') or has_function_privilege('anon',p.oid,'EXECUTE')
+     or has_function_privilege('authenticated',p.oid,'EXECUTE'))),null::text
+union all
+select 'Work','wm_admin_corrections',has_schema_privilege('wm_preview_app','wm_access','USAGE') and
+   exists(select from pg_proc p where p.oid=to_regprocedure('wm_access.wm_admin_corrections(text,uuid,uuid,uuid,uuid,int4,int4,text,text,text,bool)')
+       and p.proowner='postgres'::regrole and p.prosecdef and p.provolatile='v'
+       and p.prolang=(select oid from pg_language where lanname='plpgsql')
+       and p.prorettype='jsonb'::regtype and not p.proretset
+       and p.proconfig=array['search_path=pg_catalog, pg_temp']
+     and encode(sha256(convert_to(p.prosrc,'UTF8')),'hex') in ('5808bda0917d0925b45487b68d4f66d72558f817b610fb9548b0f047769d3ee2')
+       and has_function_privilege('wm_preview_app',p.oid,'EXECUTE')
+       and p.proacl is not null and not exists(select from aclexplode(p.proacl) a where a.grantee<>p.proowner
+          and (a.grantee<>'wm_preview_app'::regrole or a.is_grantable or a.grantor<>p.proowner))),null::text
+union all
+select 'Work','wm_admin_exceptions',has_schema_privilege('wm_preview_app','wm_access','USAGE') and
+   exists(select from pg_proc p where p.oid=to_regprocedure('wm_access.wm_admin_exceptions(text,uuid,uuid,uuid,uuid,int4,int4,int4,text)')
+       and p.proowner='postgres'::regrole and p.prosecdef and p.provolatile='v'
+       and p.prolang=(select oid from pg_language where lanname='plpgsql')
+       and p.prorettype='jsonb'::regtype and not p.proretset
+       and p.proconfig=array['search_path=pg_catalog, pg_temp']
+     and encode(sha256(convert_to(p.prosrc,'UTF8')),'hex') in ('7a9675712592c8c031b013e144b525d560c15a9936a650b93336027b257dda45')
+       and has_function_privilege('wm_preview_app',p.oid,'EXECUTE')
+       and p.proacl is not null and not exists(select from aclexplode(p.proacl) a where a.grantee<>p.proowner
+          and (a.grantee<>'wm_preview_app'::regrole or a.is_grantable or a.grantor<>p.proowner))),null::text
+union all
+select 'Work','wm_admin_order',has_schema_privilege('wm_preview_app','wm_access','USAGE') and
+   exists(select from pg_proc p where p.oid=to_regprocedure('wm_access.wm_admin_order(text,uuid,uuid,uuid,uuid,text,int4,uuid,text,text,text,text,int4,bool)')
+       and p.proowner='postgres'::regrole and p.prosecdef and p.provolatile='v'
+       and p.prolang=(select oid from pg_language where lanname='plpgsql')
+       and p.prorettype='jsonb'::regtype and not p.proretset
+       and p.proconfig=array['search_path=pg_catalog, pg_temp']
+     and encode(sha256(convert_to(p.prosrc,'UTF8')),'hex') in ('d0c1d4bad8be705fa4d17aba6f2f8776b9b614a78cff7752b7015f52fcf19b1c')
+       and has_function_privilege('wm_preview_app',p.oid,'EXECUTE')
+       and p.proacl is not null and not exists(select from aclexplode(p.proacl) a where a.grantee<>p.proowner
+          and (a.grantee<>'wm_preview_app'::regrole or a.is_grantable or a.grantor<>p.proowner))),null::text
+union all
+select 'Work','wm_access_admin_document',has_schema_privilege('wm_preview_app','wm_access','USAGE') and
+   exists(select from pg_proc p where p.oid=to_regprocedure('wm_access.wm_access_admin_document(text,uuid,uuid,uuid,uuid,uuid,int4,int4,text,bool)')
+       and p.proowner='postgres'::regrole and p.prosecdef and p.provolatile='v'
+       and p.prolang=(select oid from pg_language where lanname='sql')
+       and p.prorettype='jsonb'::regtype and not p.proretset
+       and p.proconfig=array['search_path=pg_catalog, pg_temp']
+     and encode(sha256(convert_to(p.prosrc,'UTF8')),'hex') in ('ba3cb422d16a03c159b7a921b64dd2dff4e52dd627f896a022643f38744fea39')
+       and has_function_privilege('wm_preview_app',p.oid,'EXECUTE')
+       and p.proacl is not null and not exists(select from aclexplode(p.proacl) a where a.grantee<>p.proowner
+          and (a.grantee<>'wm_preview_app'::regrole or a.is_grantable or a.grantor<>p.proowner))),null::text
+union all
+select 'Work','wm_grid_assignment',has_schema_privilege('wm_preview_app','wm_access','USAGE') and
+   exists(select from pg_proc p where p.oid=to_regprocedure('wm_access.wm_grid_assignment(text,uuid,uuid,bigint,text,text,text,uuid,timestamptz,text)')
+       and p.proowner='postgres'::regrole and p.prosecdef and p.provolatile='v'
+       and p.prolang=(select oid from pg_language where lanname='plpgsql')
+       and p.prorettype='jsonb'::regtype and not p.proretset
+       and p.proconfig=array['search_path=pg_catalog, pg_temp']
+     and encode(sha256(convert_to(p.prosrc,'UTF8')),'hex') in ('5f6cf211cc0a730db1eecf64900a39d5a60010d96b840cde7714e11ada04cf58')
+       and has_function_privilege('wm_preview_app',p.oid,'EXECUTE')
+       and p.proacl is not null and not exists(select from aclexplode(p.proacl) a where a.grantee<>p.proowner
+          and (a.grantee<>'wm_preview_app'::regrole or a.is_grantable or a.grantor<>p.proowner))),null::text
+union all
+select 'Work','wm_admin_assignment',has_schema_privilege('wm_preview_app','wm_access','USAGE') and
+   exists(select from pg_proc p where p.oid=to_regprocedure('wm_access.wm_admin_assignment(text,uuid,uuid,bigint,text,text,text,int4,int4,uuid,timestamptz,text)')
+       and p.proowner='postgres'::regrole and p.prosecdef and p.provolatile='v'
+       and p.prolang=(select oid from pg_language where lanname='plpgsql')
+       and p.prorettype='jsonb'::regtype and not p.proretset
+       and p.proconfig=array['search_path=pg_catalog, pg_temp']
+     and encode(sha256(convert_to(p.prosrc,'UTF8')),'hex') in ('0f8c942a4b6a43a0bd689719d767c9557b8db13593323088099f49295c5d4e2d')
+       and has_function_privilege('wm_preview_app',p.oid,'EXECUTE')
+       and not exists(select from pg_roles r
+          where r.rolname in ('anon','authenticated','service_role','wm_preview_worker')
+          and has_function_privilege(r.oid,p.oid,'EXECUTE'))
+       and not exists(select from pg_roles r cross join (values
+          ('wm_access.admin_assignment_designation'),('wm_access.admin_assignment_log')) t(rel)
+          where r.rolname in ('anon','authenticated','service_role','wm_preview_worker','wm_preview_app')
+            and (has_table_privilege(r.oid,to_regclass(t.rel),'SELECT,INSERT,UPDATE,DELETE,TRUNCATE,REFERENCES,TRIGGER')
+             or has_any_column_privilege(r.oid,to_regclass(t.rel),'SELECT,INSERT,UPDATE,REFERENCES')))
+       and p.proacl is not null and not exists(select from aclexplode(p.proacl) a where a.grantee<>p.proowner
+          and (a.grantee<>'wm_preview_app'::regrole or a.is_grantable or a.grantor<>p.proowner))),null::text
+union all
+select 'Work','wm_inventory_permit',has_schema_privilege('wm_preview_app','wm_access','USAGE') and
+   exists(select from pg_proc p where p.oid=to_regprocedure('wm_access.wm_inventory_permit(text,uuid,uuid,uuid,uuid,integer)')
+       and p.proowner='postgres'::regrole and p.prosecdef and p.provolatile='v'
+       and p.prolang=(select oid from pg_language where lanname='plpgsql')
+       and p.prorettype='jsonb'::regtype and not p.proretset
+       and p.proconfig=array['search_path=pg_catalog, pg_temp']
+     and encode(sha256(convert_to(p.prosrc,'UTF8')),'hex') in ('d20f2dc44f55b017ef1534673c751d63961a88e0e1ad159b6871bde7a2acf38c')
+       and has_function_privilege('wm_preview_app',p.oid,'EXECUTE')
+       and p.proacl is not null and not exists(select from aclexplode(p.proacl) a where a.grantee<>p.proowner
+          and (a.grantee<>'wm_preview_app'::regrole or a.is_grantable or a.grantor<>p.proowner))),null::text
+union all
+select 'Work','wm_reviewed_closure',has_schema_privilege('wm_preview_app','wm_access','USAGE') and
+   exists(select from pg_proc p where p.oid=to_regprocedure('wm_access.wm_reviewed_closure(text,uuid,uuid,uuid,integer,integer,text,text,text,boolean,text)')
+       and p.proowner='postgres'::regrole and p.prosecdef and p.provolatile='v'
+       and p.prolang=(select oid from pg_language where lanname='plpgsql')
+       and p.prorettype='jsonb'::regtype and not p.proretset
+       and p.proconfig=array['search_path=pg_catalog, pg_temp']
+     and encode(sha256(convert_to(p.prosrc,'UTF8')),'hex') in ('a142fd8e342432d7c31605b9fc3e395ecafb1c0f367f7900bc978d18b4f583a4')
+ and exists(select from pg_proc p where p.oid=to_regprocedure('wm_access.wm_reviewed_closure(text,uuid,uuid,uuid,integer,integer,text,text,text,boolean,text)')
+    and p.proowner='postgres'::regrole and p.prosecdef=true and p.proacl is not null
+    and encode(sha256(convert_to(p.prosrc,'UTF8')),'hex')='a142fd8e342432d7c31605b9fc3e395ecafb1c0f367f7900bc978d18b4f583a4'
+    and encode(sha256(convert_to(pg_get_functiondef(p.oid),'UTF8')),'hex')='d871788aca33050e44194fa5a3163a386ca8bd569a421954a65c8c3c817816b3'
+    and encode(sha256(convert_to(p.proacl::text,'UTF8')),'hex')='e04134b2ccf871bf64d0cc539f0052c39d07121be1e1684fba9de68535e3560c')
+ and exists(select from pg_proc p where p.oid=to_regprocedure('wm_endpoint.guard_closure_context()')
+    and p.proowner='postgres'::regrole and p.prosecdef=false and p.proacl is not null
+    and encode(sha256(convert_to(p.prosrc,'UTF8')),'hex')='7c8d97100ca2fcde7272c1f4acb74e666b958def4eec0acf67e265d9e75eb9a6'
+    and encode(sha256(convert_to(pg_get_functiondef(p.oid),'UTF8')),'hex')='fed430932a1e5c81fc8e6ca6b3932bdf78effacec697fd8c713f49e44342a355'
+    and encode(sha256(convert_to(p.proacl::text,'UTF8')),'hex')='c027e95beca64045f15d2075c66162eeeeb192e6756be61c73f91c7ce14dd4f3')
+ and exists(select from pg_proc p where p.oid=to_regprocedure('wm_endpoint.record_reviewed_closure(text,uuid,uuid,uuid,jsonb,boolean,text)')
+    and p.proowner='postgres'::regrole and p.prosecdef=false and p.proacl is not null
+    and encode(sha256(convert_to(p.prosrc,'UTF8')),'hex')='669d55c6ef49b63698e464f4941c126bbb4c6edf1dc88e13765a09f3261f0d30'
+    and encode(sha256(convert_to(pg_get_functiondef(p.oid),'UTF8')),'hex')='0fe04e9a31002bc521e9ae6e42b531fca596551f1e155178484dd91621a38703'
+    and encode(sha256(convert_to(p.proacl::text,'UTF8')),'hex')='c027e95beca64045f15d2075c66162eeeeb192e6756be61c73f91c7ce14dd4f3')
+       and has_function_privilege('wm_preview_app',p.oid,'EXECUTE')
+       and p.proacl is not null and not exists(select from aclexplode(p.proacl) a where a.grantee<>p.proowner
+          and (a.grantee<>'wm_preview_app'::regrole or a.is_grantable or a.grantor<>p.proowner))),null::text
+union all
+select 'Work','wm_endpoint.released_visit_guard',exists(
+ select from pg_proc p where p.oid=to_regprocedure('wm_endpoint.released_visit_guard(uuid,timestamptz)')
+   and p.proowner='postgres'::regrole and p.prosecdef=false and p.provolatile='v'
+   and p.prokind='f' and not p.proretset and p.prorettype='text'::regtype
+   and p.prolang=(select oid from pg_language where lanname='sql')
+   and p.proconfig=array['search_path=pg_catalog, pg_temp','TimeZone=UTC']
+   and encode(sha256(convert_to(p.prosrc,'UTF8')),'hex')='e4f113fb3d3c9f4e75073d1568e72e64a9f3120b48fe50fceaf14975ff53df3a'
+   and p.proacl is not null
+   
+   and not exists(select from aclexplode(p.proacl) a where a.grantee<>p.proowner
+     )
+ ),null::text
+union all
+select 'Work','wm_stock.locked_instruction',exists(
+ select from pg_proc p where p.oid=to_regprocedure('wm_stock.locked_instruction(uuid,uuid)')
+   and p.proowner='postgres'::regrole and p.prosecdef=true and p.provolatile='v'
+   and p.prokind='f' and not p.proretset and p.prorettype='jsonb'::regtype
+   and p.prolang=(select oid from pg_language where lanname='sql')
+   and p.proconfig=array['search_path=pg_catalog, pg_temp']
+   and encode(sha256(convert_to(p.prosrc,'UTF8')),'hex')='c0278e3ac2bd938af9325aff5b8a084fd3d6713d50a0be3d72e0dc36011639f7'
+   and p.proacl is not null
+   and has_function_privilege('wm_stock_runner',p.oid,'EXECUTE')
+   and not exists(select from aclexplode(p.proacl) a where a.grantee<>p.proowner
+     and (a.grantee<>'wm_stock_runner'::regrole or a.is_grantable or a.grantor<>p.proowner))
+ ),null::text
+union all
+select 'Work','wm_stock.save',exists(
+ select from pg_proc p where p.oid=to_regprocedure('wm_stock.save()')
+   and p.proowner='postgres'::regrole and p.prosecdef=true and p.provolatile='v'
+   and p.prokind='f' and not p.proretset and p.prorettype='trigger'::regtype
+   and p.prolang=(select oid from pg_language where lanname='plpgsql')
+   and p.proconfig=array['search_path=pg_catalog, pg_temp']
+   and encode(sha256(convert_to(p.prosrc,'UTF8')),'hex')='76c1c00ff479b5f7a04efa92f7ecd699de220ee7cf4756f251e5f1373a096f6d'
+   and p.proacl is not null
+   
+   and not exists(select from aclexplode(p.proacl) a where a.grantee<>p.proowner
+     )
+ ),null::text
+union all
+select 'Work','wm_endpoint.recheck_checker',exists(
+ select from pg_proc p where p.oid=to_regprocedure('wm_endpoint.recheck_checker(uuid,uuid,uuid,uuid)')
+   and p.proowner='postgres'::regrole and p.prosecdef=false and p.provolatile='v'
+   and p.prokind='f' and not p.proretset and p.prorettype='timestamptz'::regtype
+   and p.prolang=(select oid from pg_language where lanname='plpgsql')
+   and p.proconfig=array['search_path=pg_catalog, pg_temp','join_collapse_limit=1','from_collapse_limit=1']
+   and encode(sha256(convert_to(p.prosrc,'UTF8')),'hex')='6563eb3002a5358afa687fbf8d0eb191c275a51ea5f659f1e0b51977d6ebd8f7'
+   and p.proacl is not null
+   
+   and not exists(select from aclexplode(p.proacl) a where a.grantee<>p.proowner
+     )
+ ),null::text
+union all
+select 'Work','wm_endpoint.recheck_decision',exists(
+ select from pg_proc p where p.oid=to_regprocedure('wm_endpoint.recheck_decision(uuid,uuid,timestamptz)')
+   and p.proowner='postgres'::regrole and p.prosecdef=false and p.provolatile='v'
+   and p.prokind='f' and not p.proretset and p.prorettype='uuid'::regtype
+   and p.prolang=(select oid from pg_language where lanname='sql')
+   and p.proconfig=array['search_path=pg_catalog, pg_temp','TimeZone=UTC','join_collapse_limit=1','from_collapse_limit=1']
+   and encode(sha256(convert_to(p.prosrc,'UTF8')),'hex')='959ffa79cec8d955c2edefac76d252b2a9ce50e61c8d032e186cf6eda8796e2c'
+   and p.proacl is not null
+   
+   and not exists(select from aclexplode(p.proacl) a where a.grantee<>p.proowner
+     )
+ ),null::text
+union all
+select 'Work','wm_endpoint.recheck_department_origin',exists(
+ select from pg_proc p where p.oid=to_regprocedure('wm_endpoint.recheck_department_origin(uuid,uuid,text,uuid)')
+   and p.proowner='postgres'::regrole and p.prosecdef=false and p.provolatile='v'
+   and p.prokind='f' and not p.proretset and p.prorettype='uuid'::regtype
+   and p.prolang=(select oid from pg_language where lanname='sql')
+   and p.proconfig=array['TimeZone=UTC','search_path=pg_catalog, pg_temp','join_collapse_limit=1','from_collapse_limit=1']
+   and encode(sha256(convert_to(p.prosrc,'UTF8')),'hex')='fffb68212db93e6ad38246e690087f5a814ea8103387bc9dbcc13f51e0c456c9'
+   and p.proacl is not null
+   
+   and not exists(select from aclexplode(p.proacl) a where a.grantee<>p.proowner
+     )
+ ),null::text
+union all
+select 'Work','wm_endpoint.recheck_origin',exists(
+ select from pg_proc p where p.oid=to_regprocedure('wm_endpoint.recheck_origin(uuid,uuid,text,uuid)')
+   and p.proowner='postgres'::regrole and p.prosecdef=false and p.provolatile='v'
+   and p.prokind='f' and not p.proretset and p.prorettype='uuid'::regtype
+   and p.prolang=(select oid from pg_language where lanname='sql')
+   and p.proconfig=array['TimeZone=UTC','search_path=pg_catalog, pg_temp','join_collapse_limit=1','from_collapse_limit=1']
+   and encode(sha256(convert_to(p.prosrc,'UTF8')),'hex')='25dae0e384527262456ccd236eb3c7bbd3adc33717b5054772447cc521e4735a'
+   and p.proacl is not null
+   
+   and not exists(select from aclexplode(p.proacl) a where a.grantee<>p.proowner
+     )
+ ),null::text
+union all
+select 'Work','wm_endpoint.admin_recheck_round',exists(
+ select from pg_class c where c.oid=to_regclass('wm_endpoint.admin_recheck_round')
+   and c.relkind='r' and c.relowner='postgres'::regrole and c.relrowsecurity
+   and not exists(select from aclexplode(coalesce(c.relacl,acldefault('r',c.relowner))) a
+      where a.grantee<>c.relowner)
+   and not exists(select from pg_attribute t cross join lateral aclexplode(t.attacl) a
+      where t.attrelid=c.oid and a.grantee<>c.relowner)
+   and not exists(select from pg_policy p where p.polrelid=c.oid)
+ ),null::text
+union all
+select 'Work','wm_endpoint.admin_recheck_event',exists(
+ select from pg_class c where c.oid=to_regclass('wm_endpoint.admin_recheck_event')
+   and c.relkind='r' and c.relowner='postgres'::regrole and c.relrowsecurity
+   and not exists(select from aclexplode(coalesce(c.relacl,acldefault('r',c.relowner))) a
+      where a.grantee<>c.relowner)
+   and not exists(select from pg_attribute t cross join lateral aclexplode(t.attacl) a
+      where t.attrelid=c.oid and a.grantee<>c.relowner)
+   and not exists(select from pg_policy p where p.polrelid=c.oid)
+ ),null::text
+union all
+select 'Work','wm_endpoint.admin_routine_expiry',exists(
+ select from pg_class c where c.oid=to_regclass('wm_endpoint.admin_routine_expiry')
+   and c.relkind='r' and c.relowner='postgres'::regrole and c.relrowsecurity
+   and not exists(select from aclexplode(coalesce(c.relacl,acldefault('r',c.relowner))) a
+      where a.grantee<>c.relowner)
+   and not exists(select from pg_attribute t cross join lateral aclexplode(t.attacl) a
+      where t.attrelid=c.oid and a.grantee<>c.relowner)
+   and not exists(select from pg_policy p where p.polrelid=c.oid)
+ ),null::text
+union all
+select 'Work','wm_access.operations_assignment_log',exists(
+ select from pg_class c where c.oid=to_regclass('wm_access.operations_assignment_log')
+   and c.relkind='r' and c.relowner='postgres'::regrole and c.relrowsecurity
+   and not exists(select from aclexplode(coalesce(c.relacl,acldefault('r',c.relowner))) a where a.grantee<>c.relowner)
+   and not exists(select from pg_attribute t cross join lateral aclexplode(t.attacl) a where t.attrelid=c.oid and a.grantee<>c.relowner)
+   and not exists(select from pg_policy p where p.polrelid=c.oid)
+   and exists(select from pg_trigger t where t.tgrelid=c.oid and not t.tgisinternal
+    and t.tgenabled='O' and t.tgfoid='wm_endpoint.preserve_bridge_source()'::regprocedure and (t.tgtype::int&27)=27)
+ ),null::text
+union all
+select 'Work','wm_access.stock_assignment_log',exists(
+ select from pg_class c where c.oid=to_regclass('wm_access.stock_assignment_log')
+   and c.relkind='r' and c.relowner='postgres'::regrole and c.relrowsecurity
+   and not exists(select from aclexplode(coalesce(c.relacl,acldefault('r',c.relowner))) a where a.grantee<>c.relowner)
+   and not exists(select from pg_attribute t cross join lateral aclexplode(t.attacl) a where t.attrelid=c.oid and a.grantee<>c.relowner)
+   and not exists(select from pg_policy p where p.polrelid=c.oid)
+   and exists(select from pg_trigger t where t.tgrelid=c.oid and not t.tgisinternal
+    and t.tgenabled='O' and t.tgfoid='wm_endpoint.preserve_bridge_source()'::regprocedure and (t.tgtype::int&27)=27)
+ )
+ and exists(select from pg_proc f where f.oid='wm_access.retire_stock_dependents()'::regprocedure
+  and f.proowner='postgres'::regrole and f.prosecdef and f.prorettype='trigger'::regtype
+  and f.proconfig=array['search_path=pg_catalog, pg_temp']
+  and encode(sha256(convert_to(f.prosrc,'UTF8')),'hex')='1c6a577a74f59c635f03bb71e368fd4fd2b1abc638ce7916de7a9e7576f563a4'
+  and not exists(select from aclexplode(coalesce(f.proacl,acldefault('f',f.proowner))) a where a.grantee<>f.proowner)
+  and (select count(*) from pg_trigger t where t.tgfoid=f.oid and t.tgenabled='O'
+     and not t.tgisinternal and t.tgname='retire_stock_dependents' and t.tgqual is null
+     and ((t.tgrelid in ('wm_endpoint.record_grant_store'::regclass,'wm_endpoint.member'::regclass,
+              'wm_access.reviewer'::regclass) and t.tgtype=25)
+       or (t.tgrelid='wm_endpoint.admin_order_revocation'::regclass and t.tgtype=5)))=4)
+ and exists(select from pg_trigger t where t.tgrelid='wm_access.stock_assignment_log'::regclass and t.tgtype=34
+  and t.tgfoid='wm_endpoint.preserve_bridge_source()'::regprocedure and t.tgenabled='O' and not t.tgisinternal),null::text
+union all
+select 'Work','wm_access.job_assignment_log',exists(
+ select from pg_class c where c.oid=to_regclass('wm_access.job_assignment_log')
+   and c.relkind='r' and c.relowner='postgres'::regrole and c.relrowsecurity
+   and not exists(select from aclexplode(coalesce(c.relacl,acldefault('r',c.relowner))) a where a.grantee<>c.relowner)
+   and not exists(select from pg_attribute t cross join lateral aclexplode(t.attacl) a where t.attrelid=c.oid and a.grantee<>c.relowner)
+   and not exists(select from pg_policy p where p.polrelid=c.oid)
+   and exists(select from pg_trigger t where t.tgrelid=c.oid and not t.tgisinternal
+    and t.tgenabled='O' and t.tgfoid='wm_endpoint.preserve_bridge_source()'::regprocedure and (t.tgtype::int&27)=27)
+ ) and exists(select from pg_trigger t where t.tgrelid='wm_access.job_assignment_log'::regclass and t.tgtype=34
+   and t.tgfoid='wm_endpoint.preserve_bridge_source()'::regprocedure and t.tgenabled='O' and not t.tgisinternal)
+  and (select count(*)=2 from pg_trigger where tgfoid='wm_access.retire_job_dependents()'::regprocedure
+  and tgrelid in ('wm_access.reviewer'::regclass,'wm_endpoint.member'::regclass) and tgtype=25
+  and tgname='retire_job_dependents' and tgenabled='O' and tgqual is null and not tgisinternal)
+ and (select count(*)=3 from pg_class c where c.oid in ('wm_endpoint.record_grant_store'::regclass,
+   'wm_endpoint.record_grant'::regclass,'wm_endpoint.current_job_grant'::regclass)
+   and c.relowner='postgres'::regrole and ((c.relkind='r' and c.relrowsecurity)
+   or (c.relkind='v' and 'security_barrier=true'=any(c.reloptions)))
+   and not exists(select from aclexplode(coalesce(c.relacl,acldefault('r',c.relowner))) a where a.grantee<>c.relowner)
+   and not exists(select from pg_attribute t cross join lateral aclexplode(t.attacl) a where t.attrelid=c.oid and a.grantee<>c.relowner))
+ and not exists(select from pg_proc p cross join lateral aclexplode(coalesce(p.proacl,acldefault('f',p.proowner))) a
+  where p.oid='wm_access.retire_job_dependents()'::regprocedure and a.grantee<>p.proowner)
+ and exists(select from pg_proc p where p.oid='wm_access.retire_job_dependents()'::regprocedure and p.prosecdef
+    and p.proowner='postgres'::regrole and encode(sha256(convert_to(p.prosrc,'UTF8')),'hex')='298ed7f945dfed7db4423a23fd4764dd27a92f30c6997b591f02077f4090f7fd')
+ and exists(select from pg_proc p where p.oid='wm_endpoint.allowed(uuid,text)'::regprocedure and p.prosecdef
+    and p.proowner='postgres'::regrole and encode(sha256(convert_to(p.prosrc,'UTF8')),'hex')='d2979ccc52103859b60bbe9bae9caf8190e6096bec6ac959b79b33f3df598e2b')
+ and exists(select from pg_proc p where p.oid='wm_access.retire_stock_dependents()'::regprocedure and p.prosecdef
+    and p.proowner='postgres'::regrole and encode(sha256(convert_to(p.prosrc,'UTF8')),'hex')='1c6a577a74f59c635f03bb71e368fd4fd2b1abc638ce7916de7a9e7576f563a4')
+ and exists(select from pg_proc p where p.oid='wm_reserve.context()'::regprocedure and p.prosecdef
+    and p.proowner='postgres'::regrole and encode(sha256(convert_to(p.prosrc,'UTF8')),'hex')='9bd2eb36b5a30f6da0536b0d663d7e92424a86f3b573594f169480b66e08ec43')
+ and exists(select from pg_proc p where p.oid='wm_stock.context()'::regprocedure and p.prosecdef
+    and p.proowner='postgres'::regrole and encode(sha256(convert_to(p.prosrc,'UTF8')),'hex')='5f555d3e254741974bca8a48292ab657697a9c3b07e6d24463a0b128f25f6b53')
+ and exists(select from pg_proc p where p.oid='wm_access.wm_inventory_permit(text,uuid,uuid,uuid,uuid,integer)'::regprocedure and p.prosecdef
+    and p.proowner='postgres'::regrole and encode(sha256(convert_to(p.prosrc,'UTF8')),'hex')='d20f2dc44f55b017ef1534673c751d63961a88e0e1ad159b6871bde7a2acf38c')
+ and encode(sha256(convert_to(pg_get_viewdef('wm_endpoint.current_job_grant'::regclass),'UTF8')),'hex')=
+    '1e37c9a767057299b067e77b3b6e591bae0df64f6407a30facd115466eb8ec6d'
+ and encode(sha256(convert_to(pg_get_viewdef('wm_endpoint.record_grant'::regclass),'UTF8')),'hex')=
+    '2a856497a7ff95a89b65d3910df66e1d6460912a4a5b0a60586ea575e6ca89fa' and (exists(select from pg_proc p where p.oid=to_regprocedure('public.wm_records(text,uuid,integer,integer,jsonb)')
+    and p.proowner='postgres'::regrole and p.prosecdef and p.provolatile='s'
+    and p.proconfig=array['search_path=""'] and p.prorettype='jsonb'::regtype and not p.proretset
+    and has_function_privilege('authenticated',p.oid,'EXECUTE')
+    and not has_function_privilege('wm_preview_app',p.oid,'EXECUTE')
+    and encode(sha256(convert_to(p.prosrc,'UTF8')),'hex')='ef3c262a4249bcb6bc4ed84035b9e4432b717770f0ade9ebe123a33c7bdab694')),null::text
+union all
+select 'Work','wm_access.payment_assignment_log',exists(
+ select from pg_class c where c.oid=to_regclass('wm_access.payment_assignment_log')
+   and c.relkind='r' and c.relowner='postgres'::regrole and c.relrowsecurity
+   and not exists(select from aclexplode(coalesce(c.relacl,acldefault('r',c.relowner))) a where a.grantee<>c.relowner)
+   and not exists(select from pg_attribute t cross join lateral aclexplode(t.attacl) a where t.attrelid=c.oid and a.grantee<>c.relowner)
+   and not exists(select from pg_policy p where p.polrelid=c.oid)
+   and exists(select from pg_trigger t where t.tgrelid=c.oid and not t.tgisinternal
+    and t.tgenabled='O' and t.tgfoid='wm_endpoint.preserve_bridge_source()'::regprocedure and (t.tgtype::int&27)=27)
+ ) and exists(select from pg_trigger t where t.tgrelid='wm_access.payment_assignment_log'::regclass and t.tgtype=34
+   and t.tgfoid='wm_endpoint.preserve_bridge_source()'::regprocedure and t.tgenabled='O' and not t.tgisinternal)
+  and exists(select from pg_proc p where p.oid='wm_access.wm_access_funds(text,uuid,uuid,text,jsonb)'::regprocedure
+     and p.proowner='postgres'::regrole and p.prosecdef and p.provolatile='v'
+     and p.proconfig=array['search_path=pg_catalog, pg_temp']
+     and encode(sha256(convert_to(pg_get_functiondef(p.oid),'UTF8')),'hex')='e3c76905cdecdd1a3f39d6c2fc61e90a65559dfa4c266bd813290f084ea69f05'
+     and has_function_privilege('wm_preview_app',p.oid,'EXECUTE')
+     and p.proacl is not null and not exists(select from aclexplode(p.proacl) a where a.grantee<>p.proowner
+       and (a.grantee<>'wm_preview_app'::regrole or a.is_grantable or a.grantor<>p.proowner)))
+ and exists(select from pg_proc p where p.oid='wm_access.wm_access_correspondence(text,uuid,uuid,text,jsonb)'::regprocedure
+     and p.proowner='postgres'::regrole and p.prosecdef and p.provolatile='v'
+     and p.proconfig=array['search_path=pg_catalog, pg_temp']
+     and encode(sha256(convert_to(pg_get_functiondef(p.oid),'UTF8')),'hex')='f1aa1e80dc75da8058600ed0472688f7cd15e14534ff0cf59e140cc866063b03'
+     and has_function_privilege('wm_preview_app',p.oid,'EXECUTE')
+     and p.proacl is not null and not exists(select from aclexplode(p.proacl) a where a.grantee<>p.proowner
+       and (a.grantee<>'wm_preview_app'::regrole or a.is_grantable or a.grantor<>p.proowner))),null::text
+union all
+select 'Work','wm_access.preinstall_assignment_log',exists(
+ select from pg_class c where c.oid=to_regclass('wm_access.preinstall_assignment_log')
+   and c.relkind='r' and c.relowner='postgres'::regrole and c.relrowsecurity
+   and not exists(select from aclexplode(coalesce(c.relacl,acldefault('r',c.relowner))) a where a.grantee<>c.relowner)
+   and not exists(select from pg_attribute t cross join lateral aclexplode(t.attacl) a where t.attrelid=c.oid and a.grantee<>c.relowner)
+   and not exists(select from pg_policy p where p.polrelid=c.oid)
+   and exists(select from pg_trigger t where t.tgrelid=c.oid and not t.tgisinternal
+    and t.tgenabled='O' and t.tgfoid='wm_endpoint.preserve_bridge_source()'::regprocedure and (t.tgtype::int&27)=27)
+ ) and exists(select from pg_trigger t where t.tgrelid='wm_access.preinstall_assignment_log'::regclass and t.tgtype=34
+   and t.tgfoid='wm_endpoint.preserve_bridge_source()'::regprocedure and t.tgenabled='O' and not t.tgisinternal)
+  and exists(select from pg_proc p where p.oid='wm_access.require_preinstall_assignment()'::regprocedure and p.proowner='postgres'::regrole
+    and p.prosecdef and p.prorettype='trigger'::regtype and p.proconfig=array['search_path=pg_catalog, pg_temp']
+    and encode(sha256(convert_to(p.prosrc,'UTF8')),'hex')='0d26a7579f7255306dfd6d100ae050aaa829428a3b01f533535989fcdccb90b3'
+    and not exists(select from aclexplode(coalesce(p.proacl,acldefault('f',p.proowner))) a where a.grantee<>p.proowner)
+    and (select count(*) from pg_trigger t where t.tgfoid=p.oid and t.tgname='require_preinstall_assignment' and t.tgenabled='O'
+      and not t.tgisinternal and t.tgqual is null and ((t.tgrelid='wm_endpoint.staff_accounts_scope'::regclass and t.tgtype=5 and t.tgdeferrable=true and t.tginitdeferred=true) or (t.tgrelid='wm_endpoint.staff_grid_scope'::regclass and t.tgtype=5 and t.tgdeferrable=true and t.tginitdeferred=true) or (t.tgrelid='wm_endpoint.staff_stc_scope'::regclass and t.tgtype=5 and t.tgdeferrable=true and t.tginitdeferred=true)))=3)
+ and exists(select from pg_proc p where p.oid='wm_access.retire_preinstall_dependents()'::regprocedure and p.proowner='postgres'::regrole
+    and p.prosecdef and p.prorettype='trigger'::regtype and p.proconfig=array['search_path=pg_catalog, pg_temp']
+    and encode(sha256(convert_to(p.prosrc,'UTF8')),'hex')='85f2ab23034e3ee38e46a2f3e23e89a5fd8a75d45e8beca9132f11c1e8fc6b9d'
+    and not exists(select from aclexplode(coalesce(p.proacl,acldefault('f',p.proowner))) a where a.grantee<>p.proowner)
+    and (select count(*) from pg_trigger t where t.tgfoid=p.oid and t.tgname='retire_preinstall_dependents' and t.tgenabled='O'
+      and not t.tgisinternal and t.tgqual is null and ((t.tgrelid='wm_access.reviewer'::regclass and t.tgtype=25 and t.tgdeferrable=false and t.tginitdeferred=false) or (t.tgrelid='wm_endpoint.member'::regclass and t.tgtype=25 and t.tgdeferrable=false and t.tginitdeferred=false) or (t.tgrelid='wm_endpoint.admin_order_revocation'::regclass and t.tgtype=5 and t.tgdeferrable=false and t.tginitdeferred=false) or (t.tgrelid='wm_endpoint.staff_final_revocation'::regclass and t.tgtype=5 and t.tgdeferrable=false and t.tginitdeferred=false) or (t.tgrelid='wm_endpoint.staff_grid_revocation'::regclass and t.tgtype=5 and t.tgdeferrable=false and t.tginitdeferred=false) or (t.tgrelid='wm_endpoint.instruction_revocation'::regclass and t.tgtype=5 and t.tgdeferrable=false and t.tginitdeferred=false)))=6)
+ and exists(select from pg_proc p where p.oid='wm_access.check_preinstall_instruction()'::regprocedure and p.proowner='postgres'::regrole
+    and p.prosecdef and p.prorettype='trigger'::regtype and p.proconfig=array['search_path=pg_catalog, pg_temp']
+    and encode(sha256(convert_to(p.prosrc,'UTF8')),'hex')='dd99c6fe4935296fec712a8988e1773b6c816fdde1010c35f1877b41bac8a8fd'
+    and not exists(select from aclexplode(coalesce(p.proacl,acldefault('f',p.proowner))) a where a.grantee<>p.proowner)
+    and (select count(*) from pg_trigger t where t.tgfoid=p.oid and t.tgname='check_preinstall_instruction' and t.tgenabled='O'
+      and not t.tgisinternal and t.tgqual is null and ((t.tgrelid='wm_endpoint.staff_stc_event'::regclass and t.tgtype=7 and t.tgdeferrable=false and t.tginitdeferred=false)))=1),null::text
+union all
+select 'Work','wm_access.systems_assignment_log',exists(
+ select from pg_class c where c.oid=to_regclass('wm_access.systems_assignment_log')
+   and c.relkind='r' and c.relowner='postgres'::regrole and c.relrowsecurity
+   and not exists(select from aclexplode(coalesce(c.relacl,acldefault('r',c.relowner))) a where a.grantee<>c.relowner)
+   and not exists(select from pg_attribute t cross join lateral aclexplode(t.attacl) a where t.attrelid=c.oid and a.grantee<>c.relowner)
+   and not exists(select from pg_policy p where p.polrelid=c.oid)
+   and exists(select from pg_trigger t where t.tgrelid=c.oid and not t.tgisinternal
+    and t.tgenabled='O' and t.tgfoid='wm_endpoint.preserve_bridge_source()'::regprocedure and (t.tgtype::int&27)=27)
+ ) and exists(select from pg_trigger t where t.tgrelid='wm_access.systems_assignment_log'::regclass and t.tgtype=34 and t.tgfoid='wm_endpoint.preserve_bridge_source()'::regprocedure and t.tgenabled='O' and not t.tgisinternal)
+ and exists(select from pg_proc p where p.oid=to_regprocedure('wm_access.check_preinstall_instruction()') and p.proowner='postgres'::regrole and encode(sha256(convert_to(pg_get_functiondef(p.oid),'UTF8')),'hex')='4656042b0661da92a6b26cc1fc158bf7c9f2e38663f897625993df7c16ef6efc' and encode(sha256(convert_to(coalesce(p.proacl::text,''),'UTF8')),'hex')='c027e95beca64045f15d2075c66162eeeeb192e6756be61c73f91c7ce14dd4f3')
+ and exists(select from pg_proc p where p.oid=to_regprocedure('wm_access.wm_access_bridge(text,uuid,uuid,uuid,integer,integer,uuid,text,uuid,boolean)') and p.proowner='postgres'::regrole and encode(sha256(convert_to(pg_get_functiondef(p.oid),'UTF8')),'hex')='74ba37181dbca459cdc32d13c9bd7b336c2eb028246d3e950a84b15fbedf30b1' and encode(sha256(convert_to(coalesce(p.proacl::text,''),'UTF8')),'hex')='c027e95beca64045f15d2075c66162eeeeb192e6756be61c73f91c7ce14dd4f3')
+ and exists(select from pg_proc p where p.oid=to_regprocedure('wm_access.wm_admin_assignment(text,uuid,uuid,bigint,text,text,text,integer,integer,uuid,timestamp with time zone,text)') and p.proowner='postgres'::regrole and encode(sha256(convert_to(pg_get_functiondef(p.oid),'UTF8')),'hex')='33d75f151fe74f3966ffea984c81142263a870f6ddc1b88d942ef03747500ed4' and encode(sha256(convert_to(coalesce(p.proacl::text,''),'UTF8')),'hex')='e04134b2ccf871bf64d0cc539f0052c39d07121be1e1684fba9de68535e3560c')
+ and exists(select from pg_proc p where p.oid=to_regprocedure('wm_access.wm_staff_projects(text,uuid,uuid,uuid,integer,integer,bigint,text,uuid,boolean)') and p.proowner='postgres'::regrole and encode(sha256(convert_to(pg_get_functiondef(p.oid),'UTF8')),'hex')='32310a45fcf9635eb7bda1d307a3498b779fd6ddba9cc9d1fb683069fc33553f' and encode(sha256(convert_to(coalesce(p.proacl::text,''),'UTF8')),'hex')='e04134b2ccf871bf64d0cc539f0052c39d07121be1e1684fba9de68535e3560c')
+ and exists(select from pg_proc p where p.oid=to_regprocedure('wm_access.wm_staff_rechecks(text,uuid,uuid,uuid,integer)') and p.proowner='postgres'::regrole and encode(sha256(convert_to(pg_get_functiondef(p.oid),'UTF8')),'hex')='d5d2e55c5790f1580a7af48ec711061925c2cb9368c8b8a266893fdc24915d2a' and encode(sha256(convert_to(coalesce(p.proacl::text,''),'UTF8')),'hex')='e04134b2ccf871bf64d0cc539f0052c39d07121be1e1684fba9de68535e3560c')
+ and exists(select from pg_proc p where p.oid=to_regprocedure('wm_access.wm_staff_stc(text,uuid,uuid,uuid,uuid,integer,text,text,uuid,jsonb)') and p.proowner='postgres'::regrole and encode(sha256(convert_to(pg_get_functiondef(p.oid),'UTF8')),'hex')='6fb9a298a10a0528f2949f9a5212af7a602b835c62a89a749e02b9c6a250a283' and encode(sha256(convert_to(coalesce(p.proacl::text,''),'UTF8')),'hex')='e04134b2ccf871bf64d0cc539f0052c39d07121be1e1684fba9de68535e3560c')
+ and exists(select from pg_proc p where p.oid=to_regprocedure('wm_access.wm_staff_systems(text,uuid,uuid,uuid,integer,bigint,uuid,text,text)') and p.proowner='postgres'::regrole and encode(sha256(convert_to(pg_get_functiondef(p.oid),'UTF8')),'hex')='6bfe869d35bcf35a67f998ce0d2192ab0ed4077b1fbd398e9565ebb2c97e574d' and encode(sha256(convert_to(coalesce(p.proacl::text,''),'UTF8')),'hex')='e04134b2ccf871bf64d0cc539f0052c39d07121be1e1684fba9de68535e3560c')
+ and exists(select from pg_proc p where p.oid=to_regprocedure('wm_access.wm_systems_document(text,uuid,uuid,uuid,integer,uuid,bigint,integer)') and p.proowner='postgres'::regrole and encode(sha256(convert_to(pg_get_functiondef(p.oid),'UTF8')),'hex')='2823d5f0817faa7ef4344ae31e29bf6fb4cf7f79f3800682fe90b5eaf74b86c9' and encode(sha256(convert_to(coalesce(p.proacl::text,''),'UTF8')),'hex')='e04134b2ccf871bf64d0cc539f0052c39d07121be1e1684fba9de68535e3560c')
+ and exists(select from pg_proc p where p.oid=to_regprocedure('wm_direct_sync.context()') and p.proowner='postgres'::regrole and encode(sha256(convert_to(pg_get_functiondef(p.oid),'UTF8')),'hex')='8ab56de260d5d69fc53cee2d685436362cbc3ca2e1add3c4bbc20ac9cca70992' and encode(sha256(convert_to(coalesce(p.proacl::text,''),'UTF8')),'hex')='15888628e4228a83824c308e333454c9cbf7f8ecbb8a27fb6cb9e43ceeeb067a')
+ and exists(select from pg_proc p where p.oid=to_regprocedure('wm_sync.context()') and p.proowner='postgres'::regrole and encode(sha256(convert_to(pg_get_functiondef(p.oid),'UTF8')),'hex')='b14af2647814636e0e86a95916dedb6d156ec489df716b769a648e9e6e8cda57' and encode(sha256(convert_to(coalesce(p.proacl::text,''),'UTF8')),'hex')='a4ab54b022e37ba01031e9c26a78cd62a0daa6e5f660b95096ce67ee72406586'),null::text
+union all
+select 'Work','wm_access.electrical_expiry',(to_regprocedure('wm_access.classify_electrical_expiry(text,integer,integer,uuid,uuid,text,uuid)') is null
+ and (select count(*)=5 from pg_attribute where attrelid='wm_access.electrical_expiry'::regclass
+   and attnotnull and not attisdropped and (attname,atttypid) in
+   (('decided_by','uuid'::regtype),('decided_version','bigint'::regtype),('decision_authority','uuid'::regtype),
+    ('reason','text'::regtype),('decision_binding','text'::regtype)))
+ and exists(select from pg_proc p where p.oid=to_regprocedure('wm_access.wm_admin_assignment(text,uuid,uuid,bigint,text,text,text,integer,integer,uuid,timestamp with time zone,text)') and p.prosecdef
+   and p.proowner='postgres'::regrole
+   and encode(sha256(convert_to(p.prosrc,'UTF8')),'hex')='0f8c942a4b6a43a0bd689719d767c9557b8db13593323088099f49295c5d4e2d'
+   and encode(sha256(convert_to(pg_get_functiondef(p.oid),'UTF8')),'hex')='33d75f151fe74f3966ffea984c81142263a870f6ddc1b88d942ef03747500ed4'
+   and encode(sha256(convert_to(p.proacl::text,'UTF8')),'hex')='e04134b2ccf871bf64d0cc539f0052c39d07121be1e1684fba9de68535e3560c'))
+ and exists(select from pg_proc p where p.oid=to_regprocedure('wm_access.electrical_candidate(text,integer,integer,uuid,uuid)')
+ and p.proowner='postgres'::regrole
+ and encode(sha256(convert_to(p.prosrc,'UTF8')),'hex')='e2ad3c9db924484c612e4dc357589f5c3e3d00d8e07f4ff941b1550c18b41ad9'
+ and encode(sha256(convert_to(pg_get_functiondef(p.oid),'UTF8')),'hex')='ca02eec652fe11acf3ce2ee7f4a069a1a9c449c4eae539b555b133b75d60e8f1'
+ and encode(sha256(convert_to(coalesce(p.proacl::text,''),'UTF8')),'hex')='c027e95beca64045f15d2075c66162eeeeb192e6756be61c73f91c7ce14dd4f3'
+ and not p.prosecdef and not exists(select from aclexplode(coalesce(p.proacl,acldefault('f',p.proowner))) a where a.grantee<>p.proowner))
+ and exists(select from pg_proc p where p.oid=to_regprocedure('wm_access.wm_admin_assignment(text,uuid,uuid,bigint,text,text,text,integer,integer,uuid,timestamp with time zone,text)')
+ and p.proowner='postgres'::regrole
+ and encode(sha256(convert_to(p.prosrc,'UTF8')),'hex')='0f8c942a4b6a43a0bd689719d767c9557b8db13593323088099f49295c5d4e2d'
+ and encode(sha256(convert_to(pg_get_functiondef(p.oid),'UTF8')),'hex')='33d75f151fe74f3966ffea984c81142263a870f6ddc1b88d942ef03747500ed4'
+ and encode(sha256(convert_to(coalesce(p.proacl::text,''),'UTF8')),'hex')='e04134b2ccf871bf64d0cc539f0052c39d07121be1e1684fba9de68535e3560c'
+ and p.prosecdef)
+ and exists(select from pg_proc p where p.oid=to_regprocedure('wm_access.wm_staff_stc(text,uuid,uuid,uuid,uuid,integer,text,text,uuid,jsonb)')
+ and p.proowner='postgres'::regrole
+ and encode(sha256(convert_to(p.prosrc,'UTF8')),'hex')='f8c5d15a0aa1a77813b8d3523388d523d3201d8b223ba6807c203bfa19466472'
+ and encode(sha256(convert_to(pg_get_functiondef(p.oid),'UTF8')),'hex')='6fb9a298a10a0528f2949f9a5212af7a602b835c62a89a749e02b9c6a250a283'
+ and encode(sha256(convert_to(coalesce(p.proacl::text,''),'UTF8')),'hex')='e04134b2ccf871bf64d0cc539f0052c39d07121be1e1684fba9de68535e3560c'
+ and p.prosecdef)
+ and exists(select from pg_class c where c.oid=to_regclass('wm_access.electrical_expiry') and c.relkind='r'
+ and c.relowner='postgres'::regrole and c.relrowsecurity
+ and not exists(select from pg_policy where polrelid=c.oid)
+ and not exists(select from aclexplode(coalesce(c.relacl,acldefault('r',c.relowner))) a where a.grantee<>c.relowner)
+ and not exists(select from pg_attribute t cross join lateral aclexplode(t.attacl) a where t.attrelid=c.oid and a.grantee<>c.relowner)
+ and (select count(distinct t.tgtype) from pg_trigger t where t.tgrelid=c.oid and t.tgtype in (27,34)
+     and t.tgfoid='wm_endpoint.preserve_bridge_source()'::regprocedure and t.tgenabled='O' and not t.tgisinternal
+     and t.tgqual is null and t.tgattr=''::int2vector)=2)
+ and exists(select from pg_class c where c.oid=to_regclass('wm_access.electrical_reissue') and c.relkind='r'
+ and c.relowner='postgres'::regrole and c.relrowsecurity
+ and not exists(select from pg_policy where polrelid=c.oid)
+ and not exists(select from aclexplode(coalesce(c.relacl,acldefault('r',c.relowner))) a where a.grantee<>c.relowner)
+ and not exists(select from pg_attribute t cross join lateral aclexplode(t.attacl) a where t.attrelid=c.oid and a.grantee<>c.relowner)
+ and (select count(distinct t.tgtype) from pg_trigger t where t.tgrelid=c.oid and t.tgtype in (27,34)
+     and t.tgfoid='wm_endpoint.preserve_bridge_source()'::regprocedure and t.tgenabled='O' and not t.tgisinternal
+     and t.tgqual is null and t.tgattr=''::int2vector)=2)
+ and exists(select from pg_class c where c.oid=to_regclass('wm_access.electrical_rematch') and c.relkind='r'
+ and c.relowner='postgres'::regrole and c.relrowsecurity
+ and not exists(select from pg_policy where polrelid=c.oid)
+ and not exists(select from aclexplode(coalesce(c.relacl,acldefault('r',c.relowner))) a where a.grantee<>c.relowner)
+ and not exists(select from pg_attribute t cross join lateral aclexplode(t.attacl) a where t.attrelid=c.oid and a.grantee<>c.relowner)
+ and (select count(distinct t.tgtype) from pg_trigger t where t.tgrelid=c.oid and t.tgtype in (27,34)
+     and t.tgfoid='wm_endpoint.preserve_bridge_source()'::regprocedure and t.tgenabled='O' and not t.tgisinternal
+     and t.tgqual is null and t.tgattr=''::int2vector)=2)
+ and exists(select from pg_constraint k
+   join pg_attribute a on a.attrelid=k.confrelid and a.attname='new_scope' and a.attnotnull
+   where k.conrelid='wm_access.electrical_rematch'::regclass and k.confrelid='wm_access.electrical_reissue'::regclass
+   and k.contype='f' and k.convalidated and k.confkey=array[a.attnum]),null::text
+union all
+select 'Work','wm_reserve.staff_stc_event',exists(select from pg_class c where c.oid=to_regclass('wm_reserve.staff_stc_event') and c.relkind='v'
+  and c.relowner='postgres'::regrole and c.reloptions=array['security_barrier=true']
+  and encode(sha256(convert_to(pg_get_viewdef(c.oid,false),'UTF8')),'hex')='e5a9ea51e748c923afe6dfeda20173f6c2671b2e3265b9d07bc45dc86e460b50'
+  and encode(sha256(convert_to(c.relacl::text,'UTF8')),'hex')='832bdd5f4c04d8d746a7ee38f0b07cbbb68e83bae6d48804e7adcfcda21ba84f'
+  and (select count(*)=1 and bool_and(b.attname='lock_only' and p.grantee='wm_reserve_runner'::regrole
+    and p.grantor=c.relowner and p.privilege_type='UPDATE' and not p.is_grantable)
+   from pg_attribute b cross join lateral aclexplode(b.attacl) p where b.attrelid=c.oid and p.grantee<>c.relowner)),null::text
+union all
+select 'Work','wm_access.grid_application_resume',exists(select from pg_proc p where p.oid=to_regprocedure('wm_access.electrical_candidate(text,integer,integer,uuid,uuid)') and p.proowner='postgres'::regrole
+ and p.prosecdef=false and p.proacl is not null
+ and encode(sha256(convert_to(p.prosrc,'UTF8')),'hex')='e2ad3c9db924484c612e4dc357589f5c3e3d00d8e07f4ff941b1550c18b41ad9'
+ and encode(sha256(convert_to(pg_get_functiondef(p.oid),'UTF8')),'hex')='ca02eec652fe11acf3ce2ee7f4a069a1a9c449c4eae539b555b133b75d60e8f1'
+ and encode(sha256(convert_to(p.proacl::text,'UTF8')),'hex')='c027e95beca64045f15d2075c66162eeeeb192e6756be61c73f91c7ce14dd4f3'
+ and not exists(select from aclexplode(p.proacl) a where a.grantee<>p.proowner
+ ))
+ and exists(select from pg_proc p where p.oid=to_regprocedure('wm_access.grid_interruption(text,integer,integer,uuid,uuid)') and p.proowner='postgres'::regrole
+ and p.prosecdef=false and p.proacl is not null
+ and encode(sha256(convert_to(p.prosrc,'UTF8')),'hex')='75b56df31e468d4ab07b41e85017b9b218deddebddd41fe224bf6b234e4d1603'
+ and encode(sha256(convert_to(pg_get_functiondef(p.oid),'UTF8')),'hex')='f5e58c4c20a02b65319db0dc2f5f05a381618578594bb59ce20fb3cc501636e6'
+ and encode(sha256(convert_to(p.proacl::text,'UTF8')),'hex')='c027e95beca64045f15d2075c66162eeeeb192e6756be61c73f91c7ce14dd4f3'
+ and not exists(select from aclexplode(p.proacl) a where a.grantee<>p.proowner
+ ))
+ and exists(select from pg_proc p where p.oid=to_regprocedure('wm_access.wm_admin_assignment(text,uuid,uuid,bigint,text,text,text,integer,integer,uuid,timestamp with time zone,text)') and p.proowner='postgres'::regrole
+ and p.prosecdef=true and p.proacl is not null
+ and encode(sha256(convert_to(p.prosrc,'UTF8')),'hex')='0f8c942a4b6a43a0bd689719d767c9557b8db13593323088099f49295c5d4e2d'
+ and encode(sha256(convert_to(pg_get_functiondef(p.oid),'UTF8')),'hex')='33d75f151fe74f3966ffea984c81142263a870f6ddc1b88d942ef03747500ed4'
+ and encode(sha256(convert_to(p.proacl::text,'UTF8')),'hex')='e04134b2ccf871bf64d0cc539f0052c39d07121be1e1684fba9de68535e3560c'
+ and not exists(select from aclexplode(p.proacl) a where a.grantee<>p.proowner
+ and (a.grantee<>'wm_preview_app'::regrole or a.is_grantable)))
+ and exists(select from pg_class c where c.oid=to_regclass('wm_access.grid_application_expiry') and c.relkind='r'
+ and c.relowner='postgres'::regrole and c.relrowsecurity and not exists(select from pg_policy where polrelid=c.oid)
+ and not exists(select from aclexplode(coalesce(c.relacl,acldefault('r',c.relowner))) a where a.grantee<>c.relowner)
+ and not exists(select from pg_attribute t cross join lateral aclexplode(t.attacl) a where t.attrelid=c.oid and a.grantee<>c.relowner)
+ and (select count(distinct t.tgtype) from pg_trigger t where t.tgrelid=c.oid and t.tgtype in (27,34)
+   and t.tgfoid='wm_endpoint.preserve_bridge_source()'::regprocedure and t.tgenabled='O' and not t.tgisinternal
+   and t.tgqual is null and t.tgattr=''::int2vector)=2)
+ and exists(select from pg_class c where c.oid=to_regclass('wm_access.grid_application_resume') and c.relkind='r'
+ and c.relowner='postgres'::regrole and c.relrowsecurity and not exists(select from pg_policy where polrelid=c.oid)
+ and not exists(select from aclexplode(coalesce(c.relacl,acldefault('r',c.relowner))) a where a.grantee<>c.relowner)
+ and not exists(select from pg_attribute t cross join lateral aclexplode(t.attacl) a where t.attrelid=c.oid and a.grantee<>c.relowner)
+ and (select count(distinct t.tgtype) from pg_trigger t where t.tgrelid=c.oid and t.tgtype in (27,34)
+   and t.tgfoid='wm_endpoint.preserve_bridge_source()'::regprocedure and t.tgenabled='O' and not t.tgisinternal
+   and t.tgqual is null and t.tgattr=''::int2vector)=2),null::text
+union all
+select 'Continuity','sales_intake.contract_continuity',exists(select from pg_proc p where p.oid=to_regprocedure('public.yello_sales_owner(text,uuid,integer,uuid,integer)') and p.proowner='postgres'::regrole
+ and p.prosecdef=true and p.proacl is not null
+ and encode(sha256(convert_to(p.prosrc,'UTF8')),'hex')='212f7be876a583d3bd455398f0e1003b95c6e4179021ee01b214dd9ccabbb82d'
+ and encode(sha256(convert_to(pg_get_functiondef(p.oid),'UTF8')),'hex')='a7842c1cff601c83cb8971e8efbdcea8996ef46a3cd2c248fdfb4e928f48e74d'
+ and encode(sha256(convert_to(p.proacl::text,'UTF8')),'hex')='48cbe0bdca3235e1dba22f9504e61b3c8e254ede516a33fa6fe51f6537916ca9'
+ and not exists(select from aclexplode(p.proacl) a where a.grantee<>p.proowner and (a.grantee<>'authenticated'::regrole or a.is_grantable or a.grantor<>p.proowner)))
+ and exists(select from pg_proc p where p.oid=to_regprocedure('sales_intake.contract_state(text,uuid,timestamp with time zone)') and p.proowner='postgres'::regrole
+ and p.prosecdef=false and p.proacl is not null
+ and encode(sha256(convert_to(p.prosrc,'UTF8')),'hex')='0e626b9498ec4f545cde98afa75838f9487ebf7358931377264a3e037626aa62'
+ and encode(sha256(convert_to(pg_get_functiondef(p.oid),'UTF8')),'hex')='6d590020525d231dd8ed16929d686b06dc462b7c2d749db3df7625eb46d44391'
+ and encode(sha256(convert_to(p.proacl::text,'UTF8')),'hex')='c027e95beca64045f15d2075c66162eeeeb192e6756be61c73f91c7ce14dd4f3'
+ and not exists(select from aclexplode(p.proacl) a where a.grantee<>p.proowner ))
+ and exists(select from pg_proc p where p.oid=to_regprocedure('sales_intake.keep_staff_contract_revocation()') and p.proowner='postgres'::regrole
+ and p.prosecdef=false and p.proacl is not null
+ and encode(sha256(convert_to(p.prosrc,'UTF8')),'hex')='7036a7dbb9d01d3accac82bed7b2d0fe33cd60bff9c4ebfb26bf41eedacadf7a'
+ and encode(sha256(convert_to(pg_get_functiondef(p.oid),'UTF8')),'hex')='a85b3555d57a1fb3656f3190c3477221834339826299d23a834e54a89180e457'
+ and encode(sha256(convert_to(p.proacl::text,'UTF8')),'hex')='c027e95beca64045f15d2075c66162eeeeb192e6756be61c73f91c7ce14dd4f3'
+ and not exists(select from aclexplode(p.proacl) a where a.grantee<>p.proowner ))
+ and exists(select from pg_proc p where p.oid=to_regprocedure('sales_intake.restore_contract(text,uuid,uuid,uuid,timestamp with time zone)') and p.proowner='postgres'::regrole
+ and p.prosecdef=false and p.proacl is not null
+ and encode(sha256(convert_to(p.prosrc,'UTF8')),'hex')='43dba27b5e9e23ba8f9b0d29d096c18c4bce35f538de62048eeab266600f2e1d'
+ and encode(sha256(convert_to(pg_get_functiondef(p.oid),'UTF8')),'hex')='14753aaf8be3eda28ed6d6a2372be7b5de5856a99f5b24d0480d477b502490d7'
+ and encode(sha256(convert_to(p.proacl::text,'UTF8')),'hex')='c027e95beca64045f15d2075c66162eeeeb192e6756be61c73f91c7ce14dd4f3'
+ and not exists(select from aclexplode(p.proacl) a where a.grantee<>p.proowner ))
+ and exists(select from pg_proc p where p.oid=to_regprocedure('sales_intake.retire_staff_contract_assignment()') and p.proowner='postgres'::regrole
+ and p.prosecdef=true and p.proacl is not null
+ and encode(sha256(convert_to(p.prosrc,'UTF8')),'hex')='1c9dbabc11f63c4609f91a96608862aeaf20a05c96453a77b42814d8cb927e6a'
+ and encode(sha256(convert_to(pg_get_functiondef(p.oid),'UTF8')),'hex')='812da566abcd0413d5c8d099348ae32e16b4a1f12fab47bf43ae343e654559f4'
+ and encode(sha256(convert_to(p.proacl::text,'UTF8')),'hex')='c027e95beca64045f15d2075c66162eeeeb192e6756be61c73f91c7ce14dd4f3'
+ and not exists(select from aclexplode(p.proacl) a where a.grantee<>p.proowner ))
+ and exists(select from pg_class c where c.oid=to_regclass('sales_intake.contract_continuity')
+ and c.relkind='r' and c.relowner='postgres'::regrole and c.relrowsecurity
+ and not exists(select from pg_policy where polrelid=c.oid)
+ and not exists(select from aclexplode(coalesce(c.relacl,acldefault('r',c.relowner))) a where a.grantee<>c.relowner)
+ and not exists(select from pg_attribute t cross join lateral aclexplode(t.attacl) a where t.attrelid=c.oid and a.grantee<>c.relowner)
+ and (select count(distinct t.tgtype) from pg_trigger t where t.tgrelid=c.oid and t.tgtype in (27,34)
+   and t.tgfoid='wm_endpoint.preserve_bridge_source()'::regprocedure and t.tgenabled='O' and not t.tgisinternal
+   and t.tgqual is null and t.tgattr=''::int2vector)=2)
+ and (select count(*)=4 from pg_trigger t where t.tgenabled='O' and not t.tgisinternal
+   and t.tgtype in (25,27) and t.tgqual is null and t.tgattr=''::int2vector
+   and (t.tgrelid,t.tgname,t.tgfoid) in (values
+    ('sales_intake.assignment'::regclass,'protect_staff_reservation'::name,'sales_intake.keep_staff_contract_revocation()'::regprocedure),
+    ('sales_intake.staff_lead_scope'::regclass,'retire_staff_contract_scope'::name,'sales_intake.retire_staff_contract_assignment()'::regprocedure),
+    ('public.yello_rep_leads'::regclass,'retire_staff_contract_lead'::name,'sales_intake.retire_staff_contract_assignment()'::regprocedure),
+    ('public.yello_rep_memberships'::regclass,'retire_staff_contract_membership'::name,'sales_intake.retire_staff_contract_assignment()'::regprocedure))),null::text
+union all
+select 'Work','wm_endpoint.schedule_event',exists(select from pg_proc p where p.oid=to_regprocedure('wm_access.wm_field(text,uuid,uuid,uuid,text,jsonb,text)') and p.proowner='postgres'::regrole
+  and p.prosecdef=true and p.proacl is not null
+  and encode(sha256(convert_to(p.prosrc,'UTF8')),'hex')='3e423c5084b63a8d74c030a61eb65194f780b702ac03a48e7a8dfccaef4fc4fa'
+  and encode(sha256(convert_to(pg_get_functiondef(p.oid),'UTF8')),'hex')='d73558ced8ceda6a4bf4ee230ab4333c998c518e2bd3be248fedca3be9546ec7'
+  and encode(sha256(convert_to(p.proacl::text,'UTF8')),'hex')='e04134b2ccf871bf64d0cc539f0052c39d07121be1e1684fba9de68535e3560c'
+  and not exists(select from aclexplode(p.proacl) g where g.grantee<>p.proowner
+   and (g.grantee<>'wm_preview_app'::regrole or g.is_grantable or g.grantor<>p.proowner)))
+ and exists(select from pg_proc p where p.oid=to_regprocedure('wm_access.wm_project_visits(text,uuid,uuid,uuid,integer,text,uuid,integer,text,text,text,text,text)') and p.proowner='postgres'::regrole
+  and p.prosecdef=true and p.proacl is not null
+  and encode(sha256(convert_to(p.prosrc,'UTF8')),'hex')='fb9a7c443dc0f95c0ef5d7a076c5533c1c4eb4d6db9039d8a65dc43cc52459b8'
+  and encode(sha256(convert_to(pg_get_functiondef(p.oid),'UTF8')),'hex')='43fa9c8d58448623cd160a22d9b6b27174c9c383863344fdb9b634460b9f4c3c'
+  and encode(sha256(convert_to(p.proacl::text,'UTF8')),'hex')='e04134b2ccf871bf64d0cc539f0052c39d07121be1e1684fba9de68535e3560c'
+  and not exists(select from aclexplode(p.proacl) g where g.grantee<>p.proowner
+   and (g.grantee<>'wm_preview_app'::regrole or g.is_grantable or g.grantor<>p.proowner)))
+ and exists(select from pg_proc p where p.oid=to_regprocedure('wm_access.wm_roster(text,uuid,uuid,uuid,integer,uuid,integer,text,text,jsonb,text,text)') and p.proowner='postgres'::regrole
+  and p.prosecdef=true and p.proacl is not null
+  and encode(sha256(convert_to(p.prosrc,'UTF8')),'hex')='fcc4f4c4a06bed9e1e1323ecad99870f708ceb906d637d32d31268474a450d1f'
+  and encode(sha256(convert_to(pg_get_functiondef(p.oid),'UTF8')),'hex')='c55f5455a132e2071dd09473a61f21d30036a970c2d72d1f1e33fca79a04c388'
+  and encode(sha256(convert_to(p.proacl::text,'UTF8')),'hex')='e04134b2ccf871bf64d0cc539f0052c39d07121be1e1684fba9de68535e3560c'
+  and not exists(select from aclexplode(p.proacl) g where g.grantee<>p.proowner
+   and (g.grantee<>'wm_preview_app'::regrole or g.is_grantable or g.grantor<>p.proowner)))
+ and exists(select from pg_proc p where p.oid=to_regprocedure('wm_endpoint.project_schedule(text,uuid,uuid,uuid,integer,jsonb,text)') and p.proowner='postgres'::regrole
+  and p.prosecdef=false and p.proacl is not null
+  and encode(sha256(convert_to(p.prosrc,'UTF8')),'hex')='4e5a60ca3b3702a54c3775824690bb5409ef612ee82db5ed2a65f0882145a866'
+  and encode(sha256(convert_to(pg_get_functiondef(p.oid),'UTF8')),'hex')='997ffce0ed205948de5f298d43abd4c8dacda98b46af70b0a73fc0fe9c74b924'
+  and encode(sha256(convert_to(p.proacl::text,'UTF8')),'hex')='c027e95beca64045f15d2075c66162eeeeb192e6756be61c73f91c7ce14dd4f3'
+  and not exists(select from aclexplode(p.proacl) g where g.grantee<>p.proowner
+   ))
+ and exists(select from pg_class c where c.oid=to_regclass('wm_endpoint.schedule_event') and c.relkind='r'
+  and c.relowner='postgres'::regrole and c.relrowsecurity
+  and not exists(select from pg_policy where polrelid=c.oid)
+  and not exists(select from aclexplode(coalesce(c.relacl,acldefault('r',c.relowner))) g where g.grantee<>c.relowner)
+  and not exists(select from pg_attribute a cross join lateral aclexplode(a.attacl) g where a.attrelid=c.oid and g.grantee<>c.relowner)
+  and (select count(distinct t.tgtype)=2 from pg_trigger t where t.tgrelid=c.oid and t.tgtype in (27,34)
+    and t.tgfoid='wm_endpoint.preserve_bridge_source()'::regprocedure and t.tgenabled='O'
+    and not t.tgisinternal and t.tgqual is null and t.tgattr=''::int2vector))
+ and exists(select from pg_class c where c.oid=to_regclass('wm_endpoint.schedule_worker') and c.relkind='r'
+  and c.relowner='postgres'::regrole and c.relrowsecurity
+  and not exists(select from pg_policy where polrelid=c.oid)
+  and not exists(select from aclexplode(coalesce(c.relacl,acldefault('r',c.relowner))) g where g.grantee<>c.relowner)
+  and not exists(select from pg_attribute a cross join lateral aclexplode(a.attacl) g where a.attrelid=c.oid and g.grantee<>c.relowner)
+  and (select count(distinct t.tgtype)=2 from pg_trigger t where t.tgrelid=c.oid and t.tgtype in (27,34)
+    and t.tgfoid='wm_endpoint.preserve_bridge_source()'::regprocedure and t.tgenabled='O'
+    and not t.tgisinternal and t.tgqual is null and t.tgattr=''::int2vector))
+ and exists(select from pg_class c where c.oid='wm_endpoint.field_visit'::regclass
+ and c.relkind='v' and c.relowner='postgres'::regrole and encode(sha256(convert_to(pg_get_viewdef('wm_endpoint.field_visit'::regclass,false),'UTF8')),'hex')='f1755c19d9fa314ef0a22f3ef35f554af38570feef9c669e219d6dbd3e29ce86'
+ and c.reloptions @> array['security_invoker=true','security_barrier=true']
+ and not exists(select from aclexplode(coalesce(c.relacl,acldefault('r',c.relowner))) g where g.grantee<>c.relowner)
+ and not exists(select from pg_attribute a cross join lateral aclexplode(a.attacl) g where a.attrelid=c.oid and g.grantee<>c.relowner)),null::text
+union all
+select 'Work','wm_access.field_assignment_log',exists(select from pg_proc p where p.oid=to_regprocedure('wm_access.wm_admin_assignment(text,uuid,uuid,bigint,text,text,text,integer,integer,uuid,timestamp with time zone,text)') and p.proowner='postgres'::regrole
+  and p.prosecdef=true and p.proacl is not null
+  and encode(sha256(convert_to(p.prosrc,'UTF8')),'hex')='0f8c942a4b6a43a0bd689719d767c9557b8db13593323088099f49295c5d4e2d'
+  and encode(sha256(convert_to(pg_get_functiondef(p.oid),'UTF8')),'hex')='33d75f151fe74f3966ffea984c81142263a870f6ddc1b88d942ef03747500ed4'
+  and encode(sha256(convert_to(p.proacl::text,'UTF8')),'hex')='e04134b2ccf871bf64d0cc539f0052c39d07121be1e1684fba9de68535e3560c'
+  and not exists(select from aclexplode(p.proacl) g where g.grantee<>p.proowner
+   and (g.grantee<>'wm_preview_app'::regrole or g.is_grantable or g.grantor<>p.proowner)))
+ and exists(select from pg_proc p where p.oid=to_regprocedure('wm_endpoint.project_schedule(text,uuid,uuid,uuid,integer,jsonb,text)') and p.proowner='postgres'::regrole
+  and p.prosecdef=false and p.proacl is not null
+  and encode(sha256(convert_to(p.prosrc,'UTF8')),'hex')='4e5a60ca3b3702a54c3775824690bb5409ef612ee82db5ed2a65f0882145a866'
+  and encode(sha256(convert_to(pg_get_functiondef(p.oid),'UTF8')),'hex')='997ffce0ed205948de5f298d43abd4c8dacda98b46af70b0a73fc0fe9c74b924'
+  and encode(sha256(convert_to(p.proacl::text,'UTF8')),'hex')='c027e95beca64045f15d2075c66162eeeeb192e6756be61c73f91c7ce14dd4f3'
+  and not exists(select from aclexplode(p.proacl) g where g.grantee<>p.proowner
+   ))
+ and exists(select from pg_class c where c.oid=to_regclass('wm_endpoint.field_worker_identity') and c.relkind='r'
+  and c.relowner='postgres'::regrole and c.relrowsecurity
+  and not exists(select from pg_policy where polrelid=c.oid)
+  and not exists(select from aclexplode(coalesce(c.relacl,acldefault('r',c.relowner))) g where g.grantee<>c.relowner)
+  and not exists(select from pg_attribute a cross join lateral aclexplode(a.attacl) g where a.attrelid=c.oid and g.grantee<>c.relowner)
+  and (select count(distinct t.tgtype)=2 from pg_trigger t where t.tgrelid=c.oid and t.tgtype in (27,34)
+    and t.tgfoid='wm_endpoint.preserve_bridge_source()'::regprocedure and t.tgenabled='O'
+    and not t.tgisinternal and t.tgqual is null and t.tgattr=''::int2vector))
+ and exists(select from pg_class c where c.oid=to_regclass('wm_access.field_assignment_log') and c.relkind='r'
+  and c.relowner='postgres'::regrole and c.relrowsecurity
+  and not exists(select from pg_policy where polrelid=c.oid)
+  and not exists(select from aclexplode(coalesce(c.relacl,acldefault('r',c.relowner))) g where g.grantee<>c.relowner)
+  and not exists(select from pg_attribute a cross join lateral aclexplode(a.attacl) g where a.attrelid=c.oid and g.grantee<>c.relowner)
+  and (select count(distinct t.tgtype)=2 from pg_trigger t where t.tgrelid=c.oid and t.tgtype in (27,34)
+    and t.tgfoid='wm_endpoint.preserve_bridge_source()'::regprocedure and t.tgenabled='O'
+    and not t.tgisinternal and t.tgqual is null and t.tgattr=''::int2vector)),null::text
+order by 1,2;
+rollback;

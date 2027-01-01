@@ -1,0 +1,28 @@
+begin;
+set local search_path=pg_catalog,pg_temp;
+set local lock_timeout='3s';
+do $reserve$
+declare approved_cluster constant text := null;
+begin
+ if current_user<>'postgres' or current_database()<>'postgres' or approved_cluster is null
+    or approved_cluster in ('@@DENIED_A@@','@@DENIED_B@@','@@DENIED_C@@')
+    or approved_cluster is distinct from (select system_identifier::text from pg_control_system())
+ then raise exception 'Missing production target';end if;
+ lock table sales_intake.staff_numbering,sales_intake.staff_lead_origin,sales_intake.staff_lead_scope,
+   public.yello_rep_leads,sales_intake.lead_profile,sales_intake.sale,wm_endpoint.root in access exclusive mode;
+ if exists(select from sales_intake.staff_numbering)
+    or exists(select from sales_intake.staff_lead_origin)
+    or exists(select from sales_intake.staff_lead_scope where revoked_at is null and ends_at>clock_timestamp())
+    or exists(select from public.yello_rep_leads) or exists(select from sales_intake.lead_profile)
+    or exists(select from sales_intake.sale) or exists(select from wm_endpoint.root)
+    or not exists(select from pg_constraint where conrelid='sales_intake.staff_numbering'::regclass
+       and convalidated and conname='launch_range')
+    or not exists(select from pg_constraint where conrelid='sales_intake.staff_lead_origin'::regclass
+       and convalidated and conname='launch_issued')
+    or exists(select from pg_proc p where pronamespace='public'::regnamespace and left(proname,6)='yello_'
+       and (has_function_privilege('authenticated',p.oid,'EXECUTE') or has_function_privilege('anon',p.oid,'EXECUTE')))
+ then raise exception 'Require unused, inactive launch schema';end if;
+ insert into sales_intake.staff_numbering(singleton,verified_high,first_number,last_number,reconciliation_sha256)
+ values(true,0,1,8999999,'1f2596c69a509e6ace2e59aaeb1d2a1cf6fb21552686e6c9175fb41892bc1131');
+end $reserve$;
+commit;

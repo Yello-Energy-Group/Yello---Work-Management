@@ -1,0 +1,82 @@
+import {AccessError} from '../hosted-access-provider.mjs';
+
+// Inject only a private command function. The public server cannot run SQL.
+export function stockRoute(command){
+ if(typeof command!=='function')throw Error('Missing stock service');
+ return async function stock(req,native){
+  try{
+   const parts=/^\/api\/accounts-stock\/([a-f0-9-]{36})\/([1-9]\d{0,9})\/1$/.exec(req.url);
+   if(!parts||typeof native!=='string'||!/^[0-9a-f]{64}$/.test(native)||
+     req.headers['sec-fetch-site']!=='same-origin'||req.headers['x-wm-stock']!=='1')throw Error();
+   let action={operation:'requirements'};
+   if(req.method==='POST'){
+    if(req.headers['content-type']!=='application/json'||req.headers['content-encoding'])throw Error();
+    let total=0;const chunks=[];
+    for await(const chunk of req){total+=chunk.length;if(total>16384)throw Error();chunks.push(chunk)}
+    action=JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(Buffer.concat(chunks)));
+    if(!['balance','opening','confirm'].includes(action?.operation))throw Error();
+   }else if(req.method!=='GET')throw Error();
+   const {output,until}=await command(native,parts[1],Number(parts[2]),action,req);
+   if(!Number.isSafeInteger(until)||until<=Date.now()||typeof output?.binding!=='string'||!/^[A-Za-z0-9_-]{43}$/.test(output.binding))throw Error();
+   const bind=output.binding;
+   const text=(s,max=256)=>typeof s==='string'&&s.trim()===s&&s.length>0&&s.length<=max;
+   const qty=n=>Number.isSafeInteger(n)&&n>=0;
+   if(['opening','balance'].includes(action.operation)){
+    const {index,sku,recorded,units,available}=output;
+    if(!qty(index)||index!==action.index||!text(sku,128)||sku!==action.sku||typeof recorded!=='boolean'||
+       (recorded&&(!qty(units)||!qty(available)||available>units))||
+       (action.operation==='opening'&&(!recorded||units!==action.units)))throw Error();
+    return {output:{binding:bind,index,sku,recorded,...(recorded&&{units,available})},until,finance:false};
+   }
+   if(!text(output.saleId)||!Array.isArray(output.lines)||!output.lines.length)throw Error();
+   const lines=output.lines.map(({index,name,group,capacity,quantity},i)=>{
+    if(index!==i||!text(name)||!text(group,128)||!(capacity===null||text(capacity,128))||!qty(quantity)||quantity<1)throw Error();
+    return {index,name,group,capacity,quantity};
+   });
+   const {held}=output;
+   if(held!==null&&(!Array.isArray(held)||held.length!==lines.length||held.some(x=>!text(x,128))))throw Error();
+   if(action.operation==='confirm'&&(!held||JSON.stringify(action.skus)!==JSON.stringify(held)))throw Error();
+   if(typeof output.mayReserve!=='boolean'||(!output.mayReserve&&held))throw Error();
+   return {output:{binding:bind,saleId:output.saleId,lines,held,mayReserve:output.mayReserve},until,finance:false};
+  }catch{throw new AccessError(403,'Stock unavailable for this assignment.')}
+ };
+}
+
+export function managedReservationRoute(command){
+ if(typeof command!=='function')throw Error('Missing stock service');
+ return async function stock(req,native){
+  try{
+   const parts=/^\/api\/managed-reservation\/([a-f0-9-]{36})\/([1-9]\d{0,9})\/1$/.exec(req.url);
+   const uuid=x=>typeof x==='string'&&/^[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(x);
+   if(!parts||parts[0]!==req.url||!uuid(parts[1])||Number(parts[2])>2147483647||typeof native!=='string'||!/^[0-9a-f]{64}$/.test(native)||
+     req.headers['sec-fetch-site']!=='same-origin'||req.headers['x-wm-reservation']!=='1')throw Error();
+   let action={operation:'requirements'};
+   if(req.method==='POST'){
+    if(req.headers['content-type']!=='application/json'||req.headers['content-encoding'])throw Error();
+    let total=0;const chunks=[];
+    for await(const chunk of req){total+=chunk.length;if(total>16384)throw Error();chunks.push(chunk)}
+    action=JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(Buffer.concat(chunks)));
+    const value=(x,n)=>typeof x==='string'&&x.trim()===x&&x.length>0&&x.length<=n&&!/[\x00-\x1f\x7f]/.test(x);
+    if(action?.operation!=='confirm'||Object.keys(action).sort().join()!=='binding,id,operation,reference,skus,verified'||
+      !uuid(action.id)||action.verified!==true||!value(action.reference,256)||!value(action.binding,43)||
+      !/^[A-Za-z0-9_-]{43}$/.test(action.binding)||!Array.isArray(action.skus)||!action.skus.length||
+      action.skus.length>256||!action.skus.every(s=>value(s,128)))throw Error();
+   }else if(req.method!=='GET')throw Error();
+   const {output,until}=await command(native,parts[1],Number(parts[2]),action,req);
+   if(!Number.isSafeInteger(until)||until<=Date.now()||typeof output?.binding!=='string'||!/^[A-Za-z0-9_-]{43}$/.test(output.binding))throw Error();
+   const bind=output.binding;
+   const text=(s,max=256)=>typeof s==='string'&&s.trim()===s&&s.length>0&&s.length<=max;
+   const qty=n=>Number.isSafeInteger(n)&&n>=0;
+   if(!text(output.saleId)||!Array.isArray(output.lines)||!output.lines.length)throw Error();
+   const lines=output.lines.map(({index,name,group,capacity,quantity},i)=>{
+    if(index!==i||!text(name)||!text(group,128)||!(capacity===null||text(capacity,128))||!qty(quantity)||quantity<1)throw Error();
+    return {index,name,group,capacity,quantity};
+   });
+   const {held}=output;
+   if(held!==null&&(!Array.isArray(held)||held.length!==lines.length||held.some(x=>!text(x,128))))throw Error();
+   if(action.operation==='confirm'&&(!held||JSON.stringify(action.skus)!==JSON.stringify(held)))throw Error();
+   if(output.mayReserve!==true||lines.length>256)throw Error();
+   return {output:{binding:bind,saleId:output.saleId,lines,held,mayReserve:output.mayReserve},until,finance:false};
+  }catch{throw new AccessError(403,'Stock unavailable for this assignment.')}
+ };
+}

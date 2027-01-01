@@ -1,0 +1,120 @@
+// Unbound, private calculations only. No RPC, authorization, stock or Accounts writes.
+// readVerified must be an authenticated, server-side, root-locked evidence replay.
+// Never pass HTTP parameters or a caller-supplied role/approval in its place.
+import {isDeepStrictEqual as same} from 'node:util';
+import {createHash} from 'node:crypto';
+import {projectSignedRow} from '../../scripts/review/preview-bridge-intake.mjs';
+import {signedProductRequirements} from '../../scripts/review/amendment-source.mjs';
+
+const need=ok=>{if(!ok)throw Error('Resolved signed terms unavailable');};
+const uuid=x=>typeof x==='string'&&/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(x);
+const positive=x=>Number.isSafeInteger(x)&&x>0;
+const hex=x=>typeof x==='string'&&/^[0-9a-f]{64}$/.test(x);
+const flags=[
+ ['productsQuantities','Verify products, quantities and extras against the signed proposal.','equipment'],
+ ['prices','Verify prices and payment details against the signed proposal.','price'],
+ ['revisionAmendments','Verify the signed revision and any applicable amendments.','contract']
+];
+const items=new Map([...flags.map(([,name,check])=>[name,check]),['Verify paymentMethod','price'],
+ ...['PV Design','Meter Pic','Site Legend','Strata Approval'].map(k=>[k,'instructions'])]);
+const equipment=new Map([
+ ['Panels','Panel quantity, size, model and brand if sold'],
+ ['Battery','Battery quantity, size, model and brand if sold'],
+ ['Inverter 1','Each inverter size, type, quantity, brand, model and phase if sold'],
+ ['Inverter 2','Each inverter size, type, quantity, brand, model and phase if sold'],
+ ['Racking','Racking system, rail and kit quantities and brand if sold'],
+ ['Cabinet','Cabinet size, quantity, model and brand if sold'],
+ ['EV Charger','EV charger size, quantity, model and brand if sold']
+]);
+
+function identity(key,{order:o,input,verification:v,attestation:p,approval:h,resolutions}){
+ const {root,eventId,sourceId,sourceVersion,orderVersion}=key,s=o.snapshot,a=input.record.adminWork;
+ need([root,eventId,sourceId,o.receipt_id,h.action_id,h.actor,p.session_id,p.reviewer].every(uuid)&&
+   positive(sourceVersion)&&orderVersion===1&&o.root_id===root&&o.source_id===sourceId&&
+   o.source_version===sourceVersion&&o.event_id===eventId&&o.order_version===orderVersion&&
+   o.approval_path==='management'&&hex(o.contract_sha256)&&
+   input.sourceId===sourceId&&input.eventId===eventId&&input.sourceVersion===sourceVersion&&
+   same(s,input.snapshot)&&s.kind==='Management Approval Submission'&&Array.isArray(s.outstanding)&&
+   s.outstanding.length>0&&new Set(s.outstanding).size===s.outstanding.length);
+ need(v.submission===sourceId&&p.submission===sourceId&&v.actor===p.reviewer&&
+   v.session_id===p.session_id&&v.digest===o.contract_sha256&&same(v.price_details,o.price_details));
+ const f=p.confirmations;
+ need(Object.keys(f).length===5&&f.signature===true&&f.customerSite===true);
+ for(const [name,item] of flags)need(typeof f[name]==='boolean'&&(f[name]||s.outstanding.includes(item)));
+ need(positive(h.revision)&&h.revision===input.revision&&input.record.revision===h.revision&&
+   h.operation==='approve'&&h.event_id===eventId&&a.version===1&&a.approval.actor===h.actor&&
+   a.approval.at===new Date(h.happened_at).toISOString()&&Date.parse(a.approval.at)<=Date.now()&&
+   input.finalApproval.staff===true&&input.finalApproval.approved===true&&
+   new Date(input.finalApproval.at).toISOString()===a.approval.at&&
+   input.corrections.verified===true&&input.corrections.openCount===0);
+ need(input.exceptions.length===s.outstanding.length&&resolutions.length===s.outstanding.length&&
+   new Set(resolutions.map(r=>r.id)).size===resolutions.length);
+ for(const [i,label] of s.outstanding.entries()){
+   const d=input.exceptions[i],check=items.get(label),r=resolutions[i];
+   need(check&&d.item===label&&d.check===check&&d.verified===true&&positive(d.sequence)&&uuid(r.id)&&
+     same(r,{...key,contractDigest:o.contract_sha256,approval:h.action_id,revision:h.revision,index:i,item:label,id:r.id}));
+   if(check==='instructions')need(hex(o.supporting[label]));
+ }
+ // Rebuild the immutable terms without substituting a different submission kind.
+ // The separately bound verified deposit is compared below; never infer it from the balance.
+ const base=projectSignedRow(o,null);
+ const record=input.record;
+ need(same(input.documents,base.documents)&&same(record.fields,base.record.fields)&&
+   same(record.saleSubmissions,base.record.saleSubmissions)&&record.contracts.length===1&&
+   !record.saleSubmissionCorrections?.length&&record.crossover?.extras===undefined);
+ const [contract]=record.contracts,[signed]=base.record.contracts;
+ const {Deposit,...other}=contract.price;
+ need(same({...contract,price:other},signed)&&!contract.finance&&contract.extras.length===0);
+ return contract;
+}
+
+function amounts(contract,{input,verification:v}){
+ const p=contract.price,s=input.snapshot;
+ const fields=['Total Price','STC Value','OFP Price','Discount Applied','OFP Balance','Total Extras',
+   'Extras Included / Discount','Extra Balance','Final OFP Balance','OFP Pay Mode','Payment Notes','Deposit Checked'];
+ need(fields.every(k=>v.verified_items[k]===true)&&['Cash','Bank','Bank + Cash'].includes(s.paymentMethod));
+ // Same units, bounds and double-encoded proof as staff-accounts.mjs.
+ const cents=key=>{
+   const v=p[key],n=Math.round(v*100);
+   need(typeof v==='number'&&Number.isSafeInteger(n)&&n>=0&&n<=99999999999999&&n/100===v);
+   return n;
+ };
+ const total=cents('Total Price'),stc=cents('STC Value'),ofp=cents('OFP Price'),
+   discount=cents('Discount Applied'),deposit=cents('Deposit'),balance=cents('OFP Balance'),
+   extras=cents('Total Extras'),included=cents('Extras Included / Discount'),
+   extra=cents('Extra Balance'),final=cents('Final OFP Balance');
+ need(total===s.priceCents&&stc===s.stcCents&&ofp===s.ofpCents&&p['OFP Pay Mode']===s.paymentMethod&&
+   balance===total-stc-discount-deposit&&extras===0&&included===0&&extra===0&&final===balance+extra);
+ need(v.deposit_cents===deposit||v.deposit_cents===String(deposit));
+ const stamp=JSON.stringify([contract.version,input.record.adminWork.approval.at,
+   {Price:p,Finance:contract.finance,Extras:contract.extras}]);
+ const pricing=createHash('sha256').update(JSON.stringify(stamp)).digest('hex');
+ return {prices:{total,stc,ofp,discount,deposit,balance,extras,included,extra,final,method:s.paymentMethod},pricing};
+}
+
+function requirements(contract,{input,order:o,verification:v},key){
+ need(v.verified_items['System type and all signed product rows']===true);
+ const lines=signedProductRequirements(contract,input.snapshot);
+ for(const {group,capacity,name,quantity} of lines){
+   need(equipment.has(group)&&v.verified_items[equipment.get(group)]===true&&
+     name.trim()===name&&name.length<=256&&quantity<=2147483647);
+   if(group==='Racking'&&capacity===null)continue;
+   need(typeof capacity==='string'&&capacity.trim()===capacity&&capacity.length<=128);
+   if(group!=='Racking')need(/^[0-9]+([.][0-9]+)? *(W|kW|Wh|kWh|VA|kVA|Ah)$/i.test(capacity)&&/[1-9]/.test(capacity));
+ }
+ need(typeof o.sale_id==='string'&&o.sale_id.trim().length>0);
+ return {...key,saleId:o.sale_id,contractDigest:o.contract_sha256,lines};
+}
+
+export function resolvedTerms(readVerified){
+ if(typeof readVerified!=='function')return null;
+ return async ({root,eventId,sourceId,sourceVersion,orderVersion})=>{
+   const key=Object.freeze({root,eventId,sourceId,sourceVersion,orderVersion});
+   need([root,eventId,sourceId].every(uuid)&&positive(sourceVersion)&&orderVersion===1);
+   const source=structuredClone(await readVerified(key));
+   const contract=identity(key,source);
+   const result={...amounts(contract,source),inventory:requirements(contract,source,key)};
+   need(same(source,await readVerified(key)));
+   return result;
+ };
+}

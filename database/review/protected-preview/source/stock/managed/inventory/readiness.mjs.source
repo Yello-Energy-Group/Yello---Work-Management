@@ -1,0 +1,148 @@
+// Private, inert proof for one owner-side root-locked transaction. No stock
+// data, reservation, Systems decision, app RPC or authenticated-user fallback.
+import {isDeepStrictEqual as same} from 'node:util';
+import {inventoryContext} from './adapter.mjs';
+import {validStcEvidence} from '../../scripts/review/staff-stc.mjs';
+import {validSourceDate} from '../../scripts/order-review-model.mjs';
+
+const need=v=>{if(!v)throw Error('Department evidence unavailable')};
+const hash=expr=>"encode(sha256(convert_to(("+expr+")::text,'UTF8')),'hex')";
+const stamp=args=>hash('jsonb_build_array('+args+')');
+const one=({rows})=>{need(rows.length===1);return rows[0]};
+
+// Check the entire timeline, including withdrawals. Never look for the last
+// *positive* action. A later withdrawal is authoritative.
+async function price(tx,{row:r,terms}){
+ const {rows}=await tx.query(`select h.id,h.operation,h.revision,h.actor,h.designation,
+  h.approval=$2 and h.pricing_digest=$3 and h.revision>$4
+  and h.at_time between a.happened_at and clock_timestamp()
+  and h.at_time>=date_trunc('milliseconds',d.starts_at) and h.at_time<d.ends_at
+  and not exists(select from wm_endpoint.staff_accounts_revocation v
+     where v.scope_id=d.id and v.revoked_at<=h.at_time) ok
+  from wm_endpoint.accounts_event h
+  left join wm_endpoint.admin_order_event a on a.event_id=h.event_id and a.action_id=h.approval
+  left join wm_endpoint.staff_accounts_scope d on d.id=h.designation and d.actor=h.actor
+    and d.approval=h.approval and d.event_id=h.event_id
+  where h.event_id=$1 order by h.revision for share of h`,
+  [r.event_id,r.approval,terms.pricing,r.revision]);
+ const last=rows.at(-1);
+ need(last?.operation==='confirm'&&rows.every((h,i)=>h.ok&&h.operation===(i%2?'withdraw':'confirm')&&
+   Number.isSafeInteger(Number(h.revision))&&Number(h.revision)>Number(rows[i-1]?.revision??r.revision)));
+ return {price:last.id,priceRevision:Number(last.revision)};
+}
+
+// Rebuild the private wm_admin_order source key before the added exception
+// fields, then validate each staff-grid-v1 link against the current decision IDs.
+const original=`(to_jsonb(i)-array['received_at','created_on','approval_path'] ||
+ jsonb_build_object('snapshot',w.snapshot,'contract_sha256',b.contract_sha256,'supporting',b.supporting,
+ 'files',(select coalesce(jsonb_agg(jsonb_build_object('label',f.label,'name',f.filename,'sha256',f.digest)
+  order by f.label),'[]'::jsonb) from sales_intake.support_review f where f.submission=i.source_id),
+ 'admin_details',v.admin_details,'price_details',v.price_details) ||
+ case when v.inspection_choices is not null and v.verified_items @> '{"Site Visit":true,"Remote Site Visit":true}'
+ then jsonb_build_object('inspection_choices',v.inspection_choices) else '{}'::jsonb end)`;
+const seed=stamp("'staff-grid-v1',i.root_id,i.event_id,a.revision,a.action_id,c.evidence_digest,"+
+ hash(original)+",(select count(*) from wm_endpoint.admin_correction_event where event_id=i.event_id)");
+const nextGrid=stamp('g.source,g.id,g.operation,g.payload_digest');
+
+async function grid(tx,r){
+ const {rows}=await tx.query(`with base as (
+  select ${stamp(seed+',c.decisions')} initial,a.happened_at approved
+  from wm_endpoint.first_staff_intake i
+  join wm_endpoint.exception_checked c using(root_id,event_id,source_id,receipt_id,source_version,order_version)
+  join wm_endpoint.signed_order w using(event_id)
+  join wm_endpoint.bridge_sales_documents b on b.event_id=i.event_id and b.submission=i.source_id
+  join sales_intake.rep_verification v on v.submission=i.source_id and v.digest=b.contract_sha256
+  join wm_endpoint.admin_order_event a on a.event_id=i.event_id and a.action_id=$2
+  where i.event_id=$1 and i.receipt_id=$3 and c.decisions=($4::text)::uuid[]
+ ), history as (
+  select g.*,lag(${nextGrid}) over(order by sequence_no) prev,${nextGrid} chain
+  from wm_endpoint.staff_grid_event g where g.event_id=$1
+ )
+ select h.id,h.operation,h.sequence_no,h.chain,h.work_type,h.approval_number,
+  to_char(h.approval_date,'YYYY-MM-DD') letter,h.happened_at,
+  h.approval=$2 and h.source=${stamp('coalesce(h.prev,b.initial),h.scope_id,h.actor')}
+  and h.happened_at between b.approved and clock_timestamp()
+  and h.happened_at>=date_trunc('milliseconds',d.starts_at) and h.happened_at<d.ends_at
+  and not exists(select from wm_endpoint.staff_grid_revocation v where v.scope_id=d.id and v.revoked_at<=h.happened_at)
+  and case when h.operation in ('application','approval') then h.external_message is null
+    else h.payload_digest=${hash('h.external_message')} end ok
+ from history h cross join base b
+ join wm_endpoint.staff_grid_scope d on d.id=h.scope_id and d.actor=h.actor and d.event_id=h.event_id and d.approval=h.approval
+ order by h.sequence_no for share of d`,[r.event_id,r.approval,r.receipt_id,'{'+r.decisions.join(',')+'}']);
+ need(rows.length===6&&rows.every((h,i)=>h.ok&&h.sequence_no===i+1));
+ const [,,application,approval,,notice]=rows;
+ const steps=i=>rows.slice(i,i+2).map(h=>h.operation).sort().join();
+ need(steps(0)==='welcomeEmail,welcomeSms'&&steps(4)==='noticeEmail,noticeSms'&&
+  application.operation==='application'&&['Standard','Complex'].includes(application.work_type)&&
+  approval.operation==='approval'&&approval.approval_number?.trim()&&validSourceDate(approval.letter));
+ const {rows:files}=await tx.query(`select request_id,kind,encode(sha256(body),'hex')=digest ok
+  from wm_endpoint.staff_grid_file where event_id=$1 for share`,[r.event_id]);
+ const wanted=application.work_type==='Complex'?['application','approval','legend','sld','vrc']:['application','approval'];
+ need(same(files.map(f=>f.kind).sort(),wanted)&&files.every(f=>f.ok&&
+   f.request_id===(f.kind==='approval'?approval.id:application.id)));
+ return notice;
+}
+
+// Exact first assignment only. Do not interpret a corrected or superseded
+// electrician choice as the original instruction.
+async function preinstall(tx,r,notice){
+ const {rows}=await tx.query(`select h.id,h.sequence_no,h.operation,h.electrician,h.other_name,h.happened_at,
+  h.evidence,h.reference,h.proof_id,h.reviewed_page,h.correction_id,
+  wm_endpoint.locked_instruction(h.event_id,h.id) instruction,
+  h.approval=$2 and h.grid_head=$3 and h.happened_at between g.happened_at and clock_timestamp()
+   and h.happened_at>=date_trunc('milliseconds',d.starts_at) and h.happened_at<d.ends_at
+   and not exists(select from wm_endpoint.staff_stc_revocation v where v.scope_id=d.id and v.revoked_at<=h.happened_at)
+   and h.checker_source_valid is true
+   and exists(select from wm_endpoint.exception_checked c
+     join wm_endpoint.admin_order_event a on a.event_id=c.event_id and a.scope_id=c.scope_id
+      and a.actor=c.actor and a.evidence_digest=c.evidence_digest and a.operation='approve'
+     where c.event_id=h.event_id and a.action_id=h.approval and a.revision=$4
+       and c.decisions=($5::text)::uuid[] and c.actor<>h.actor)
+   and case when h.operation='lockElectrician' then
+      h.payload_digest=${hash("jsonb_build_object('page',h.reviewed_page,'proofId',f.id,'digest',f.digest)")}
+    when h.operation='createSTC' then f.id=h.id and f.digest=encode(sha256(f.body),'hex')
+    else h.operation='electrician' and h.payload_digest=${hash("jsonb_build_object('electrician',h.electrician,'other',h.other_name)")} end ok
+  from wm_endpoint.staff_stc_event h
+  join wm_endpoint.staff_grid_event g on g.event_id=h.event_id and g.id=h.grid_head
+  join wm_endpoint.staff_stc_scope d on d.id=h.scope_id and d.event_id=h.event_id and d.actor=h.actor and d.approval=h.approval
+  left join wm_endpoint.staff_stc_file f on f.event_id=h.event_id and f.id=h.proof_id
+  where h.event_id=$1 order by h.sequence_no for share of h,d`,
+   [r.event_id,r.approval,notice.id,r.revision,'{'+r.decisions.join(',')+'}']);
+ const [,proof,lock]=rows;
+ need(rows.length===3&&lock.instruction?.id&&rows.every((h,i)=>h.ok&&h.sequence_no===i+1&&
+   h.operation===['electrician','createSTC','lockElectrician'][i]&&h.correction_id===null&&
+   h.electrician===lock.instruction.electrician&&h.other_name===lock.instruction.other));
+ need(proof.id===lock.proof_id&&proof.reference?.trim()&&proof.reference===lock.reference&&
+   same(proof.evidence,lock.evidence)&&validStcEvidence(proof.evidence,new Date(proof.happened_at).getTime())&&
+   Number.isSafeInteger(lock.reviewed_page)&&lock.reviewed_page>=1&&lock.reviewed_page<=500);
+ return {stcHead:lock.id,instruction:lock.instruction.id};
+}
+
+// The caller must keep the transaction open and recheck before commit.
+export function reservationReadiness(deps){
+ const context=inventoryContext(deps);
+ if(!context)return null;
+ return async function open(tx,native,root,sv){
+  const read=async()=>{
+   const entry=await context(tx,native,root,sv,{operation:'requirements'});
+   const {row:r}=entry;
+   const {xid}=one(await tx.query("select pg_current_xact_id_if_assigned()::text xid where current_setting('transaction_isolation')='read committed'"));
+   need(xid&&r.decisions.length>0);
+   const accounts=await price(tx,entry);
+   const notice=await grid(tx,r);
+   const stc=await preinstall(tx,r,notice);
+   need(entry.until>Date.now());
+   return {entry,xid,heads:{approval:r.approval,...accounts,gridHead:notice.id,...stc}};
+  };
+  try{
+   const before=await read();
+   const {entry:{terms,row,until},heads}=before;
+   const recheck=async active=>{
+    try{return active===tx&&same(before,await read())&&until>Date.now()}catch{return false}
+   };
+   need(await recheck(tx));
+   return {...structuredClone({order:terms.inventory,pricing:terms.pricing,receipt:row.receipt_id,
+     decisions:row.decisions,assignment:row.assignment,heads,until}),mayReserve:false,recheck};
+  }catch{throw Error('Department evidence unavailable')}
+ };
+}

@@ -1,0 +1,4 @@
+import {approvedTerms} from "../../approved.mjs";
+export async function readInventoryRequirements(tx,key){
+   return (await approvedTerms(tx,key)).inventory;
+ }

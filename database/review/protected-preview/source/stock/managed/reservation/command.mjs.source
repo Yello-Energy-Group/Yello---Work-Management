@@ -1,0 +1,36 @@
+// Unbound private command. Production must use a restricted transactional driver.
+// No opening stock, packing, external contact, caller-chosen actor, receipt or event.
+import {createHmac} from 'node:crypto';
+import {isDeepStrictEqual as same} from 'node:util';
+import {reservationReadiness} from '../inventory/readiness.mjs';
+const need=x=>{if(!x)throw Error('Reservation unavailable')};
+export function managedReservation({key,db,authenticate,accountsStock}={}){
+ const evidence=reservationReadiness({authenticate});
+ if(!evidence||typeof db?.transaction!=='function'||typeof accountsStock!=='function'||
+   !Buffer.isBuffer(key)||key.length!==32)return null;
+ return async function run(native,root,sv,request){
+  try{
+   const action=structuredClone(request),op=action.operation;
+   need(op==='requirements'||op==='confirm');
+   need(Object.keys(action).sort().join() === (op==='requirements'?'operation':'binding,id,operation,reference,skus,verified'));
+   return await db.transaction(async tx=>{
+    const actor=await authenticate(tx,native);
+    const ready=await evidence(tx,native,root,sv);
+    const {order,assignment,heads,decisions,receipt,pricing,until,recheck}=ready;
+    const binding=createHmac('sha256',key).update(JSON.stringify([
+      'resolved-stock-v1',native,actor.actor,actor.providerSessionId,actor.grantVersion,
+      root,sv,assignment,until,order,heads,decisions,receipt,pricing])).digest('base64url');
+    if(op==='confirm')need(action.binding===binding&&action.verified===true);
+    const invoke=accountsStock({authenticate,db:{transaction:fn=>fn(tx)}});
+    const result=await invoke(native,{operation:op,eventId:order.eventId,...(op==='confirm'?{
+     digest:order.contractDigest,id:action.id,verified:true,reference:action.reference,skus:action.skus}:{})});
+    const lines=order.lines.map(({index,group,name,capacity,quantity})=>({index,group,name,capacity,quantity}));
+    need(result.saleId===order.saleId&&result.sourceVersion===sv&&result.orderVersion===1&&
+     result.digest===order.contractDigest&&same(lines,result.lines));
+    if(op==='confirm')need(result.reservation?.id===action.id&&same(result.reservation.skus,action.skus));
+    need(same(actor,await authenticate(tx,native))&&await recheck(tx)&&until>Date.now());
+    return {output:{binding,lines,saleId:order.saleId,held:result.reservation?.skus??null,mayReserve:true},until,finance:false};
+   });
+  }catch{throw Error('Reservation unavailable')}
+ };
+}

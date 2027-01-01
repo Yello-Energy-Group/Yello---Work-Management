@@ -1,0 +1,138 @@
+// Review only. No caller rights. Intended inside an independently authorised, locked
+// department transaction. Never pass a body, user-selected state or a browser role.
+import {checkedInput} from './admin.mjs';
+import {resolvedTerms} from './downstream/terms.mjs';
+import * as admin from '../public/admin-order-checklist.js';
+import {command,savedApprovalId} from '../scripts/review/admin-order-store.mjs';
+import {updateAdmin} from '../scripts/review/admin-review-action.mjs';
+import {verifyCorrections} from '../scripts/review/bridge-resolutions.mjs';
+
+const need=ok=>{if(!ok)throw Error('Exception approval unavailable');};
+
+// Batch the bridge-resolutions.mjs verification and linked evidence lookup.
+// Each replay still reads the newest decision at every original signed position
+// under the scope lock. A changed decision ID must invalidate this whole read.
+async function checkedResolutions(tx,key,input,order,approval,decisions){
+ const {eventId,root,sourceId,sourceVersion,orderVersion}=key;
+ const {outstanding}=input.snapshot;
+ need(orderVersion===1&&Number.isSafeInteger(input.revision)&&input.revision>0&&
+   Array.isArray(outstanding)&&outstanding.length>0&&Array.isArray(decisions)&&
+   decisions.length===outstanding.length&&new Set(decisions).size===decisions.length);
+ const {rows}=await tx.query(`select d.id,d.position_no,d.sequence_no,c.item,x.label
+    from wm_endpoint.approved_intake i
+    join wm_endpoint.signed_order w using(event_id)
+    cross join lateral jsonb_array_elements_text(w.snapshot->'outstanding') with ordinality x(label,pos)
+    join wm_endpoint.bridge_sales_documents b on b.event_id=i.event_id and b.submission=i.source_id
+    join wm_endpoint.admin_correction_origin o on o.root_id=i.root_id and o.event_id=i.event_id
+      and o.submission=i.source_id and o.contract_sha256=b.contract_sha256
+    join wm_endpoint.sales_exception_event d on d.event_id=i.event_id and d.position_no=x.pos-1
+    join wm_endpoint.admin_order_event c on c.event_id=i.event_id and c.action_id=d.evidence_event
+      and c.operation='check' and c.scope_id=d.authority_event and c.actor=d.actor and c.evidence_digest=d.evidence_digest
+    join wm_endpoint.admin_order_scope s on s.id=c.scope_id and s.event_id=i.event_id and s.actor=c.actor
+    join wm_endpoint.admin_order_event a on a.event_id=i.event_id and a.operation='approve'
+      and a.evidence_digest=c.evidence_digest and a.revision>c.revision and a.revision=$7
+      and a.actor=c.actor and a.scope_id=c.scope_id
+    where i.event_id=$1 and i.root_id=$2 and i.source_id=$3 and i.source_version=$4 and i.order_version=1
+      and b.contract_sha256=$5 and a.action_id=$6 and d.operation='verify'
+      and i.receipt_id=$8 and i.approval_path='management'
+      and c.happened_at<=d.happened_at and d.happened_at<=a.happened_at
+      and s.starts_at<=c.happened_at and s.ends_at>d.happened_at
+      and not exists(select from wm_endpoint.admin_order_revocation r where r.scope_id=s.id)
+      and not exists(select from wm_endpoint.sales_exception_event n where n.event_id=d.event_id
+         and n.position_no=d.position_no and n.sequence_no>d.sequence_no)
+      and not exists(select from wm_endpoint.admin_order_event n where n.event_id=i.event_id and
+         (n.revision>a.revision or (n.item=c.item and n.revision>c.revision)))
+      and not exists(select from wm_endpoint.admin_correction_event n where n.event_id=i.event_id
+         and n.check_item=c.item and n.revision>=c.revision)
+      and not exists(select from wm_endpoint.signed_order n where n.root_id=i.root_id and n.event_id<>i.event_id)
+      and not exists(select from wm_endpoint.admin_final_scope f where f.event_id=i.event_id)
+      and ((c.document_id=i.source_id::text and c.page between 1 and 500 and c.item=case x.label
+        when 'Verify the signed revision and any applicable amendments.' then 'contract'
+        when 'Verify products, quantities and extras against the signed proposal.' then 'equipment'
+        when 'Verify prices and payment details against the signed proposal.' then 'price'
+        when 'Verify paymentMethod' then case when nullif(trim(w.snapshot->>'paymentMethod'),'') is not null then 'price' end end)
+       or (c.item='instructions' and x.label in ('PV Design','Meter Pic','Site Legend','Strata Approval')
+        and c.document_id=i.source_id::text||':'||x.label and b.supporting->>x.label ~ '^[0-9a-f]{64}$'
+        and (c.page is null or c.page between 1 and 500)))
+    order by d.position_no for share of s`,
+    [eventId,root,sourceId,sourceVersion,order.contract_sha256,approval.action_id,input.revision,order.receipt_id]);
+ need(rows.length===outstanding.length);
+ return rows.map((row,index)=>{
+   const item=outstanding[index],id=decisions[index];
+   need(typeof item==='string'&&item.trim()&&row.position_no===index&&row.label===item&&row.id===id&&
+     Number.isSafeInteger(row.sequence_no)&&row.sequence_no>0);
+   return {exception:{item,sequence:row.sequence_no,check:row.item,verified:true},
+     resolution:{...key,contractDigest:order.contract_sha256,revision:input.revision,
+       approval:approval.action_id,index,item,id}};
+ });
+}
+
+async function load(tx,key){
+ const {root,eventId,sourceId,sourceVersion,orderVersion}=key;
+ await tx.query('select wm_endpoint.require_non_qa_order($1)',[root]);
+ const {rows}=await tx.query(`select i.*,w.snapshot,b.contract_sha256,b.supporting,
+    v.admin_details,v.price_details,v.deposit_cents::bigint as deposit,
+    case when v.verified_items @> '{"Site Visit":true,"Remote Site Visit":true}'
+      then v.inspection_choices end as inspection_choices,
+    (select coalesce(jsonb_agg(jsonb_build_object('label',f.label,'name',f.filename,'sha256',f.digest)
+     order by f.label),'[]'::jsonb) from sales_intake.support_review f where f.submission=i.source_id) files,
+    jsonb_build_object('submission',v.submission,'actor',v.actor,'session_id',v.session_id,
+     'digest',v.digest,'price_details',v.price_details,'deposit_cents',v.deposit_cents,'verified_items',v.verified_items) verification,
+    jsonb_build_object('submission',p.submission,'reviewer',p.reviewer,'session_id',p.session_id,
+     'confirmations',p.confirmations) attestation,
+    s.actor,s.scope_id,s.evidence_digest,to_jsonb(s.decisions) as decisions
+    from wm_endpoint.exception_checked s
+    join wm_endpoint.first_staff_intake i using(root_id,event_id,receipt_id,source_id,source_version,order_version)
+    join wm_endpoint.signed_order w on w.event_id=i.event_id
+    join wm_endpoint.bridge_sales_documents b on b.event_id=i.event_id and b.submission=i.source_id
+    join sales_intake.rep_verification v on v.submission=i.source_id and v.digest=b.contract_sha256
+    join sales_intake.pdf_attestation p on p.submission=v.submission and p.reviewer=v.actor and p.session_id=v.session_id
+    where (i.root_id,i.event_id,i.source_id,i.source_version,i.order_version)=($1,$2,$3,$4,$5)`,
+    [root,eventId,sourceId,sourceVersion,orderVersion]);
+ need(rows.length===1);
+ const {verification,attestation,actor,scope_id,evidence_digest,decisions,deposit,...order}=rows[0];
+ order.exceptionDepositCents=Number(deposit);
+ const {input,digest}=checkedInput(order);
+ need(deposit!=null&&digest===evidence_digest);
+ const {rows:history}=await tx.query(`select a.* from wm_endpoint.admin_order_event a
+   join wm_endpoint.admin_order_scope g on g.id=a.scope_id and g.event_id=a.event_id and g.actor=a.actor
+   join wm_endpoint.staff_final_scope s on s.scope_id=g.id and s.event_id=g.event_id and s.actor=g.actor
+   where a.event_id=$1 and a.happened_at>=date_trunc('milliseconds',g.starts_at) and a.happened_at<g.ends_at
+     and a.happened_at<=clock_timestamp() and (a.operation<>'approve' or
+     (a.happened_at>=date_trunc('milliseconds',s.starts_at) and a.happened_at<s.ends_at))
+   order by a.revision for share of g,s`,[eventId]);
+ const approval=history.at(-1);
+ need(approval?.operation==='approve');
+ let record=input.record;
+ for(const h of history){
+   need(h.actor===actor&&h.scope_id===scope_id&&h.evidence_digest===digest&&h.revision===record.revision+1);
+   if(h===approval){
+     need(record.adminWork?.review&&!record.adminWork.approval&&admin.adminOrderChecks(record).every(item=>{
+       const proof=admin.savedOrderCheck(record,item);
+       return proof?.page>=1&&proof.page<=500;
+     }));
+     record.adminWork.approval={actor,at:new Date(h.happened_at).toISOString()};
+     record.revision=h.revision;
+   }else{
+     need(['check','remove','review'].includes(h.operation));
+     record=updateAdmin(record,command(h.operation,record.revision,h.item,h.document_id,h.page),
+        {actor,role:'management'},new Date(h.happened_at).toISOString());
+     record.events.at(-1).id=h.action_id;
+   }
+ }
+ input.record=record;input.revision=record.revision;
+ need(await savedApprovalId(tx,input,order,admin)===approval.action_id);
+ input.corrections=await verifyCorrections(tx,{...key,revision:input.revision});
+ need(input.corrections?.verified&&input.corrections.openCount===0);
+ input.finalApproval={staff:true,approved:true,at:record.adminWork.approval.at};
+ const linked=await checkedResolutions(tx,key,input,order,approval,decisions);
+ input.exceptions=linked.map(v=>v.exception);
+ const resolutions=linked.map(v=>v.resolution);
+ // Only compare the immutable snapshot fields. Activity was generated by the replay above.
+ delete record.fields['Last Activity'];
+ return {input,order,verification,attestation,approval,resolutions};
+}
+
+export async function approvedTerms(tx,serverKey){
+ return resolvedTerms(key=>load(tx,key))(serverKey);
+}

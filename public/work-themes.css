@@ -1,6 +1,6 @@
 /* Four fixed shades per palette: deep, main, accent and pale. */
 [data-palette=company]  {--dept:#554000;--main:#856300;--dept-bright:#ffd000;--dept-tint:#fff8ce}
-[data-palette=projects] {--dept:#853600;--main:#ff7200;--dept-bright:#ff9d34;--dept-tint:#ffeee0}
+[data-palette=projects] {--dept:#BC4600;--main:#ff7200;--dept-bright:#ff9d34;--dept-tint:#ffeee0}
 [data-palette=admin]    {--dept:#17388c;--main:#2456bd;--dept-bright:#77a6ff;--dept-tint:#edf3ff}
 [data-palette=systems]  {--dept:#004856;--main:#006d79;--dept-bright:#39f5ff;--dept-tint:#e4fbfc}
 [data-palette=accounts] {--dept:#075039;--main:#08734e;--dept-bright:#78ff9c;--dept-tint:#e8faef}
